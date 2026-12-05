@@ -3,12 +3,12 @@
         ["aktiviteter", "Aktiviteter", true],
         ["kokbok_recept", "Recept", true],
         ["planerade_lagerbal", "Lägerbålslistor", true],
+        ["custom_badges", "Egna märken", true],
         ["badge_notes", "Märkesanteckningar", false],
         ["badge_activities", "Märkes- och aktivitetskopplingar", false],
         ["arrangemang", "Arrangemang", true],
         ["arshjul", "Årshjul", true],
         ["planeringar", "Planeringar", true],
-        ["custom_badges", "Egna märken", false],
         ["scouts", "Scouter", false],
         ["scout_badges", "Scouternas märkesstatus", false],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
@@ -66,6 +66,11 @@
 
     function chosen(table) {
         return payload.data.tables[table].filter((row, index) => selected.has(key(table, index)));
+    }
+
+    function selectedBadge(id) {
+        return payload.data.tables.custom_badges.find((row, index) =>
+            row.id === id && row.is_active === true && selected.has(key("custom_badges", index)));
     }
 
     function wheelWarnings(rows) {
@@ -222,10 +227,22 @@
     }
 
     function prepareCopies(source, selection) {
-        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [] };
+        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [], custom_badges: [] };
         const recipes = new Map();
         const activities = new Map();
         const arrangements = new Map();
+        const badges = new Map();
+        const badgeNames = new Set();
+        for (const badge of chosen("custom_badges")) {
+            if (!comparison?.target?.tables.custom_badges) throw new Error("Uppdatera jämförelsen innan egna märken importeras.");
+            const copyName = window.GTScoutKarBackupDiff.copyName(badge.namn, "custom_badges").name;
+            if (badgeNames.has(copyName) || [...comparison.target.tables.custom_badges.byId.values()].some(row => row.namn === copyName)) {
+                throw new Error(`Det finns redan ett aktivt eller inaktivt märke med namnet "${copyName}".`);
+            }
+            if (typeof badge.is_active !== "boolean") throw new Error(`Märket "${badge.namn}" saknar giltig aktiv status.`);
+            badgeNames.add(copyName);
+            badges.set(badge.id, `egen-${crypto.randomUUID()}`);
+        }
         for (const table of IMPORTABLE) {
             const ids = new Set();
             source.data.tables[table].forEach((row, index) => {
@@ -248,7 +265,8 @@
                         throw new Error(`Lägerbålslistan "${name(row, table)}" har ett ogiltigt innehåll och kan inte kopieras.`);
                     }
                 }
-                copy.id = (table === "aktiviteter" ? "egen-" : "") + crypto.randomUUID();
+                copy.id = table === "custom_badges" ? badges.get(row.id)
+                    : (table === "aktiviteter" ? "egen-" : "") + crypto.randomUUID();
                 if (table === "arshjul") prepareWheel(row, copy);
                 const markedName = window.GTScoutKarBackupDiff.copyName(importName(row, table), table).name;
                 if (table === "arshjul") {
@@ -260,7 +278,7 @@
                     prepareArrangement(row, copy, markedName, activities, recipes, source);
                     arrangements.set(row.id, copy.id);
                 } else if (table === "planeringar") {
-                    preparePlanning(row, copy, markedName, activities, arrangements, source);
+                    preparePlanning(row, copy, markedName, activities, arrangements, badges, source);
                 } else {
                     copy.namn = markedName;
                 }
@@ -276,13 +294,15 @@
         if (!result.arshjul.length) delete result.arshjul;
         if (!result.arrangemang.length) delete result.arrangemang;
         if (!result.planeringar.length) delete result.planeringar;
+        if (!result.custom_badges.length) delete result.custom_badges;
         const noteRows = source.data.tables.badge_notes;
         const targets = new Set();
         const notes = [];
         noteRows.forEach((row, index) => {
             if (!selection.has(key("badge_notes", index))) return;
-            const target = noteTarget(row, index);
-            if (!noteEligible(row, target)) throw new Error("En vald märkesanteckning kan inte importeras. Uppdatera jämförelsen och kontrollera målmärket.");
+            const selectedTarget = noteTarget(row, index);
+            const target = selectedTarget === null ? badges.get(row.badge_id) : selectedTarget;
+            if (!noteEligible(row, selectedTarget) || !target) throw new Error("En vald märkesanteckning kan inte importeras. Uppdatera jämförelsen och kontrollera målmärket.");
             if (targets.has(target)) throw new Error("Flera valda anteckningar har samma målmärke.");
             targets.add(target);
             notes.push({ badge_id: target, note: markedNote(row) });
@@ -295,7 +315,7 @@
             if (resolved.reason) return;
             const copied = resolved.activity === null;
             links.push({
-                badge_id: resolved.badge,
+                badge_id: resolved.badge === null ? badges.get(row.badge_id) : resolved.badge,
                 activity_id: copied ? activities.get(row.activity_id) : resolved.activity,
                 expected_activity: copied ? null : clone(comparison.linkActivities.get(resolved.activity)),
                 source_badge_id: row.badge_id,
@@ -353,7 +373,8 @@
 
     function planningBadgeTarget(id) {
         const target = planningBadgeTargets.has(id) ? planningBadgeTargets.get(id)
-            : comparison?.notes?.standard.has(id) ? id : "";
+            : selectedBadge(id) ? null : comparison?.notes?.standard.has(id) ? id : "";
+        if (target === null) return selectedBadge(id) ? null : "";
         return comparison?.notes?.badges.has(target) ? target : "";
     }
 
@@ -372,7 +393,7 @@
             && sameReference(original, target) ? id : "";
     }
 
-    function preparePlanning(row, copy, markedName, activities, arrangements, source) {
+    function preparePlanning(row, copy, markedName, activities, arrangements, badges, source) {
         const data = copy.data;
         const fail = detail => { throw new Error(`Planeringen "${name(row, "planering")}" kan inte kopieras: ${detail}`); };
         const object = value => value && typeof value === "object" && !Array.isArray(value);
@@ -405,6 +426,7 @@
             let target;
             if (kind === "märke") {
                 target = planningBadgeTarget(id);
+                if (target === null) target = badges.get(id) || "";
             } else if (kind === "aktivitet") {
                 target = planningActivityTarget(id);
                 if (target === null) target = activities.get(id) || "";
@@ -751,20 +773,21 @@
     }
 
     function noteTarget(row, index) {
-        if (noteTargets.has(index)) return noteTargets.get(index);
-        return comparison?.notes?.standard.has(row.badge_id) ? row.badge_id : "";
+        const target = noteTargets.has(index) ? noteTargets.get(index)
+            : selectedBadge(row.badge_id) ? null : comparison?.notes?.standard.has(row.badge_id) ? row.badge_id : "";
+        return target === null && !selectedBadge(row.badge_id) ? "" : target;
     }
 
     function noteEligible(row, target) {
-        return Boolean(comparison?.notes && comparison.notes.badges.has(target)
+        return Boolean(comparison?.notes && (target === null ? selectedBadge(row.badge_id) : comparison.notes.badges.has(target))
             && typeof row.note === "string" && row.note.trim()
-            && !comparison.notes.existing.has(target));
+            && (target === null || !comparison.notes.existing.has(target)));
     }
 
     function linkResolution(row, index) {
         const badgeData = comparison?.notes;
         const badge = linkBadgeTargets.has(index) ? linkBadgeTargets.get(index)
-            : badgeData?.standard.has(row.badge_id) ? row.badge_id : "";
+            : selectedBadge(row.badge_id) ? null : badgeData?.standard.has(row.badge_id) ? row.badge_id : "";
         let activity = linkActivityTargets.get(index);
         if (activity === undefined) {
             const state = referenceState("aktiviteter", row.activity_id);
@@ -779,14 +802,14 @@
             reason = "kopplingen saknar giltiga ID:n";
         } else if (!badgeData) {
             reason = "märkena kunde inte jämföras";
-        } else if (!badge || !badgeData.badges.has(badge)) {
+        } else if (badge === null ? !selectedBadge(row.badge_id) : !badge || !badgeData.badges.has(badge)) {
             reason = "välj ett aktivt målmärke";
         } else if (activity === null && referenceState("aktiviteter", row.activity_id) !== "copy") {
             reason = "aktiviteten är inte längre vald för kopiering";
         } else if (activity !== null && (!activity || !comparison?.linkActivities?.has(activity))) {
             reason = comparison?.linkActivityError ? "målaktiviteten kunde inte kontrolleras" : "välj en befintlig målaktivitet";
         }
-        const existing = !reason && activity !== null
+        const existing = !reason && badge !== null && activity !== null
             && comparison.linkPairs.has(JSON.stringify([badge, activity]));
         return { badge, activity, reason, existing };
     }
@@ -831,11 +854,17 @@
         badgeEmpty.value = "";
         badgeEmpty.textContent = "Välj befintligt märke";
         badgeSelect.appendChild(badgeEmpty);
+        if (selectedBadge(row.badge_id)) {
+            const option = document.createElement("option");
+            option.value = "copy";
+            option.textContent = "Ny kopia av valt märke";
+            badgeSelect.appendChild(option);
+        }
         appendTargetOptions(badgeSelect, comparison?.notes?.badges, "märke", "", resolved.badge);
-        badgeSelect.value = resolved.badge;
+        badgeSelect.value = resolved.badge === null ? "copy" : resolved.badge;
         badgeSelect.disabled = busy || Boolean(pending) || !comparison?.notes;
         badgeSelect.addEventListener("change", () => {
-            linkBadgeTargets.set(index, badgeSelect.value);
+            linkBadgeTargets.set(index, badgeSelect.value === "copy" ? null : badgeSelect.value);
             render();
             document.getElementById(`backupLinkBadge${index}`)?.focus();
         });
@@ -894,10 +923,10 @@
                 empty.value = "";
                 empty.textContent = "Lämna olöst";
                 select.appendChild(empty);
-                if (kind === "aktivitet" && referenceState("aktiviteter", id) === "copy") {
+                if (kind === "aktivitet" && referenceState("aktiviteter", id) === "copy" || kind === "märke" && selectedBadge(id)) {
                     const option = document.createElement("option");
                     option.value = "copy";
-                    option.textContent = "Ny kopia av vald aktivitet";
+                    option.textContent = kind === "märke" ? "Ny kopia av valt märke" : "Ny kopia av vald aktivitet";
                     select.appendChild(option);
                 }
                 const targets = kind === "märke" ? comparison?.notes?.badges : comparison?.linkActivities;
@@ -927,11 +956,17 @@
         empty.value = "";
         empty.textContent = noteData ? "Välj befintligt märke" : "Jämförelsen krävs";
         select.appendChild(empty);
+        if (selectedBadge(row.badge_id)) {
+            const option = document.createElement("option");
+            option.value = "copy";
+            option.textContent = "Ny kopia av valt märke";
+            select.appendChild(option);
+        }
         appendTargetOptions(select, noteData?.badges, "märke", "", target);
-        select.value = target;
+        select.value = target === null ? "copy" : target;
         select.disabled = busy || Boolean(pending) || !noteData;
         select.addEventListener("change", () => {
-            noteTargets.set(index, select.value);
+            noteTargets.set(index, select.value === "copy" ? null : select.value);
             selected.delete(key("badge_notes", index));
             render();
         });
@@ -947,21 +982,21 @@
         if (typeof row.note !== "string" || !row.note.trim()) {
             state = "error";
             message = "Anteckningen saknar giltig text och kan inte importeras";
-        } else if (noteData && !target) {
+        } else if (noteData && target === "") {
             state = "uncertain";
             message = "Välj ett målmärke";
             const original = payload.data.tables.custom_badges.find(badge => badge.id === row.badge_id);
             const suggestions = typeof original?.namn === "string" && [...noteData.badges.values()].filter(badge =>
                 badge.namn.trim().toLocaleLowerCase("sv") === original.namn.trim().toLocaleLowerCase("sv"));
             if (suggestions?.length) message += ` · namnförslag: ${suggestions.map(badge => badge.namn).join(", ")}`;
-        } else if (noteData && !noteData.badges.has(target)) {
+        } else if (noteData && target !== null && !noteData.badges.has(target)) {
             state = "error";
             message = "Målmärket saknas eller är inaktivt";
         } else if (noteData && existing) {
             const same = existing.note === row.note || existing.note === markedNote(row);
             state = same ? "same" : "different";
             message = same ? "Samma text – importeras inte" : "Annan text – importeras inte";
-        } else if (noteData && target) {
+        } else if (noteData && (target === null || target)) {
             state = "missing";
             message = "Anteckning saknas – kan importeras";
         } else if (comparison?.noteError) {
@@ -1005,16 +1040,42 @@
         const tables = payload.data.tables;
         const activities = new Map(chosen("aktiviteter").map(row => [row.id, name(row, "aktivitet")]));
         const recipes = new Map(chosen("kokbok_recept").map(row => [row.id, name(row, "recept")]));
+        const badges = new Map(chosen("custom_badges").map(row => [row.id, row]));
+        for (const badge of badges.values()) {
+            if (typeof badge.namn !== "string" || !badge.namn.trim()) {
+                messages.push("Ett valt märke saknar giltigt namn och kan inte importeras.");
+                continue;
+            }
+            const copyName = window.GTScoutKarBackupDiff.copyName(badge.namn, "custom_badges").name;
+            const conflict = [...badges.values()].filter(row => typeof row.namn === "string" && row.namn.trim()
+                && window.GTScoutKarBackupDiff.copyName(row.namn, "custom_badges").name === copyName).length > 1
+                || [...(comparison?.target?.tables.custom_badges.byId.values() || [])].some(row => row.namn === copyName);
+            if (conflict) messages.push(`Märket "${badge.namn}": namnet "${copyName}" används redan av ett aktivt eller inaktivt märke. Importen kan inte genomföras.`);
+            if (badge.is_active === false) messages.push(`Märket "${badge.namn}" är inaktivt och kopieras som inaktivt. Kopplingar kan inte riktas till den inaktiva kopian.`);
+            if (tables.scout_badges.some(row => row.badge_id === badge.id)) {
+                messages.push(`Märket "${badge.namn}": scouternas märkesstatus följer inte med.`);
+            }
+        }
+        tables.badge_notes.forEach((row, index) => {
+            if (badges.has(row.badge_id) && !selected.has(key("badge_notes", index))) {
+                messages.push(`Märket "${badges.get(row.badge_id).namn}": märkesanteckningen följer inte med om den inte väljs.`);
+            }
+        });
         tables.badge_activities.forEach((link, index) => {
             if (selected.has(key("badge_activities", index))) {
                 const resolved = linkResolution(link, index);
                 if (resolved.reason) messages.push(`Märkes- och aktivitetskopplingen ${linkDescription(link)} hoppas över: ${resolved.reason}.`);
             } else if (activities.has(link.activity_id)) {
                 messages.push(`Aktiviteten "${activities.get(link.activity_id)}": kopplingen till märket ${link.badge_id} följer inte med.`);
+            } else if (badges.has(link.badge_id)) {
+                messages.push(`Märket "${badges.get(link.badge_id).namn}": kopplingen till aktiviteten ${link.activity_id} följer inte med.`);
             }
         });
         tables.planeringar.forEach((row, index) => {
             if (selected.has(key("planeringar", index))) return;
+            planningReferences(row).badges.forEach(id => {
+                if (badges.has(id)) messages.push(`Märket "${badges.get(id).namn}": kopplingen i planeringen "${name(row, "planering")}" följer inte med.`);
+            });
             const data = row.data || {};
             const refs = new Set(Array.isArray(data.activities) ? data.activities : []);
             (Array.isArray(data.meetings) ? data.meetings : []).forEach(meeting => {
@@ -1033,7 +1094,7 @@
             plannings.forEach(row => {
                 const refs = planningReferences(row);
                 const unresolved = [
-                    ...[...refs.badges].filter(id => !planningBadgeTarget(id)).map(id => `märke ${id}`),
+                    ...[...refs.badges].filter(id => planningBadgeTarget(id) === "").map(id => `märke ${id}`),
                     ...[...refs.activities].filter(id => planningActivityTarget(id) === "").map(id => `aktivitet ${id}`),
                     ...[...refs.arrangements].filter(id => referenceState("arrangemang", id) === "unresolved").map(id => `arrangemang ${id}`)
                 ];
@@ -1385,7 +1446,12 @@
                     input.addEventListener("change", () => {
                         if (input.checked) selected.add(key(table, index));
                         else selected.delete(key(table, index));
-                        if (table === "aktiviteter" || table === "arrangemang") {
+                        if (table === "aktiviteter" || table === "arrangemang" || table === "custom_badges") {
+                            if (table === "custom_badges") {
+                                payload.data.tables.badge_notes.forEach((note, noteIndex) => {
+                                    if (!noteEligible(note, noteTarget(note, noteIndex))) selected.delete(key("badge_notes", noteIndex));
+                                });
+                            }
                             render();
                             [...elements.groups.querySelectorAll("input[type=checkbox]")]
                                 .find(item => item.value === key(table, index))?.focus();
@@ -1410,6 +1476,12 @@
                     preview.className = "auth-note";
                     preview.textContent = `Importeras som: ${markedName.name}${markedName.shortened ? " (namnet förkortas)" : ""}`;
                     card.appendChild(preview);
+                }
+                if (table === "custom_badges" && row.is_active === false) {
+                    const inactive = document.createElement("p");
+                    inactive.className = "auth-note";
+                    inactive.textContent = "Inaktivt märke – kopieras som inaktivt.";
+                    card.appendChild(inactive);
                 }
                 if (table === "arshjul" && row.data && typeof row.data === "object") {
                     const counts = document.createElement("p");
@@ -1535,11 +1607,31 @@
                 const arrangementWarnings = warnings().filter(message => message.startsWith("Arrangemanget ") || message.startsWith("Importerade arrangemang"));
                 const planningWarnings = warnings().filter(message => message.startsWith("Planeringen ")
                     || message.startsWith("Importerande administratör") || message.startsWith("Stäng eller ladda om"));
+                const badgeWarnings = warnings().filter(message => message.startsWith("Märket ") || message.startsWith("Kopplingen "));
+                const imageUploads = (items.custom_badges || []).map((badge, index) => {
+                    const source = chosen("custom_badges")[index];
+                    if (source.bild !== `backup-image:${source.id}`) return null;
+                    const image = payload.images?.[source.id];
+                    if (!image) throw new Error(`Bilden för märket "${source.namn}" saknas i backupen.`);
+                    return { badge, image };
+                }).filter(Boolean);
                 pending = { items, operationId: crypto.randomUUID(), count, noteCount, linkCount, linksSkipped, saved,
+                    imageUploads, uploadAttempted: false,
                     wheelNames: (items.arshjul || []).map(row => row.name),
-                    wheelWarnings: [...wheelWarnings(wheels), ...arrangementWarnings, ...planningWarnings, ...linkWarnings] };
+                    wheelWarnings: [...wheelWarnings(wheels), ...arrangementWarnings, ...planningWarnings, ...linkWarnings, ...badgeWarnings] };
+                render();
             }
             requireCurrent(pending.saved);
+            const operation = pending;
+            for (const upload of operation.imageUploads) {
+                if (!upload.badge.bild.startsWith("backup-image:")) continue;
+                operation.uploadAttempted = true;
+                status("Laddar upp valda märkesbilder...");
+                const url = await backup().uploadCopyImage(operation.saved, upload.badge.id, operation.operationId, upload.image);
+                requireCurrent(operation.saved);
+                if (pending !== operation) throw new Error("Importen avbröts.");
+                upload.badge.bild = url;
+            }
             status("Importerar valda kopior...");
             started = true;
             comparisonRevision++;
@@ -1592,8 +1684,10 @@
         } catch (error) {
             console.error("Kunde inte bekräfta importen av kopior", error);
             const advice = started
-                ? " Resultatet kan vara okänt. Försök bekräfta samma import igen; stäng inte fliken innan du kontrollerat resultatet."
-                : "";
+                ? ` Resultatet kan vara okänt. Försök bekräfta samma import igen; stäng inte fliken innan du kontrollerat resultatet.${pending?.uploadAttempted ? " Uppladdade bilder kan finnas kvar om importen misslyckades." : ""}`
+                : pending?.uploadAttempted
+                    ? " Bilder kan ha laddats upp. Försök igen i samma flik; övergivna bilder kan finnas kvar i lagringen."
+                    : "";
             status(`Importen kunde inte slutföras: ${error.message || "okänt fel"}.${advice}`, true);
         } finally {
             busy = false;
@@ -1625,10 +1719,12 @@
         elements.clear.addEventListener("click", () => { selected.clear(); render(); });
         elements.import.addEventListener("click", importCopies);
         elements.abandon.addEventListener("click", () => {
-            if (!window.confirm("Importens resultat kan vara okänt. Kontrollera kåren innan du påbörjar en ny import. Avbryt det väntande försöket?")) return;
+            if (!window.confirm(`Importens resultat kan vara okänt. Kontrollera kåren innan du påbörjar en ny import.${pending?.uploadAttempted ? " Uppladdade bilder kan finnas kvar i lagringen." : ""} Avbryt det väntande försöket?`)) return;
+            const uploaded = pending?.uploadAttempted;
             pending = null;
-            status("Det väntande försöket avbröts. Kontrollera kåren innan du importerar igen.", true);
-            updateControls();
+            status(`Det väntande försöket avbröts. Kontrollera kåren innan du importerar igen.${uploaded ? " Uppladdade bilder kan finnas kvar i lagringen." : ""}`, true);
+            if (payload) render();
+            else updateControls();
         });
         window.addEventListener("beforeunload", event => {
             if (pending) { event.preventDefault(); event.returnValue = ""; }

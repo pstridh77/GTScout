@@ -38,7 +38,7 @@ declare
     actual jsonb;
     reference_table text;
     reference_id text;
-    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities'];
+    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'custom_badges', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities'];
     standard_badges text[] := array[
         'varme', 'tanda', 'brinna', 'elda', 'ta_fyr', 'smaka', 'matettan', 'mattvaan', 'mattrean', 'mat_avancerat',
         'skogsgourmet', 'fika', 'bygga', 'surra', 'bygga_avancerat', 'bygga_permanent', 'utforska', 'hitta', 'karta',
@@ -73,7 +73,7 @@ begin
         raise exception 'Ogiltigt importunderlag.';
     end if;
     foreach table_name in array tables loop
-        if table_name in ('arshjul', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities') and not (items ? table_name) then
+        if table_name in ('arshjul', 'custom_badges', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities') and not (items ? table_name) then
             continue;
         end if;
         if jsonb_typeof(items->table_name) is distinct from 'array' then
@@ -82,6 +82,7 @@ begin
     end loop;
     if jsonb_array_length(items->'aktiviteter') + jsonb_array_length(items->'kokbok_recept')
        + jsonb_array_length(items->'planerade_lagerbal') + coalesce(jsonb_array_length(items->'arshjul'), 0)
+       + coalesce(jsonb_array_length(items->'custom_badges'), 0)
        + coalesce(jsonb_array_length(items->'badge_notes'), 0)
        + coalesce(jsonb_array_length(items->'arrangemang'), 0)
        + coalesce(jsonb_array_length(items->'planeringar'), 0)
@@ -104,7 +105,7 @@ begin
     end if;
 
     foreach table_name in array tables loop
-        if table_name in ('arshjul', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities') and not (items ? table_name) then
+        if table_name in ('arshjul', 'custom_badges', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities') and not (items ? table_name) then
             continue;
         end if;
         for source_data in select value from jsonb_array_elements(items->table_name) loop
@@ -204,6 +205,27 @@ begin
                 where r->>'id' = source_data->>'recept_id'
             ) then
                 raise exception 'En receptkategori saknar ett valt recept.';
+            end if;
+            if table_name = 'custom_badges' then
+                if coalesce(source_data->>'id', '') !~ '^egen-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                   or jsonb_typeof(source_data->'namn') is distinct from 'string'
+                   or btrim(source_data->>'namn') = '' or length(source_data->>'namn') > 100
+                   or jsonb_typeof(source_data->'is_active') is distinct from 'boolean' then
+                    raise exception 'Det egna märket har ett ogiltigt ID, namn eller aktiv status.';
+                end if;
+                if source_data->>'bild' is distinct from 'images/marken/specialistmarken.png' then
+                    reference_id := format('%s/%s/copy-%s.png', current_kar, source_data->>'id', operation_id);
+                    if coalesce(source_data->>'bild', '') !~ '^https?://[^/?#]+/storage/v1/object/public/badge-images/'
+                       or substring(source_data->>'bild' from position('/storage/v1/object/public/badge-images/' in source_data->>'bild')
+                           + length('/storage/v1/object/public/badge-images/')) <> reference_id
+                       or not exists (select 1 from storage.objects o where o.bucket_id = 'badge-images' and o.name = reference_id) then
+                        raise exception 'Märkets uppladdade bild saknas eller har en ogiltig adress.';
+                    end if;
+                end if;
+                if exists (select 1 from public.custom_badges b
+                    where b.kar_id = current_kar and b.namn = source_data->>'namn') then
+                    raise exception 'Det finns redan ett aktivt eller inaktivt märke med namnet %.', source_data->>'namn';
+                end if;
             end if;
             if table_name = 'arshjul' then
                 if jsonb_typeof(source_data->'data') is distinct from 'object'
@@ -371,6 +393,10 @@ begin
             end if;
             if row_data ? 'updated_at' then
                 row_data := jsonb_set(row_data, '{updated_at}', to_jsonb(now()));
+            end if;
+            if table_name = 'custom_badges' then
+                row_data := jsonb_set(row_data, '{program}',
+                    (select jsonb_build_array(k.namn) from public.kar k where k.id = current_kar));
             end if;
             if table_name = 'arshjul' then
                 row_data := jsonb_set(row_data, '{share_token}', 'null'::jsonb);

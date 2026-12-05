@@ -1,5 +1,5 @@
 (function () {
-    const TABLES = ["aktiviteter", "kokbok_recept", "planerade_lagerbal", "arshjul", "arrangemang", "planeringar"];
+    const TABLES = ["aktiviteter", "kokbok_recept", "planerade_lagerbal", "arshjul", "arrangemang", "planeringar", "custom_badges"];
     const METADATA = new Set(["id", "kar_id", "created_by", "updated_by", "created_at", "updated_at"]);
     const WHEEL_METADATA = new Set(["id", "name", "share_token", "created_by", "local_kar_id", "local_only", "keep_local", "updated_at"]);
     const ARRANGEMENT_METADATA = new Set(["id", "share_token", "created_by", "created_by_name", "updated_by_name",
@@ -8,7 +8,7 @@
         "local_kar_id", "local_only", "keep_local", "updated_at"]);
     const CATEGORY_FIELD = "$receptkategorier";
     const COPY_SUFFIX = " (från backup)";
-    const NAME_LIMITS = { kokbok_recept: 120, planerade_lagerbal: 160, arshjul: 100, arrangemang: 120 };
+    const NAME_LIMITS = { kokbok_recept: 120, planerade_lagerbal: 160, arshjul: 100, arrangemang: 120, custom_badges: 100 };
     const has = (object, property) => Object.prototype.hasOwnProperty.call(object, property);
     const label = (row, table) => table === "planerade_lagerbal" ? row.data?.title
         : ["arshjul", "planeringar"].includes(table) ? row.name : table === "arrangemang" ? row.title : row.namn;

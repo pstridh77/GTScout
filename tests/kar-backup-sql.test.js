@@ -274,6 +274,52 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(savedPlanning.data.created_by, savedPlanning.created_by);
         assert.equal(savedPlanning.data._backup_reference_checks, undefined);
         assert.equal(savedPlanning.data.meetings[0].gameResponsible["other-activity"], "Kim");
+        const badgeCopyId = "90000000-0000-0000-0000-000000000101";
+        const newBadgeId = "egen-11111111-1111-4111-8111-111111111111";
+        const inactiveBadgeId = "egen-22222222-2222-4222-8222-222222222222";
+        const imagePath = `00000000-0000-0000-0000-000000000003/${newBadgeId}/copy-${badgeCopyId}.png`;
+        const badgeItems = {
+            aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
+            custom_badges: [
+                { ...source.tables.custom_badges[0], id: newBadgeId, namn: "Kopierat märke", is_active: true,
+                    bild: `https://example.invalid/storage/v1/object/public/badge-images/${imagePath}` },
+                { ...source.tables.custom_badges[0], id: inactiveBadgeId, namn: "Inaktiv kopia", is_active: false }
+            ],
+            badge_notes: [{ badge_id: newBadgeId, note: "Kopierad anteckning" }],
+            badge_activities: [{ badge_id: newBadgeId, activity_id: "other-activity", expected_activity: foreignActivity,
+                source_badge_id: "egen-test", source_activity_id: "other-activity" }],
+            planeringar: [{
+                ...planningItems.planeringar[0], id: "30000000-0000-0000-0000-000000000101",
+                data: { badges: [newBadgeId], template_badge_ids: [], activities: [], arrangements: [],
+                    meetings: [], _backup_reference_checks: [] }
+            }]
+        };
+        await assert.rejects(copy(badgeItems, badgeCopyId), /uppladdade bild saknas/);
+        assert.equal((await db.query("select count(*)::int as count from public.custom_badges where id=$1", [newBadgeId])).rows[0].count, 0);
+        await db.exec(`reset role; insert into storage.objects(bucket_id, name) values ('badge-images', '${imagePath}'); set role authenticated`);
+        const invalidImage = structuredClone(badgeItems);
+        invalidImage.custom_badges[0].bild += "/storage/v1/object/public/badge-images/extra";
+        await assert.rejects(copy(invalidImage, badgeCopyId), /ogiltig adress/);
+        const badgeResult = (await copy(badgeItems, badgeCopyId)).rows[0].result;
+        assert.equal((await copy(badgeItems, badgeCopyId)).rows[0].result, badgeResult);
+        const badgeReport = JSON.parse(badgeResult);
+        assert.equal(badgeReport.notes_inserted, 1);
+        assert.equal(badgeReport.links_inserted, 1);
+        const badgeRows = (await db.query("select id, kar_id, created_by, program, is_active, bild from public.custom_badges where id in ($1, $2) order by id",
+            [newBadgeId, inactiveBadgeId])).rows;
+        assert.equal(badgeRows[0].kar_id, "00000000-0000-0000-0000-000000000003");
+        assert.equal(badgeRows[0].created_by, "10000000-0000-0000-0000-000000000003");
+        assert.deepEqual(badgeRows[0].program, ["Kår C"]);
+        assert.equal(badgeRows[0].is_active, true);
+        assert.equal(badgeRows[1].is_active, false);
+        const linkedBadgePlan = (await db.query("select data from public.planeringar where id=$1", [badgeItems.planeringar[0].id])).rows[0].data;
+        assert.deepEqual(linkedBadgePlan.badges, [newBadgeId]);
+        const nameConflict = structuredClone(badgeItems);
+        nameConflict.custom_badges = [{ ...nameConflict.custom_badges[1], id: "egen-33333333-3333-4333-8333-333333333333" }];
+        nameConflict.badge_notes = [];
+        nameConflict.badge_activities = [];
+        nameConflict.planeringar = [];
+        await assert.rejects(copy(nameConflict, "90000000-0000-0000-0000-000000000102"), /aktivt eller inaktivt märke/);
         const stalePlanning = structuredClone(planningItems);
         stalePlanning.planeringar[0].id = "30000000-0000-0000-0000-000000000098";
         stalePlanning.aktiviteter[0].id = "egen-planning-rollback";
@@ -325,7 +371,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.match(report.links_unresolved[2].reason, /inaktivt/);
         assert.equal((await copy(linkItems, linkId)).rows[0].result, linkResult);
         assert.equal((await db.query("select count(*)::int as count from public.badge_activities where kar_id=$1 and activity_id in ('egen-link-new', 'other-activity')",
-            ["00000000-0000-0000-0000-000000000003"])).rows[0].count, 3);
+            ["00000000-0000-0000-0000-000000000003"])).rows[0].count, 4);
         const invalidLinks = structuredClone(linkItems);
         invalidLinks.aktiviteter[0].id = "egen-link-rollback";
         invalidLinks.badge_notes = [];

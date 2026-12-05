@@ -103,6 +103,11 @@ function comparisonLabel(card) {
 }
 
 function harness(initial = fixture()) {
+    initial = structuredClone(initial);
+    for (const badge of initial.data.tables.custom_badges) {
+        badge.kar_id = badge.kar_id || initial.data.kar.id;
+        if (badge.is_active === undefined) badge.is_active = true;
+    }
     const ids = ["Access", "Content", "File", "Source", "KarInfo", "Selection", "Search", "SelectAll", "Clear", "Compare", "CompareStatus",
         "Count", "Groups", "Warnings", "WarningList", "Import", "Abandon", "Status"];
     const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
@@ -116,6 +121,9 @@ function harness(initial = fixture()) {
     let activityResponse = null;
     let comparisonRequests = 0;
     let onCopy = null;
+    let onUpload = async (saved, badgeId, operationId) =>
+        `https://example.invalid/storage/v1/object/public/badge-images/${saved.karId}/${badgeId}/copy-${operationId}.png`;
+    const uploads = [];
     let catalogResponse = { ok: true, json: async () => [
         { id: "hitta", namn: "Hitta" }, { id: "karta", namn: "Karta" }, { id: "varme", namn: "Värme" }
     ] };
@@ -143,7 +151,11 @@ function harness(initial = fixture()) {
         GTScoutKarBackup: {
             context,
             guard: saved => state.signedIn && state.role === "admin" && state.karId === saved.karId && saved.client === client,
-            readBackup: async () => structuredClone(initial)
+            readBackup: async () => structuredClone(initial),
+            async uploadCopyImage(saved, badgeId, operationId, image) {
+                uploads.push({ badgeId, operationId, image });
+                return onUpload(saved, badgeId, operationId, image);
+            }
         },
         GTScoutAuth: { getState: () => state, onChange(callback) { listener = callback; callback(state); } },
         GTScoutSongCatalog: { load: async () => [{ id: "known-song" }], isCustomId: id => id.startsWith("custom:") },
@@ -166,12 +178,13 @@ function harness(initial = fixture()) {
     vm.runInContext(recurrenceSource, jsContext);
     vm.runInContext(source, jsContext);
     return {
-        elements, requests, window,
+        elements, requests, uploads, window,
         setResponse(value) { response = value; },
         setCatalog(value) { catalogResponse = value; },
         setActivities(value) { activityResponse = value; },
         setComparison(value) { comparisonResponse = value; },
         setOnCopy(value) { onCopy = value; },
+        setOnUpload(value) { onUpload = value; },
         comparisonRequests() { return comparisonRequests; },
         setState(value) { state = { ...state, ...value }; listener(state); },
         async read() { elements.File.files = [{ name: "backup.json" }]; await elements.File.emit("change"); },
@@ -228,6 +241,123 @@ test("groups start collapsed and retain their state when the viewer rerenders", 
     assert.equal(group("Planeringar").open, true);
     await app.read();
     assert.ok(app.elements.Groups.children.every(item => !item.open));
+});
+
+test("selected custom badge copies connect selected notes, activities and planning, and retry image uploads", async () => {
+    const data = fixture();
+    data.exported_at = "2026-03-01T10:00:00Z";
+    data.images = { "egen-source": { data: "image", sha256: "hash" } };
+    data.data.tables.custom_badges = [{ id: "egen-source", namn: "Märke", is_active: true, bild: "backup-image:egen-source" }];
+    data.data.tables.badge_notes = [{ badge_id: "egen-source", note: "Anteckning" }];
+    data.data.tables.scout_badges = [{ badge_id: "egen-source", status: "completed" }];
+    data.data.tables.badge_activities = [{ badge_id: "egen-source", activity_id: "old-activity" }];
+    data.data.tables.planeringar[0].data.badges = ["egen-source"];
+    data.data.tables.planeringar[0].data.meetings = [{ id: "meeting", badgeIds: ["egen-source"] }];
+    const app = harness(data);
+    let attempts = 0;
+    app.setOnUpload(async (saved, badgeId, operationId) => {
+        if (++attempts === 1) throw new Error("Nätverksfel");
+        return `https://example.invalid/storage/v1/object/public/badge-images/${saved.karId}/${badgeId}/copy-${operationId}.png`;
+    });
+    await app.read();
+    for (const label of ["Egna märken", "Aktiviteter", "Märkesanteckningar", "Märkes- och aktivitetskopplingar", "Planeringar"]) {
+        const input = app.checkbox(label);
+        assert.equal(input.disabled, false);
+        input.checked = true;
+        await input.emit("change");
+    }
+    assert.match(text(app.elements.WarningList), /scouternas märkesstatus följer inte med/);
+    assert.doesNotMatch(text(app.elements.WarningList), /märke egen-source kan inte kopplas/);
+    app.setResponse({ data: JSON.stringify({ result: "imported_links", notes_inserted: 1, notes_skipped: 0,
+        links_inserted: 1, links_existing: 0, links_unresolved: [] }) });
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.elements.Status.textContent, /Bilder kan ha laddats upp/);
+    const noteTarget = app.card("Märkesanteckningar").children.find(item => item.className === "backup-viewer-target").children[0];
+    assert.equal(noteTarget.disabled, true);
+    await app.elements.Import.emit("click");
+    assert.equal(app.uploads.length, 2);
+    assert.deepEqual(app.uploads[0], app.uploads[1]);
+    const items = app.requests[0].args.items;
+    const badge = items.custom_badges[0];
+    assert.match(badge.id, /^egen-/);
+    assert.notEqual(badge.id, "egen-source");
+    assert.equal(badge.namn, "Märke (från backup)");
+    assert.equal(badge.is_active, true);
+    assert.match(badge.bild, new RegExp(`/${badge.id}/copy-${app.requests[0].args.operation_id}\\.png$`));
+    assert.equal(items.badge_notes[0].badge_id, badge.id);
+    assert.equal(items.badge_activities[0].badge_id, badge.id);
+    assert.equal(items.badge_activities[0].activity_id, items.aktiviteter[0].id);
+    assert.deepEqual(items.planeringar[0].data.badges, [badge.id]);
+    assert.deepEqual(items.planeringar[0].data.meetings[0].badgeIds, [badge.id]);
+});
+
+test("signing out during image upload stops the database import", async () => {
+    const data = fixture();
+    data.images = { "egen-source": { data: "image", sha256: "hash" } };
+    data.data.tables.custom_badges = [{ id: "egen-source", namn: "Märke", is_active: true, bild: "backup-image:egen-source" }];
+    const app = harness(data);
+    app.setOnUpload(async () => {
+        app.setState({ signedIn: false });
+        return "https://example.invalid/image.png";
+    });
+    await app.read();
+    const badge = app.checkbox("Egna märken");
+    badge.checked = true;
+    await badge.emit("change");
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.equal(app.elements.Selection.hidden, true);
+});
+
+test("abandoning a failed image upload unlocks target selectors and warns about leftover images", async () => {
+    const data = fixture();
+    data.images = { "egen-source": { data: "image", sha256: "hash" } };
+    data.data.tables.custom_badges = [{ id: "egen-source", namn: "Märke", is_active: true, bild: "backup-image:egen-source" }];
+    data.data.tables.badge_notes = [{ badge_id: "egen-source", note: "Anteckning" }];
+    const app = harness(data);
+    app.setOnUpload(async () => { throw new Error("Nätverksfel"); });
+    await app.read();
+    const badge = app.checkbox("Egna märken");
+    badge.checked = true;
+    await badge.emit("change");
+    await app.elements.Import.emit("click");
+    const noteTarget = () => app.card("Märkesanteckningar").children.find(item => item.className === "backup-viewer-target").children[0];
+    assert.equal(noteTarget().disabled, true);
+    await app.elements.Abandon.emit("click");
+    assert.equal(noteTarget().disabled, false);
+    assert.match(app.elements.Status.textContent, /bilder kan finnas kvar/i);
+});
+
+test("inactive custom badges stay inactive and conflicting inactive names block imports", async () => {
+    const data = fixture();
+    data.data.tables.custom_badges = [{ id: "egen-source", namn: "Märke", is_active: false,
+        bild: "images/marken/specialistmarken.png" }];
+    data.data.tables.badge_notes = [{ badge_id: "egen-source", note: "Anteckning" }];
+    data.data.tables.planeringar[0].data.badges = ["egen-source"];
+    const app = harness(data);
+    app.setComparison(target({ custom_badges: [{ id: "egen-existing", kar_id: "target-kar",
+        namn: "Märke (från backup)", is_active: false }] }));
+    await app.read();
+    let badge = app.checkbox("Egna märken");
+    badge.checked = true;
+    await badge.emit("change");
+    assert.match(text(app.elements.WarningList), /inaktivt.*kopieras som inaktivt/i);
+    assert.match(text(app.elements.WarningList), /namnet.*används redan/i);
+    assert.equal(app.checkbox("Märkesanteckningar").disabled, true);
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.elements.Status.textContent, /aktivt eller inaktivt märke/);
+    app.setComparison(target());
+    await app.elements.Compare.emit("click");
+    const plan = app.checkbox("Planeringar");
+    plan.checked = true;
+    await plan.emit("change");
+    assert.match(text(app.elements.WarningList), /märke egen-source.*kan inte kopplas/);
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests[0].args.items.custom_badges[0].is_active, false);
+    assert.deepEqual(app.requests[0].args.items.planeringar[0].data.badges, []);
+    assert.match(app.requests[0].args.items.planeringar[0].data.note, /märke egen-source/);
 });
 
 test("selected links follow activity copies and report unresolved links before and after import", async () => {

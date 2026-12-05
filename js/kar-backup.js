@@ -411,7 +411,12 @@
         }
     }
 
-    window.GTScoutKarBackup = { context, guard, readBackup };
+    async function uploadCopyImage(saved, badgeId, operationId, image) {
+        const path = `${saved.karId}/${badgeId}/copy-${operationId}.png`;
+        return uploadImage(saved, path, imageBytes(image), image.sha256);
+    }
+
+    window.GTScoutKarBackup = { context, guard, readBackup, uploadCopyImage };
 
     function init() {
         const file = document.getElementById("karBackupFile");

@@ -96,7 +96,7 @@ function harness(initial) {
     });
     vm.runInContext(source, context);
     return {
-        elements, uploads, restores,
+        elements, uploads, restores, api: window.GTScoutKarBackup,
         failNextRestore() { failRestore = true; },
         setData(value) { data = { ...structuredClone(value), schema }; state = { ...state, karId: data.kar.id }; },
         setSchema(table, columns) { data.schema[table] = columns; },
@@ -189,6 +189,21 @@ test("a failed transaction can be retried using the same uploaded image", async 
     assert.equal(app.uploads.length, 2);
     assert.equal(app.uploads[0], app.uploads[1]);
     assert.match(app.elements.karBackupStatus.textContent, /Återställningen är klar/);
+});
+
+test("selective image uploads reuse the same path and reject different existing bytes", async () => {
+    const app = harness(emptyData(targetKar));
+    const saved = app.api.context();
+    const image = {
+        data: Buffer.from(png).toString("base64"),
+        sha256: Buffer.from(await webcrypto.subtle.digest("SHA-256", png)).toString("hex")
+    };
+    const newBadge = "egen-11111111-1111-4111-8111-111111111111";
+    const operation = "22222222-2222-4222-8222-222222222222";
+    const url = await app.api.uploadCopyImage(saved, newBadge, operation, image);
+    assert.equal(await app.api.uploadCopyImage(saved, newBadge, operation, image), url);
+    assert.equal(app.uploads[0], app.uploads[1]);
+    await assert.rejects(app.api.uploadCopyImage(saved, newBadge, operation, { ...image, sha256: "wrong" }), /annan bild/);
 });
 
 test("schema mismatch and signed-out users cannot start an import", async () => {
