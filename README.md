@@ -48,6 +48,20 @@ Kör regressionstesterna med Node.js: `node --test tests/auth-sync.test.js`. Tes
 
 Dialogerna och deras val testas med `node --test tests/local-changes-dialog.test.js tests/auth-sync.test.js tests/arshjul-sync.test.js tests/kokbok-sync.test.js`.
 
+## Kårens säkerhetskopia
+
+En inloggad administratör med kårtillhörighet kan under **Administration → Kårens säkerhetskopia** exportera kårens databasuppgifter och uppladdade märkesbilder till en JSON-fil. Backupen innehåller bland annat scouter och privata planeringar: filen är inte krypterad och ska förvaras säkert. Kontrollera att nedladdningen verkligen har slutförts. Saknas en märkesbild avbryts exporten.
+
+Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
+
+För återställning skapar en systemadministratör först en kår och ett administratörskonto i den nya miljön. Logga in som den kåradministratören, välj backupfilen och granska sammanställningen. Målkåren måste vara tom. Kårens befintliga namn, ort och koordinater behålls; uppgifterna i backupen visas som källa men ersätter dem inte. Den importerande administratören blir ägare till planeringarna; tidigare skapare och registrerare återställs inte. Delningstoken tas bort, så nya delningslänkar måste skapas.
+
+Användarkonton, webbläsarnas osynkade uppgifter, egna lokala rollmallar och andra kårers data ingår inte. Kårens kopplingar kan vara beroende av andra kårers aktiviteter, recept eller egna märken. Sådana beroenden ingår inte i filen och måste finnas i måldatabasen innan importen kan genomföras. Synkronisera lokal data före export och gör återställningen innan andra börjar arbeta i den nya miljön. En arkiverad scout kan gallras enligt den ordinarie gallringsregeln även efter återställning.
+
+Databasrader återställs i en transaktion. Bilder laddas upp separat och kan finnas kvar om en import avbryts; samma fil kan användas för ett nytt försök om målkåren fortfarande är tom. Om resultatet efter ett nätverksfel inte kan bekräftas, kontrollera först om uppgifterna redan finns. Backupen är begränsad till 50 MB och omfattar inte hela Supabase-projektet eller applikationens statiska kataloger.
+
+Kör klienttesterna med `node --test tests/kar-backup.test.js`. Databastestet `node --test tests/kar-backup-sql.test.js` använder det valfria paketet `@electric-sql/pglite` och hoppas över om det inte är installerat. Testa även en faktisk återställning i en separat Supabase-miljö innan backupfunktionen används för skarp återhämtning.
+
 ## Aktiviteter
 
 Aktivitetsbiblioteket finns på [aktiviteter.html](aktiviteter.html) och i huvudnavigeringen. Aktiviteter grupperas efter kategori med fällbara, sticky rubriker. Sökning omfattar namn, beskrivning, material och genomförande; kategorier och ägande kår kan filtreras separat. Informationsvyn visar även kopplade märken.

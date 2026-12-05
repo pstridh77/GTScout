@@ -51,6 +51,16 @@
         </section>
         <p id="adminMessage" class="auth-message hidden"></p>
 
+        <section class="admin-section" id="karBackupSection">
+            <h3>Kårens säkerhetskopia</h3>
+            <p class="auth-note">Exportera kårens sparade uppgifter och märkesbilder. Konton och osynkade lokala uppgifter ingår inte. Förvara filen säkert: den innehåller personuppgifter.</p>
+            <p class="auth-note">Import kräver en tom kår och en inloggad kåradministratör. Planeringarna får administratören som ägare och gamla delningslänkar slutar fungera.</p>
+            <button id="karBackupExport" class="btn-secondary" type="button">Exportera kår</button>
+            <label class="modal-field"><span>Välj säkerhetskopia att återställa</span><input id="karBackupFile" type="file" accept=".json,application/json"></label>
+            <button id="karBackupImport" class="btn-primary" type="button" disabled>Granska och återställ</button>
+            <p id="karBackupStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+        </section>
+
         <section class="admin-section">
             <h3>Kårer</h3>
             <p class="auth-note">En admin utan egen kårtillhörighet är systemadmin och hanterar alla kårer. Övriga admins hanterar bara sin egen kår.</p>
@@ -87,6 +97,8 @@
     </div>
     <footer class="site-footer" aria-label="Sidfot och version"><div class="site-footer-content"><span class="site-footer-title">GTScout</span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-version"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-build"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="database-environment"></span></div></footer>
     <script src="js/sun-times.js"></script>
+    <script src="js/sync-retry.js"></script>
+    <script src="js/kar-backup.js"></script>
     <script src="js/admin.js"></script>
     <script src="js/nav-preferences.js"></script><script src="js/nav-preferences.js"></script><script src="js/version.js"></script>
     <script src="js/nav-preferences.js"></script><script src="js/header-controls.js"></script>
