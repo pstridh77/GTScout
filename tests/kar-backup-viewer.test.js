@@ -7,6 +7,8 @@ const { webcrypto } = require("node:crypto");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "js", "kar-backup-viewer.js"), "utf8");
 const diffSource = fs.readFileSync(path.join(__dirname, "..", "js", "kar-backup-diff.js"), "utf8");
+const recurrenceSource = fs.readFileSync(path.join(__dirname, "..", "js", "arshjul-recurrence.js"), "utf8");
+const wheelSource = fs.readFileSync(path.join(__dirname, "..", "js", "arshjul.js"), "utf8");
 const tables = [
     "planeringar", "badge_notes", "aktiviteter", "custom_badges", "badge_activities",
     "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
@@ -56,9 +58,36 @@ function fixture() {
     return { data };
 }
 
+function wheelFixture() {
+    const data = fixture();
+    data.data.tables.arshjul.push({
+        id: "old-wheel", kar_id: "source-kar", name: "Kårens hjul", share_token: "old-token",
+        data: {
+            id: "old-wheel", name: "Kårens hjul", share_token: "old-token", start_month: 8, schema_version: 7, recurrence_format: 2,
+            rings: [
+                { id: "parent", name: "Kåren", color: "#123456", sync_arrangements: true },
+                { id: "child", name: "Styrelsen", parent_id: "parent", sync_meetings_from_department: true,
+                    sync_from_wheel: { wheel_id: "other-wheel", ring_ids: ["other-ring"] } }
+            ],
+            events: [
+                { id: "event", ring_id: "parent", title: "Läger", start_date: "2026-01-01", end_date: "2026-01-02",
+                    source_arrangement_id: "arrangement", checklist: [{ id: "task", text: "Boka", responsible: "Ledare", done: true }] },
+                { id: "series", ring_id: "child", title: "Möte", start_date: "2026-02-01", end_date: "2026-02-01",
+                    source_planning_id: "planning", source_meeting_id: "meeting", source_wheel_id: "other-wheel",
+                    source_wheel_event_id: "other-event", source_wheel_ring_id: "other-ring",
+                    recurrence: { type: "monthly_date", day: 1 }, exceptions: { "2026-03-01": { cancelled: true } },
+                    checklist: [{ id: "task", text: "Planera", responsible: "", done: false }],
+                    occurrence_checklists: { "2026-02-01": [{ id: "task", text: "Planera", responsible: "", done: true }] },
+                    copied_from_id: "event" }
+            ]
+        }
+    });
+    return data;
+}
+
 function target(tables = {}) {
     return { data: { kar: { id: "target-kar" }, tables: {
-        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], ...tables
+        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], ...tables
     } } };
 }
 
@@ -78,7 +107,7 @@ function harness(initial = fixture()) {
     let listener;
     let response = { data: "imported" };
     let comparisonResponse = { data: { kar: { id: "target-kar" }, tables: {
-        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: []
+        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: []
     } } };
     let comparisonRequests = 0;
     let onCopy = null;
@@ -118,6 +147,7 @@ function harness(initial = fixture()) {
         Set, Map, JSON
     });
     vm.runInContext(diffSource, jsContext);
+    vm.runInContext(recurrenceSource, jsContext);
     vm.runInContext(source, jsContext);
     return {
         elements, requests, window,
@@ -159,10 +189,218 @@ test("viewer copies only selected rows with new ids and the selected recipe cate
     assert.deepEqual(Object.keys(args.items).sort(), ["aktiviteter", "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"].sort());
     assert.match(args.items.aktiviteter[0].id, /^egen-/);
     assert.notEqual(args.items.aktiviteter[0].id, "old-activity");
+    assert.equal(args.items.aktiviteter[0].namn, "<img onerror=alert(1)> (från backup)");
     assert.notEqual(args.items.kokbok_recept[0].id, "old-recipe");
+    assert.equal(args.items.kokbok_recept[0].namn, "Soppa (från backup)");
     assert.equal(args.items.kokbok_recept_kategorier[0].recept_id, args.items.kokbok_recept[0].id);
     assert.notEqual(args.items.planerade_lagerbal[0].id, "old-campfire");
+    assert.equal(args.items.planerade_lagerbal[0].data.title, "Lägerelden (från backup)");
     assert.match(app.elements.Status.textContent, /3 kopior har importerats/);
+});
+
+test("year wheel copies preserve saved content and internal links while detaching all sources", async () => {
+    const data = wheelFixture();
+    const app = harness(data);
+    await app.read();
+    assert.match(text(app.card("Årshjul")), /2 ringar · 2 sparade händelser/);
+    assert.match(comparisonLabel(app.card("Årshjul")).textContent, /Ingen match hittad/);
+    const input = app.checkbox("Årshjul");
+    input.checked = true;
+    await input.emit("change");
+    const warnings = text(app.elements.WarningList);
+    assert.match(warnings, /arrangemang, planeringar och möten, andra årshjul/);
+    assert.match(warnings, /standardårshjul/);
+    await app.elements.Import.emit("click");
+    const copy = app.requests[0].args.items.arshjul[0];
+    assert.notEqual(copy.id, "old-wheel");
+    assert.equal(copy.data.id, copy.id);
+    assert.equal(copy.name, "Kårens hjul (från backup)");
+    assert.equal(copy.data.name, copy.name);
+    assert.equal(copy.share_token, null);
+    assert.equal(copy.data.share_token, null);
+    assert.equal(copy.data.rings[1].parent_id, "parent");
+    for (const ring of copy.data.rings) {
+        assert.equal(ring.sync_arrangements, false);
+        assert.equal(ring.sync_meetings_from_department, false);
+        assert.equal(ring.sync_from_wheel, null);
+    }
+    for (const event of copy.data.events) {
+        for (const field of ["source_arrangement_id", "source_planning_id", "source_meeting_id", "source_wheel_id",
+            "source_wheel_event_id", "source_wheel_ring_id"]) assert.equal(event[field], "");
+    }
+    assert.equal(copy.data.events[1].copied_from_id, "event");
+    assert.deepEqual(copy.data.events[1].recurrence, data.data.tables.arshjul[0].data.events[1].recurrence);
+    assert.deepEqual(copy.data.events[1].exceptions, data.data.tables.arshjul[0].data.events[1].exceptions);
+    assert.deepEqual(copy.data.events[1].occurrence_checklists, data.data.tables.arshjul[0].data.events[1].occurrence_checklists);
+    assert.equal(copy.data.events[0].checklist[0].done, true);
+    assert.match(app.elements.Status.textContent, /synkning och kopplingar/);
+    assert.match(app.elements.Status.textContent, /Årshjul: Kårens hjul \(från backup\)/);
+
+    const yearWheel = vm.createContext({ crypto: webcrypto, window: {} });
+    vm.runInContext(recurrenceSource, yearWheel);
+    vm.runInContext(wheelSource.slice(wheelSource.indexOf("    const VIEW_STORAGE_KEY"), wheelSource.indexOf("    function readViewPreferences")), yearWheel);
+    vm.runInContext(wheelSource.slice(wheelSource.indexOf("    function syncArrangementEvents("), wheelSource.indexOf("    function getDisplayedRings(")), yearWheel);
+    const loaded = yearWheel.normalizeWheel(copy.data);
+    assert.equal(loaded.events.length, 2);
+    assert.equal(loaded.events[0].checklist[0].done, true);
+    assert.equal(loaded.events[1].occurrence_checklists["2026-02-01"][0].done, true);
+    assert.equal(yearWheel.syncArrangementEvents(loaded, [{ id: "arrangement", title: "Ändrad", start_date: "2026-01-01" }]), null);
+    assert.equal(yearWheel.syncPlanningMeetingEvents(loaded, [{ id: "planning", level: "Styrelsen", meetings: [] }]), null);
+    assert.equal(yearWheel.syncWheelSources([loaded])[0], loaded);
+});
+
+test("year wheel comparisons ignore wheel metadata but show changes in saved content", async () => {
+    const data = wheelFixture();
+    const original = data.data.tables.arshjul[0];
+    const app = harness(data);
+    const saved = structuredClone(original);
+    saved.id = "new-wheel";
+    saved.kar_id = "target-kar";
+    saved.share_token = "new-token";
+    saved.data.id = "new-wheel";
+    saved.data.local_kar_id = "target-kar";
+    app.setComparison(target({ arshjul: [saved] }));
+    await app.read();
+    assert.match(text(app.card("Årshjul")), /Samma innehåll · möjlig match på namn/);
+    saved.data.events[0].title = "Annat läger";
+    app.setComparison(target({ arshjul: [saved] }));
+    await app.elements.Compare.emit("click");
+    assert.match(text(app.card("Årshjul")), /Skillnader · möjlig match på namn/);
+});
+
+test("copy name previews preserve existing markers and show safe shortening at each limit", async () => {
+    const data = wheelFixture();
+    const suffix = " (från backup)";
+    const wheelBase = "A".repeat(100 - suffix.length - 1) + "😀XYZ";
+    data.data.tables.arshjul[0].name = wheelBase;
+    data.data.tables.arshjul[0].data.name = wheelBase;
+    data.data.tables.kokbok_recept[0].namn = "R".repeat(120);
+    data.data.tables.planerade_lagerbal[0].data.title = "L".repeat(160);
+    data.data.tables.aktiviteter[0].namn = "Redan märkt (från backup)";
+    const app = harness(data);
+    await app.read();
+    for (const label of ["Årshjul", "Recept", "Lägerbålslistor"]) {
+        assert.match(text(app.card(label)), /Importeras som: .* \(från backup\) \(namnet förkortas\)/);
+    }
+    assert.match(text(app.card("Aktiviteter")), /Importeras som: Redan märkt \(från backup\)/);
+    for (const label of ["Aktiviteter", "Recept", "Lägerbålslistor", "Årshjul"]) {
+        const input = app.checkbox(label);
+        input.checked = true;
+        await input.emit("change");
+    }
+    await app.elements.Import.emit("click");
+    const items = app.requests[0].args.items;
+    assert.equal(items.aktiviteter[0].namn, "Redan märkt (från backup)");
+    for (const [value, limit] of [[items.kokbok_recept[0].namn, 120],
+        [items.planerade_lagerbal[0].data.title, 160], [items.arshjul[0].name, 100]]) {
+        assert.ok(value.length <= limit);
+        assert.ok(value.endsWith(suffix));
+        assert.doesNotMatch(value, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    }
+    assert.equal(items.kokbok_recept[0].namn.length, 120);
+    assert.equal(items.planerade_lagerbal[0].data.title.length, 160);
+    assert.equal(items.arshjul[0].name, "A".repeat(100 - suffix.length - 1) + suffix);
+    assert.equal(items.arshjul[0].data.name, items.arshjul[0].name);
+});
+
+test("comparison finds shortened backup names after importing", async () => {
+    const data = wheelFixture();
+    data.data.tables.arshjul[0].name = "H".repeat(100);
+    data.data.tables.arshjul[0].data.name = "H".repeat(100);
+    data.data.tables.kokbok_recept[0].namn = "R".repeat(120);
+    data.data.tables.planerade_lagerbal[0].data.title = "L".repeat(160);
+    const app = harness(data);
+    await app.read();
+    for (const label of ["Recept", "Lägerbålslistor", "Årshjul"]) {
+        const input = app.checkbox(label);
+        input.checked = true;
+        await input.emit("change");
+    }
+    app.setOnCopy(args => {
+        const rows = table => args.items[table].map(row => ({ ...row, kar_id: "target-kar" }));
+        app.setComparison(target({
+            kokbok_recept: rows("kokbok_recept"),
+            kokbok_recept_kategorier: args.items.kokbok_recept_kategorier,
+            planerade_lagerbal: rows("planerade_lagerbal"),
+            arshjul: rows("arshjul")
+        }));
+    });
+    await app.elements.Import.emit("click");
+    for (const label of ["Recept", "Lägerbålslistor", "Årshjul"]) {
+        assert.match(comparisonLabel(app.card(label)).textContent, /Skillnader · möjlig match på namn/);
+    }
+});
+
+test("comparison shows both original and backup-marked name matches as uncertain", async () => {
+    const app = harness();
+    app.setComparison(target({ kokbok_recept: [
+        { id: "original", kar_id: "target-kar", namn: "Soppa" },
+        { id: "copy", kar_id: "target-kar", namn: "Soppa (från backup)" }
+    ] }));
+    await app.read();
+    const card = app.card("Recept");
+    assert.match(text(card), /Osäker match – 2 poster/);
+    assert.match(text(card), /ID: original/);
+    assert.match(text(card), /ID: copy/);
+});
+
+test("invalid or newer year wheel contents stop the import instead of losing information", async () => {
+    for (const mutate of [
+        wheel => { wheel.schema_version = 8; },
+        wheel => { wheel.rings[1].parent_id = "missing"; },
+        wheel => { wheel.events[1].recurrence.type = "unknown"; },
+        wheel => { wheel.events[1].occurrence_checklists["2026-02-01"][0].extra = "must not disappear"; },
+        wheel => { wheel.events[1].exceptions["2026-03-01"].notes = "must not disappear"; },
+        wheel => { wheel.rings[0].color = "not-a-color"; },
+        wheel => { wheel.events[1].unknown_field = "must not disappear"; }
+    ]) {
+        const data = wheelFixture();
+        mutate(data.data.tables.arshjul[0].data);
+        const app = harness(data);
+        await app.read();
+        const input = app.checkbox("Årshjul");
+        input.checked = true;
+        await input.emit("change");
+        await app.elements.Import.emit("click");
+        assert.equal(app.requests.length, 0);
+        assert.match(app.elements.Status.textContent, /kan inte kopieras/);
+    }
+});
+
+test("a removed occurrence checklist retains the protected format marker", async () => {
+    const data = wheelFixture();
+    const wheel = data.data.tables.arshjul[0].data;
+    wheel.schema_version = 5;
+    wheel.recurrence_format = 1;
+    wheel.events[0].checklist = null;
+    wheel.events[1].checklist = null;
+    wheel.events[1].occurrence_checklists = { "2026-02-01": null };
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Årshjul");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests[0].args.items.arshjul[0].data.schema_version, 7);
+    assert.equal(app.requests[0].args.items.arshjul[0].data.recurrence_format, 2);
+});
+
+test("year wheel retries keep the same copy and report detached missing references", async () => {
+    const data = wheelFixture();
+    data.data.tables.arshjul[0].data.events[0].copied_from_id = "missing-event";
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Årshjul");
+    input.checked = true;
+    await input.emit("change");
+    assert.match(text(app.elements.WarningList), /kopieringsreferenser till saknade händelser/);
+    app.setResponse({ error: { message: "Nätverksfel" } });
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests[0].args.items.arshjul[0].data.events[0].copied_from_id, "");
+    app.setResponse({ data: "already_imported" });
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[1], app.requests[0]);
+    assert.match(app.elements.Status.textContent, /kopieringsreferenser till saknade händelser/);
 });
 
 test("an uncertain import retries exactly the same operation and locks selection", async () => {
@@ -359,7 +597,7 @@ test("the comparison refreshes after importing, matching the new copy by name", 
     });
     await app.elements.Import.emit("click");
     assert.equal(app.comparisonRequests(), 2);
-    assert.match(text(app.card("Aktiviteter")), /Samma innehåll · möjlig match på namn/);
+    assert.match(text(app.card("Aktiviteter")), /Skillnader · möjlig match på namn/);
 });
 
 test("a comparison response after sign-out is discarded", async () => {
@@ -417,8 +655,8 @@ test("a comparison started before import cannot replace the refreshed post-impor
         app.setComparison(target({ aktiviteter: [{ ...args.items.aktiviteter[0], kar_id: "target-kar" }] }));
     });
     await app.elements.Import.emit("click");
-    assert.match(text(app.card("Aktiviteter")), /Samma innehåll · möjlig match på namn/);
+    assert.match(text(app.card("Aktiviteter")), /Skillnader · möjlig match på namn/);
     resolve(target());
     await oldComparison;
-    assert.match(text(app.card("Aktiviteter")), /Samma innehåll · möjlig match på namn/);
+    assert.match(text(app.card("Aktiviteter")), /Skillnader · möjlig match på namn/);
 });

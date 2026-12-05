@@ -9,7 +9,7 @@
         ["scouts", "Scouter", false],
         ["scout_badges", "Scouternas märkesstatus", false],
         ["arrangemang", "Arrangemang", false],
-        ["arshjul", "Årshjul", false],
+        ["arshjul", "Årshjul", true],
         ["planeringar", "Planeringar", false],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
         ["kokbok_recept_kategorier", "Receptkategorier", false]
@@ -20,11 +20,14 @@
         tid: "Tid", material: "Material", genomforande: "Genomförande", ingredienser: "Ingredienser",
         ingredienser_skalningar: "Ingrediensmängder", instruktioner: "Instruktioner", portioner: "Portioner",
         svarighet: "Svårighet", data: "Lägerbålsinnehåll", "data.title": "Titel",
-        "data.description": "Beskrivning", "data.items": "Sånger och inslag"
+        "data.description": "Beskrivning", "data.items": "Sånger och inslag",
+        "data.rings": "Ringar", "data.events": "Händelser", "data.start_month": "Verksamhetsårets startmånad"
     };
     const key = (table, index) => `${table}:${index}`;
     const name = (row, table) => String(row.namn || row.name || row.title || row.data?.title || row.data?.name
         || row.badge_id || row.kategori || row.id || table);
+    const importName = (row, table) => table === "arshjul" ? row.name
+        : table === "planerade_lagerbal" ? row.data?.title : row.namn;
     const clone = row => JSON.parse(JSON.stringify(row));
     const backup = () => window.GTScoutKarBackup;
 
@@ -60,8 +63,161 @@
         return payload.data.tables[table].filter((row, index) => selected.has(key(table, index)));
     }
 
+    function wheelWarnings(rows) {
+        return rows.flatMap(row => {
+            const data = row.data || {};
+            const rings = Array.isArray(data.rings) ? data.rings : [];
+            const events = Array.isArray(data.events) ? data.events : [];
+            const sources = [];
+            if (rings.some(ring => ring?.sync_arrangements === true
+                || typeof ring?.sync_arrangements !== "boolean" && String(ring?.name || "").trim().toLocaleLowerCase("sv") === "arrangemang")
+                || events.some(event => event?.source_arrangement_id)) sources.push("arrangemang");
+            if (rings.some(ring => ring?.sync_meetings_from_department || ring?.sync_excluded_planning_ids?.length)
+                || events.some(event => event?.source_planning_id || event?.source_meeting_id)) sources.push("planeringar och möten");
+            if (rings.some(ring => ring?.sync_from_wheel)
+                || events.some(event => event?.source_wheel_id || event?.source_wheel_event_id || event?.source_wheel_ring_id)) sources.push("andra årshjul");
+            const messages = [];
+            if (sources.length) messages.push(`Årshjulet "${name(row, "årshjul")}": synkning och kopplingar till ${sources.join(", ")} följer inte med. Sparade händelser blir fristående.`);
+            const ids = new Set(events.map(event => event?.id));
+            if (events.some(event => event?.copied_from_id && !ids.has(event.copied_from_id))) {
+                messages.push(`Årshjulet "${name(row, "årshjul")}": kopieringsreferenser till saknade händelser följer inte med.`);
+            }
+            return messages;
+        });
+    }
+
+    function prepareWheel(row, copy) {
+        const data = copy.data;
+        const fail = detail => { throw new Error(`Årshjulet "${name(row, "årshjul")}" kan inte kopieras: ${detail}`); };
+        const object = value => value && typeof value === "object" && !Array.isArray(value);
+        const allowed = (value, fields, label) => {
+            if (!object(value)) fail(`${label} har ett ogiltigt format.`);
+            const unknown = Object.keys(value).find(field => !fields.includes(field));
+            if (unknown) fail(`${label} innehåller det okända fältet ${unknown}.`);
+        };
+        const text = (value, limit) => typeof value === "string" && value.trim() === value && value.length <= limit;
+        const date = value => {
+            if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+            const parsed = new Date(`${value}T12:00:00Z`);
+            return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+        };
+        allowed(data, ["id", "name", "start_month", "rings", "events", "share_token", "schema_version",
+            "recurrence_format", "created_by", "local_kar_id", "updated_at", "local_only", "keep_local"], "Innehållet");
+        if (!text(row.name, 100) || !row.name || data.id && data.id !== row.id || data.name && data.name !== row.name) {
+            fail("namn eller ID stämmer inte med databasraden.");
+        }
+        for (const [field, max] of [["schema_version", 7], ["recurrence_format", 2]]) {
+            if (data[field] != null && (!Number.isInteger(data[field]) || data[field] < 0 || data[field] > max)) {
+                fail("dataformatet stöds inte.");
+            }
+        }
+        if (data.start_month != null && (!Number.isInteger(data.start_month) || data.start_month < 1 || data.start_month > 12)) {
+            fail("verksamhetsårets startmånad är ogiltig.");
+        }
+        if (!Array.isArray(data.rings) || !Array.isArray(data.events)) fail("ringar eller händelser saknas.");
+        const rings = new Map();
+        for (const ring of data.rings) {
+            allowed(ring, ["id", "name", "color", "color_variant", "parent_id", "children_display", "sync_arrangements",
+                "sync_meetings_from_department", "sync_meetings_department", "sync_excluded_planning_ids", "sync_from_wheel"], "En ring");
+            if (typeof ring.id !== "string" || !ring.id || rings.has(ring.id) || !text(ring.name, 60) || !ring.name) {
+                fail("en ring saknar ett unikt ID eller giltigt namn.");
+            }
+            if (ring.color != null && !/^#[0-9a-f]{6}$/i.test(ring.color)
+                || ring.color_variant != null && !["standard", "light", "custom"].includes(ring.color_variant)
+                || ring.children_display != null && !["individual", "grouped"].includes(ring.children_display)
+                || ring.parent_id != null && typeof ring.parent_id !== "string") {
+                fail(`ringen "${ring.name}" har ogiltiga inställningar.`);
+            }
+            rings.set(ring.id, ring);
+        }
+        for (const ring of data.rings) {
+            if (ring.parent_id && (!rings.has(ring.parent_id) || ring.parent_id === ring.id || rings.get(ring.parent_id).parent_id)) {
+                fail(`ringen "${ring.name}" har en ogiltig överordnad ring.`);
+            }
+        }
+        const eventIds = new Set();
+        const recurrence = window.GTScoutYearWheelRecurrence;
+        let hasChecklist = false;
+        for (const event of data.events) {
+            allowed(event, ["id", "ring_id", "title", "start_date", "end_date", "color_variant", "color",
+                "responsible", "location", "notes", "recurrence", "exceptions", "checklist", "occurrence_checklists",
+                "copied_from_id", "needs_review", "source_arrangement_id", "source_arrangement_fields",
+                "source_planning_id", "source_planning_fields", "source_meeting_id", "source_wheel_id",
+                "source_wheel_event_id", "source_wheel_ring_id", "source_wheel_name", "source_wheel_ring_name"], "En händelse");
+            if (typeof event.id !== "string" || !event.id || eventIds.has(event.id) || !rings.has(event.ring_id)
+                || !text(event.title, 120) || !event.title || !date(event.start_date)
+                || !date(event.end_date || event.start_date) || (event.end_date || event.start_date) < event.start_date) {
+                fail("en händelse har ett ogiltigt ID, ring, namn eller datum.");
+            }
+            for (const [field, limit] of [["responsible", 100], ["location", 120], ["notes", 2000]]) {
+                if (event[field] != null && !text(event[field], limit)) fail(`händelsen "${event.title}" har ett ogiltigt fält: ${field}.`);
+            }
+            if (event.color != null && event.color !== "" && !/^#[0-9a-f]{6}$/i.test(event.color)
+                || event.color_variant != null && !["ring", "light", "dark", "custom"].includes(event.color_variant)
+                || event.copied_from_id != null && typeof event.copied_from_id !== "string"
+                || event.needs_review != null && typeof event.needs_review !== "boolean") {
+                fail(`händelsen "${event.title}" har ogiltiga inställningar.`);
+            }
+            eventIds.add(event.id);
+            let rule;
+            try {
+                rule = recurrence.normalizeRule(event.recurrence);
+                recurrence.normalizeExceptions(event.exceptions);
+                recurrence.normalizeChecklist(event.checklist, Boolean(event.recurrence));
+                recurrence.normalizeOccurrenceChecklists(event.occurrence_checklists);
+            } catch (error) {
+                fail(`händelsen "${event.title}": ${error.message}`);
+            }
+            if (event.recurrence) allowed(event.recurrence, Object.keys(rule), "Upprepningen");
+            for (const exception of Object.values(event.exceptions || {})) {
+                allowed(exception, ["cancelled", "start_date", "end_date", "title", "responsible", "location", "notes"], "Ett undantag");
+                if (exception.cancelled === true && Object.keys(exception).some(field => field !== "cancelled")) {
+                    fail("ett inställt tillfälle innehåller uppgifter som inte kan bevaras.");
+                }
+                for (const [field, limit] of [["title", 120], ["responsible", 100], ["location", 120], ["notes", 2000]]) {
+                    if (exception[field] !== undefined && (!text(exception[field], limit) || field === "title" && !exception[field])) {
+                        fail(`ett undantag har ett ogiltigt fält: ${field}.`);
+                    }
+                }
+            }
+            const lists = [event.checklist, ...Object.values(event.occurrence_checklists || {})];
+            if (Object.keys(event.occurrence_checklists || {}).length) hasChecklist = true;
+            for (const list of lists) {
+                if (list == null) continue;
+                hasChecklist = true;
+                for (const task of list) {
+                    allowed(task, ["id", "text", "responsible", "done"], "En uppgift");
+                    if (!text(task.text, 160) || task.responsible != null && !text(task.responsible, 100)
+                        || event.recurrence && list === event.checklist && task.done === true) {
+                        fail(`händelsen "${event.title}" har en uppgift som inte kan bevaras.`);
+                    }
+                }
+            }
+        }
+        for (const ring of data.rings) {
+            ring.sync_arrangements = false;
+            ring.sync_meetings_from_department = false;
+            ring.sync_excluded_planning_ids = [];
+            ring.sync_from_wheel = null;
+        }
+        for (const event of data.events) {
+            for (const field of ["source_arrangement_id", "source_planning_id", "source_meeting_id", "source_wheel_id",
+                "source_wheel_event_id", "source_wheel_ring_id", "source_wheel_name", "source_wheel_ring_name"]) event[field] = "";
+            event.source_arrangement_fields = {};
+            event.source_planning_fields = {};
+            if (event.copied_from_id && !eventIds.has(event.copied_from_id)) event.copied_from_id = "";
+        }
+        data.id = copy.id;
+        data.name = row.name;
+        data.share_token = null;
+        for (const field of ["created_by", "local_kar_id", "updated_at", "local_only", "keep_local"]) delete data[field];
+        data.schema_version = Math.max(data.schema_version || 0, hasChecklist ? 7 : data.events.some(event => event.recurrence) ? 6 : 5);
+        data.recurrence_format = Math.max(data.recurrence_format || 0, hasChecklist ? 2 : 1);
+        copy.share_token = null;
+    }
+
     function prepareCopies(source, selection) {
-        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [] };
+        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [] };
         const recipes = new Map();
         for (const table of IMPORTABLE) {
             const ids = new Set();
@@ -86,6 +242,16 @@
                     }
                 }
                 copy.id = (table === "aktiviteter" ? "egen-" : "") + crypto.randomUUID();
+                if (table === "arshjul") prepareWheel(row, copy);
+                const markedName = window.GTScoutKarBackupDiff.copyName(importName(row, table), table).name;
+                if (table === "arshjul") {
+                    copy.name = markedName;
+                    copy.data.name = markedName;
+                } else if (table === "planerade_lagerbal") {
+                    copy.data.title = markedName;
+                } else {
+                    copy.namn = markedName;
+                }
                 if (table === "kokbok_recept") recipes.set(row.id, copy.id);
                 result[table].push(copy);
             });
@@ -94,6 +260,7 @@
             if (!recipes.has(row.recept_id)) return;
             result.kokbok_recept_kategorier.push({ ...clone(row), recept_id: recipes.get(row.recept_id) });
         });
+        if (!result.arshjul.length) delete result.arshjul;
         return result;
     }
 
@@ -145,6 +312,11 @@
                     });
                 });
             }
+        }
+        const wheels = chosen("arshjul");
+        if (wheels.length) {
+            messages.push(...wheelWarnings(wheels));
+            messages.push("Kårens standardårshjul ändras inte. Om inget standardhjul är valt kan ett nytt hjul bli det första alfabetiskt.");
         }
         return messages;
     }
@@ -328,6 +500,20 @@
                 title.textContent = name(row, table);
                 labelElement.appendChild(title);
                 card.appendChild(labelElement);
+                const sourceName = importable && importName(row, table);
+                if (typeof sourceName === "string" && sourceName.trim()) {
+                    const markedName = window.GTScoutKarBackupDiff.copyName(sourceName, table);
+                    const preview = document.createElement("p");
+                    preview.className = "auth-note";
+                    preview.textContent = `Importeras som: ${markedName.name}${markedName.shortened ? " (namnet förkortas)" : ""}`;
+                    card.appendChild(preview);
+                }
+                if (table === "arshjul" && row.data && typeof row.data === "object") {
+                    const counts = document.createElement("p");
+                    counts.className = "auth-note";
+                    counts.textContent = `${Array.isArray(row.data.rings) ? row.data.rings.length : 0} ringar · ${Array.isArray(row.data.events) ? row.data.events.length : 0} sparade händelser`;
+                    card.appendChild(counts);
+                }
                 if (importable) renderComparison(card, row, table);
                 const detail = document.createElement("details");
                 const summary = document.createElement("summary");
@@ -419,14 +605,16 @@
             requireCurrent(savedContext);
             if (!pending) {
                 const items = prepareCopies(payload, selected);
-                const count = IMPORTABLE.reduce((total, table) => total + items[table].length, 0);
+                const count = IMPORTABLE.reduce((total, table) => total + (items[table]?.length || 0), 0);
                 const warningCount = warnings().length;
                 if (!window.confirm(`Importera ${count} valda poster som nya kopior till ${window.GTScoutAuth.getState().karName || saved.karId}?\n\n${warningCount ? `Granska de ${warningCount} varningarna på sidan. ` : ""}Befintliga poster ändras inte.`)) {
                     status("Importen avbröts.");
                     return;
                 }
                 requireCurrent(saved);
-                pending = { items, operationId: crypto.randomUUID(), count, saved };
+                const wheels = chosen("arshjul");
+                pending = { items, operationId: crypto.randomUUID(), count, saved,
+                    wheelNames: (items.arshjul || []).map(row => row.name), wheelWarnings: wheelWarnings(wheels) };
             }
             requireCurrent(pending.saved);
             status("Importerar valda kopior...");
@@ -450,10 +638,12 @@
             requireCurrent(saved);
             if (!["imported", "already_imported"].includes(result)) throw new Error("Databasen gav ett oväntat svar.");
             const count = pending.count;
+            const report = pending.wheelWarnings;
+            const wheelNames = pending.wheelNames;
             pending = null;
             selected.clear();
             render();
-            status(`${count} kopior har importerats. Ladda om andra flikar för att se de nya posterna.`);
+            status(`${count} kopior har importerats.${wheelNames.length ? ` Årshjul: ${wheelNames.join(", ")}.` : ""} Ladda om andra flikar för att se de nya posterna.${report.length ? ` ${report.join(" ")}` : ""}`);
         } catch (error) {
             console.error("Kunde inte bekräfta importen av kopior", error);
             const advice = started

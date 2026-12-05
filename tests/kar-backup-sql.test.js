@@ -160,6 +160,43 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await assert.rejects(copy(changed, copyId), /annat urval/);
         await assert.rejects(db.query("select * from public.kar_backup_copies"), /permission denied/);
 
+        const wheelCopy = {
+            aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
+            arshjul: [{
+                ...source.tables.arshjul[0], id: "70000000-0000-0000-0000-000000000099", share_token: "90000000-0000-0000-0000-000000000099",
+                data: {
+                    id: "wrong-id", name: "wrong-name", share_token: "old-token", local_kar_id: "old-kar",
+                    schema_version: 7, recurrence_format: 2,
+                    rings: [{ id: "r", name: "Ring", sync_arrangements: false, sync_meetings_from_department: false, sync_from_wheel: null }],
+                    events: [{ id: "e", ring_id: "r", title: "Möte", source_arrangement_id: "", source_planning_id: "", source_wheel_id: "" }]
+                }
+            }]
+        };
+        const wheelCopyId = "90000000-0000-0000-0000-000000000010";
+        assert.equal((await copy(wheelCopy, wheelCopyId)).rows[0].result, "imported");
+        assert.equal((await copy(wheelCopy, wheelCopyId)).rows[0].result, "already_imported");
+        const withWheel = (await db.query("select public.export_kar_backup() as backup")).rows[0].backup;
+        const addedWheel = withWheel.tables.arshjul.find(row => row.id === wheelCopy.arshjul[0].id);
+        assert.equal(addedWheel.kar_id, "00000000-0000-0000-0000-000000000003");
+        assert.equal(addedWheel.created_by, "10000000-0000-0000-0000-000000000003");
+        assert.equal(addedWheel.share_token, null);
+        assert.equal(addedWheel.data.id, addedWheel.id);
+        assert.equal(addedWheel.data.name, addedWheel.name);
+        assert.equal(addedWheel.data.share_token, null);
+        assert.equal(addedWheel.data.local_kar_id, undefined);
+        assert.deepEqual(withWheel.tables.kar_arshjul_settings, restored.tables.kar_arshjul_settings);
+        assert.deepEqual(withWheel.tables.arshjul.find(row => row.id === restored.tables.arshjul[0].id), restored.tables.arshjul[0]);
+        const linkedWheel = structuredClone(wheelCopy);
+        linkedWheel.arshjul[0].id = "70000000-0000-0000-0000-000000000098";
+        linkedWheel.arshjul[0].data.rings[0].sync_arrangements = true;
+        linkedWheel.aktiviteter = [{ ...source.tables.aktiviteter[0], id: "egen-wheel-rollback" }];
+        await assert.rejects(copy(linkedWheel, "90000000-0000-0000-0000-000000000011"), /kopplingar måste kopplas loss/);
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-wheel-rollback'")).rows[0].count, 0);
+        linkedWheel.arshjul[0].data.rings[0].sync_arrangements = false;
+        linkedWheel.arshjul[0].data.events[0].source_wheel_id = "old-wheel";
+        await assert.rejects(copy(linkedWheel, "90000000-0000-0000-0000-000000000011"), /kopplingar måste kopplas loss/);
+        assert.equal((await db.query("select count(*)::int as count from public.arshjul where id='70000000-0000-0000-0000-000000000098'")).rows[0].count, 0);
+
         const invalidCopy = structuredClone(items);
         invalidCopy.aktiviteter[0].id = "egen-rollback";
         invalidCopy.kokbok_recept[0].id = "50000000-0000-0000-0000-000000000098";
@@ -185,6 +222,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await db.exec("reset role; update public.profiles set role='ledare' where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(db.query("select public.export_kar_backup()"), /administratör/);
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000005"), /administratör/);
+        await assert.rejects(copy(wheelCopy, "90000000-0000-0000-0000-000000000012"), /administratör/);
         await db.exec("reset role; update public.profiles set role='admin', kar_id=null where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000006"), /kårtillhörighet/);
     } finally {

@@ -1,10 +1,24 @@
 (function () {
-    const TABLES = ["aktiviteter", "kokbok_recept", "planerade_lagerbal"];
+    const TABLES = ["aktiviteter", "kokbok_recept", "planerade_lagerbal", "arshjul"];
     const METADATA = new Set(["id", "kar_id", "created_by", "updated_by", "created_at", "updated_at"]);
+    const WHEEL_METADATA = new Set(["id", "name", "share_token", "created_by", "local_kar_id", "local_only", "keep_local", "updated_at"]);
     const CATEGORY_FIELD = "$receptkategorier";
+    const COPY_SUFFIX = " (från backup)";
+    const NAME_LIMITS = { kokbok_recept: 120, planerade_lagerbal: 160, arshjul: 100 };
     const has = (object, property) => Object.prototype.hasOwnProperty.call(object, property);
-    const label = (row, table) => table === "planerade_lagerbal" ? row.data?.title : row.namn;
+    const label = (row, table) => table === "planerade_lagerbal" ? row.data?.title : table === "arshjul" ? row.name : row.namn;
     const nameKey = value => typeof value === "string" ? value.trim().toLocaleLowerCase("sv") : "";
+
+    function copyName(value, table) {
+        if (typeof value !== "string" || !value.trim()) throw new Error("En vald post saknar ett giltigt namn.");
+        const original = value.trim();
+        const base = original.endsWith(COPY_SUFFIX) ? original.slice(0, -COPY_SUFFIX.length) : original;
+        const limit = NAME_LIMITS[table] || Infinity;
+        let shortened = base.slice(0, limit - COPY_SUFFIX.length);
+        if (shortened.length && /[\uD800-\uDBFF]/.test(shortened.slice(-1))) shortened = shortened.slice(0, -1);
+        shortened = shortened.trimEnd();
+        return { name: shortened + COPY_SUFFIX, shortened: shortened.length < base.length };
+    }
 
     function categories(rows) {
         const result = new Map();
@@ -53,13 +67,15 @@
     function fields(row, table, recipeCategories) {
         const result = Object.create(null);
         for (const [field, value] of Object.entries(row)) {
-            if (METADATA.has(field)) continue;
+            if (METADATA.has(field) || table === "arshjul" && field === "share_token") continue;
             if (table === "aktiviteter" && field === "malgrupp" && Array.isArray(value) && value.every(item => typeof item === "string")) {
                 result[field] = [...new Set(value)].sort();
-            } else if (table === "planerade_lagerbal" && field === "data"
+            } else if ((table === "planerade_lagerbal" || table === "arshjul") && field === "data"
                 && value && typeof value === "object" && !Array.isArray(value)) {
                 result[field] = {};
-                for (const [key, nested] of Object.entries(value)) result[`data.${key}`] = nested;
+                for (const [key, nested] of Object.entries(value)) {
+                    if (table !== "arshjul" || !WHEEL_METADATA.has(key)) result[`data.${key}`] = nested;
+                }
             } else {
                 result[field] = value;
             }
@@ -95,9 +111,12 @@
         if (sameId) {
             return { match: "id", candidates: [{ row: sameId, differences: differences(row, sameId, table, sourceCategories, target.categories) }] };
         }
-        const normalized = nameKey(label(row, table));
+        const sourceName = label(row, table);
+        const normalized = nameKey(sourceName);
         if (!normalized) return { match: "unknown", candidates: [] };
-        const matches = rows.byName.get(normalized) || [];
+        const copyKey = nameKey(copyName(sourceName, table).name);
+        const matches = [...(rows.byName.get(normalized) || []),
+            ...(copyKey === normalized ? [] : rows.byName.get(copyKey) || [])];
         return {
             match: matches.length === 0 ? "none" : matches.length === 1 ? "name" : "multiple",
             candidates: matches.map(candidate => ({
@@ -107,5 +126,5 @@
         };
     }
 
-    window.GTScoutKarBackupDiff = { categories, index, compare };
+    window.GTScoutKarBackupDiff = { categories, index, compare, copyName };
 })();

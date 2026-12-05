@@ -24,20 +24,20 @@
             <div>
                 <p class="page-kicker">Kårens säkerhetskopia</p>
                 <h1>Visa och importera kopior</h1>
-                <p>Granska filen och välj aktiviteter, recept eller lägerbålslistor att kopiera till din kår.</p>
+                <p>Granska filen och välj aktiviteter, recept, lägerbålslistor eller årshjul att kopiera till din kår.</p>
             </div>
         </section>
         <p id="backupViewerAccess" class="auth-message" role="status">Kontrollerar inloggning...</p>
         <section id="backupViewerContent" class="admin-section" hidden>
             <p class="auth-note">Endast kåradministratörer kan använda visaren. Säkerhetskopian kan innehålla personuppgifter; den skickas inte till databasen förrän du importerar valda poster.</p>
-            <p class="auth-note">Kopiorna får dig som skapare och nya skapande- och ändringstidpunkter. Kopplingar som inte kan flyttas visas som varningar.</p>
+            <p class="auth-note">Kopiornas namn märks med ”(från backup)”. Det nya namnet visas före import och långa namn kan behöva förkortas. Kopiorna får dig som skapare och nya skapande- och ändringstidpunkter. Kopplingar som inte kan flyttas visas som varningar.</p>
             <label class="modal-field"><span>Välj kårens säkerhetskopia</span><input id="backupViewerFile" type="file" accept=".json,application/json"></label>
             <p id="backupViewerSource" class="auth-note"></p>
             <div id="backupViewerSelection" hidden>
                 <details class="backup-viewer-group backup-viewer-row"><summary>Visa kårinformationen i säkerhetskopian</summary><pre id="backupViewerKarInfo"></pre></details>
                 <div class="backup-viewer-comparison-intro">
                     <h2>Jämförelse med kåren</h2>
-                    <p class="auth-note">Aktiviteter, recept och lägerbålslistor jämförs med sparade databasposter. Osynkade lokala ändringar ingår inte. Namnmatchningar är bara förslag. ID, kår, användare och tidsstämplar ingår inte i innehållsjämförelsen.</p>
+                    <p class="auth-note">Aktiviteter, recept, lägerbålslistor och årshjul jämförs med sparade databasposter. Osynkade lokala ändringar ingår inte. Namnmatchningar är bara förslag. ID, kår, användare och tidsstämplar ingår inte i innehållsjämförelsen.</p>
                     <button id="backupViewerCompare" class="btn-secondary" type="button">Uppdatera jämförelsen</button>
                     <p id="backupViewerCompareStatus" class="auth-note" role="status" aria-live="polite"></p>
                 </div>
@@ -63,6 +63,7 @@
     <script src="js/sync-retry.js"></script>
     <script src="js/songs-catalog.js"></script>
     <script src="js/kar-backup.js"></script>
+    <script src="js/arshjul-recurrence.js"></script>
     <script src="js/kar-backup-diff.js"></script>
     <script src="js/kar-backup-viewer.js"></script>
     <script src="js/version.js"></script>
