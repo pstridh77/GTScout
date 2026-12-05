@@ -3,14 +3,14 @@
         ["aktiviteter", "Aktiviteter", true],
         ["kokbok_recept", "Recept", true],
         ["planerade_lagerbal", "Lägerbålslistor", true],
-        ["custom_badges", "Egna märken", false],
         ["badge_notes", "Märkesanteckningar", false],
         ["badge_activities", "Märkes- och aktivitetskopplingar", false],
-        ["scouts", "Scouter", false],
-        ["scout_badges", "Scouternas märkesstatus", false],
         ["arrangemang", "Arrangemang", true],
         ["arshjul", "Årshjul", true],
         ["planeringar", "Planeringar", true],
+        ["custom_badges", "Egna märken", false],
+        ["scouts", "Scouter", false],
+        ["scout_badges", "Scouternas märkesstatus", false],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
         ["kokbok_recept_kategorier", "Receptkategorier", false]
     ];
@@ -1355,6 +1355,8 @@
     }
 
     function render() {
+        const openGroups = new Set(Array.from(elements.groups.children)
+            .filter(group => group.open).map(group => group.backupTable));
         elements.groups.replaceChildren();
         const search = elements.search.value.trim().toLocaleLowerCase("sv");
         for (const [table, label, importable] of TYPES) {
@@ -1364,7 +1366,8 @@
             const selectable = importable || isNotes || isLinks;
             const group = document.createElement("details");
             group.className = "backup-viewer-group";
-            group.open = selectable;
+            group.backupTable = table;
+            group.open = openGroups.has(table);
             const heading = document.createElement("summary");
             heading.textContent = `${label} (${rows.length})${selectable ? "" : " – endast visning"}`;
             group.appendChild(heading);

@@ -198,6 +198,38 @@ function normalizeArrangement(item) {
     return context.normalize(item);
 }
 
+test("view-only groups appear after all selectable groups", async () => {
+    const app = harness();
+    await app.read();
+    const headings = app.elements.Groups.children.map(group => group.children[0].textContent);
+    const firstViewOnly = headings.findIndex(heading => heading.includes("endast visning"));
+    assert.ok(firstViewOnly > 0);
+    assert.ok(headings.slice(firstViewOnly).every(heading => heading.includes("endast visning")));
+    assert.ok(headings.slice(0, firstViewOnly).some(heading => heading.startsWith("Märkesanteckningar")));
+    assert.ok(headings.slice(0, firstViewOnly).some(heading => heading.startsWith("Märkes- och aktivitetskopplingar")));
+});
+
+test("groups start collapsed and retain their state when the viewer rerenders", async () => {
+    const app = harness();
+    await app.read();
+    assert.ok(app.elements.Groups.children.every(group => !group.open));
+    const group = label => app.elements.Groups.children.find(item => item.children[0].textContent.startsWith(label));
+    group("Aktiviteter").open = true;
+    group("Planeringar").open = true;
+    const checkbox = app.checkbox("Aktiviteter");
+    checkbox.checked = true;
+    await checkbox.emit("change");
+    assert.equal(group("Aktiviteter").open, true);
+    assert.equal(group("Planeringar").open, true);
+    assert.equal(group("Recept").open, false);
+    group("Aktiviteter").open = false;
+    await app.elements.Search.emit("input");
+    assert.equal(group("Aktiviteter").open, false);
+    assert.equal(group("Planeringar").open, true);
+    await app.read();
+    assert.ok(app.elements.Groups.children.every(item => !item.open));
+});
+
 test("selected links follow activity copies and report unresolved links before and after import", async () => {
     const data = fixture();
     data.data.tables.badge_activities.push({ badge_id: "egen-old", activity_id: "missing" });
