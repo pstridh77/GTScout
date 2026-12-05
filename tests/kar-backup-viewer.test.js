@@ -31,6 +31,7 @@ class Element {
     appendChild(child) { this.children.push(child); return child; }
     replaceChildren(...children) { this.children = children; }
     addEventListener(name, callback) { this.handlers[name] = callback; }
+    focus() {}
     async emit(name) { if (this.handlers[name]) await this.handlers[name]({ target: this }); }
     querySelectorAll(selector) {
         assert.equal(selector, "input[type=checkbox]");
@@ -54,7 +55,8 @@ function fixture() {
         data: { title: "Lägerelden", items: [{ id: "missing-song", title: "Saknad sång" }, { id: "custom:1", title: "Egen titel" }] }
     });
     data.tables.badge_activities.push({ badge_id: "hitta", activity_id: "old-activity" });
-    data.tables.planeringar.push({ id: "old-planning", name: "Vårtermin", data: { activities: ["old-activity"] } });
+    data.tables.planeringar.push({ id: "old-planning", kar_id: "source-kar", name: "Vårtermin", visibility: "kar_edit",
+        level: null, year: null, term: null, data: { name: "Vårtermin", activities: ["old-activity"] } });
     return { data };
 }
 
@@ -87,7 +89,8 @@ function wheelFixture() {
 
 function target(tables = {}) {
     return { data: { kar: { id: "target-kar" }, tables: {
-        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], ...tables
+        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [],
+        badge_notes: [], badge_activities: [], custom_badges: [], ...tables
     } } };
 }
 
@@ -107,8 +110,10 @@ function harness(initial = fixture()) {
     let listener;
     let response = { data: "imported" };
     let comparisonResponse = { data: { kar: { id: "target-kar" }, tables: {
-        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: []
+        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [],
+        badge_notes: [], badge_activities: [], custom_badges: []
     } } };
+    let activityResponse = null;
     let comparisonRequests = 0;
     let onCopy = null;
     let catalogResponse = { ok: true, json: async () => [
@@ -116,6 +121,13 @@ function harness(initial = fixture()) {
     ] };
     const requests = [];
     const client = {
+        from(table) {
+            assert.equal(table, "aktiviteter");
+            return { select: () => ({ order: () => ({ range: async (start, end) => {
+                const result = activityResponse || { data: comparisonResponse.data.tables.aktiviteter };
+                return result.error ? result : { data: result.data.slice(start, end + 1) };
+            } }) }) };
+        },
         async rpc(method, args) {
             if (method === "export_kar_backup") { comparisonRequests++; return comparisonResponse; }
             requests.push({ method, args: structuredClone(args) });
@@ -157,6 +169,7 @@ function harness(initial = fixture()) {
         elements, requests, window,
         setResponse(value) { response = value; },
         setCatalog(value) { catalogResponse = value; },
+        setActivities(value) { activityResponse = value; },
         setComparison(value) { comparisonResponse = value; },
         setOnCopy(value) { onCopy = value; },
         comparisonRequests() { return comparisonRequests; },
@@ -184,6 +197,347 @@ function normalizeArrangement(item) {
     vm.runInContext(sync.slice(sync.indexOf("    function normalizeParticipantCount"), sync.indexOf("    function readLocal()")), context);
     return context.normalize(item);
 }
+
+test("selected links follow activity copies and report unresolved links before and after import", async () => {
+    const data = fixture();
+    data.data.tables.badge_activities.push({ badge_id: "egen-old", activity_id: "missing" });
+    data.data.tables.custom_badges.push({ id: "egen-old", namn: "Källmärke" });
+    const app = harness(data);
+    await app.read();
+    for (const [label, index] of [["Aktiviteter", 0], ["Märkes- och aktivitetskopplingar", 0], ["Märkes- och aktivitetskopplingar", 1]]) {
+        const input = app.checkbox(label, index);
+        input.checked = true;
+        await input.emit("change");
+    }
+    assert.match(text(app.elements.WarningList), /egen-old.*missing.*hoppas över/);
+    app.setResponse({ data: JSON.stringify({ result: "imported_links", notes_inserted: 0, notes_skipped: 0,
+        links_inserted: 1, links_existing: 0, links_unresolved: [] }) });
+    await app.elements.Import.emit("click");
+    const items = app.requests[0].args.items;
+    assert.equal(items.badge_activities.length, 1);
+    assert.equal(items.badge_activities[0].badge_id, "hitta");
+    assert.equal(items.badge_activities[0].activity_id, items.aktiviteter[0].id);
+    assert.equal(items.badge_activities[0].expected_activity, null);
+    assert.match(app.elements.Status.textContent, /1 importerade/);
+    assert.match(app.elements.Status.textContent, /1 kunde inte lösas/);
+    assert.match(app.elements.Status.textContent, /egen-old.*missing.*hoppas över/);
+});
+
+test("planning copies remap selected records and preserve unresolved details and responsibility", async () => {
+    const data = fixture();
+    data.data.tables.custom_badges.push({ id: "own-source", namn: "Källmärke" });
+    data.data.tables.arrangemang.push({
+        id: "arr-source", kar_id: "source-kar", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-02",
+        status: "planned", share_token: null,
+        data: { id: "arr-source", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-02",
+            status: "planned", agenda: [] }
+    });
+    data.data.tables.planeringar[0] = {
+        id: "old-planning", kar_id: "source-kar", created_by: "old-user", name: "Vårtermin",
+        level: "Spårare", year: 2026, term: "VT", visibility: "private", share_token: "old-token",
+        data: {
+            id: "old-planning", name: "Vårtermin", level: "Spårare", year: 2026, term: "VT",
+            visibility: "private", created_by: "old-user", share_token: "old-token", archived: true,
+            note: "Planens anteckning", badges: ["hitta", "own-source", "missing-badge"],
+            template_badge_ids: ["own-source"], activities: ["old-activity", "missing-activity"],
+            arrangements: [{ id: "arr-source", title: "Läger" }, { id: "missing-arr", title: "Saknad hajk", location: "Skogen" }],
+            meetings: [{ id: "old-meeting", week: "12", date: "2026-03-20", notes: "Mötets anteckning",
+                badgeIds: ["own-source", "missing-badge"], badgeId: "own-source",
+                games: ["missing-activity"], gameResponsible: { "missing-activity": "Kim" },
+                activities: ["old-activity"], activityResponsible: { "old-activity": "Alex" } }]
+        }
+    };
+    const app = harness(data);
+    app.setComparison(target({ custom_badges: [{ id: "own-target", kar_id: "target-kar", namn: "Målmärke", is_active: true }] }));
+    await app.read();
+    const planning = app.card("Planeringar");
+    const badgeSelect = planning.children.find(item => item.tag === "label" && item.textContent.includes("own-source")).children[0];
+    badgeSelect.value = "id:own-target";
+    await badgeSelect.emit("change");
+    for (const label of ["Aktiviteter", "Arrangemang", "Planeringar"]) {
+        const input = app.checkbox(label);
+        input.checked = true;
+        await input.emit("change");
+    }
+    assert.match(text(app.elements.WarningList), /missing-badge/);
+    assert.match(text(app.elements.WarningList), /missing-activity/);
+    assert.match(text(app.elements.WarningList), /missing-arr/);
+    await app.elements.Import.emit("click");
+    const items = app.requests[0].args.items;
+    const copy = items.planeringar[0];
+    assert.notEqual(copy.id, "old-planning");
+    assert.equal(copy.name, "Vårtermin (från backup)");
+    assert.equal(copy.visibility, "private");
+    assert.equal(copy.share_token, null);
+    assert.equal(copy.data.id, copy.id);
+    assert.equal(copy.data.archived, true);
+    assert.deepEqual(copy.data.badges, ["hitta", "own-target"]);
+    assert.deepEqual(copy.data.template_badge_ids, ["own-target"]);
+    assert.deepEqual(copy.data.activities, [items.aktiviteter[0].id]);
+    assert.equal(copy.data.arrangements[0].id, items.arrangemang[0].id);
+    assert.equal(copy.data.arrangements.length, 1);
+    assert.match(copy.data.note, /Planens anteckning/);
+    assert.match(copy.data.note, /missing-arr.*|Saknad hajk/);
+    assert.match(copy.data.note, /ansvarig för missing-activity: Kim/);
+    const meeting = copy.data.meetings[0];
+    assert.notEqual(meeting.id, "old-meeting");
+    assert.equal(meeting.notes, "Mötets anteckning");
+    assert.deepEqual(meeting.badgeIds, ["own-target"]);
+    assert.equal(meeting.badgeId, "own-target");
+    assert.deepEqual(meeting.games, []);
+    assert.deepEqual(meeting.activities, [items.aktiviteter[0].id]);
+    assert.equal(meeting.activityResponsible[items.aktiviteter[0].id], "Alex");
+    assert.match(app.elements.Status.textContent, /missing-badge/);
+});
+
+test("planning permits explicit shared activity targets and rejects unsupported meeting fields", async () => {
+    const data = fixture();
+    data.data.tables.planeringar[0].data.activities = ["external"];
+    data.data.tables.planeringar[0].data.meetings = [{ id: "meeting", activities: ["external"], activityResponsible: { external: "Sam" } }];
+    const app = harness(data);
+    const shared = { id: "shared", kar_id: "other-kar", namn: "Delad" };
+    app.setActivities({ data: [shared] });
+    await app.read();
+    const select = app.card("Planeringar").children.find(item => item.tag === "label" && item.textContent.includes("external")).children[0];
+    select.value = "id:shared";
+    await select.emit("change");
+    const input = app.checkbox("Planeringar");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    const plan = app.requests[0].args.items.planeringar[0].data;
+    assert.deepEqual(plan.activities, ["shared"]);
+    assert.equal(plan.meetings[0].activityResponsible.shared, "Sam");
+    assert.deepEqual(plan._backup_reference_checks, [{ table: "aktiviteter", row: shared }]);
+
+    data.data.tables.planeringar[0].data.meetings[0].checklist = [{ text: "Kan annars försvinna" }];
+    const invalid = harness(data);
+    await invalid.read();
+    const invalidInput = invalid.checkbox("Planeringar");
+    invalidInput.checked = true;
+    await invalidInput.emit("change");
+    await invalid.elements.Import.emit("click");
+    assert.equal(invalid.requests.length, 0);
+    assert.match(invalid.elements.Status.textContent, /okända fältet checklist/);
+});
+
+test("planning target options remain distinct when long labels are shortened", async () => {
+    const data = fixture();
+    const app = harness(data);
+    const first = { id: "egen-12345678-0000-0000-0000-000000abcdef", kar_id: "12345678-0000-0000-0000-000000abcdef",
+        namn: "En väldigt lång aktivitetstitel som inte behöver göra listan bred" };
+    const second = { ...first, id: "egen-12345678-1111-1111-1111-111111abcdef" };
+    app.setActivities({ data: [first, second] });
+    await app.read();
+    const label = app.card("Planeringar").children.find(item => item.className === "backup-viewer-target");
+    const options = label.children[0].children.filter(option => option.value.startsWith("id:"));
+    assert.equal(options.length, 2);
+    assert.notEqual(options[0].textContent, options[1].textContent);
+    assert.ok(options.every(option => option.textContent.length < option.title.length));
+    assert.match(options[0].title, /000000abcdef/);
+    label.children[0].value = `id:${second.id}`;
+    await label.children[0].emit("change");
+    const updated = app.card("Planeringar").children.find(item => item.className === "backup-viewer-target").children[0];
+    assert.equal(updated.value, `id:${second.id}`);
+    assert.match(updated.title, /111111abcdef/);
+});
+
+test("planning reports colliding targets and preserves legacy meeting responsibility", async () => {
+    const data = fixture();
+    data.data.tables.planeringar[0].data = {
+        name: "Vårtermin", activities: ["old-activity", "missing"],
+        meetings: [{ vecka: 12, markeIds: ["hitta"], markeId: "hitta", games: ["missing"],
+            gameResponsible: "Kim", activityResponsible: { orphan: "Alex" }, note: "Äldre anteckning" }]
+    };
+    const app = harness(data);
+    app.setActivities({ data: [{ id: "shared", kar_id: "other-kar", namn: "Delad" }] });
+    await app.read();
+    for (const id of ["old-activity", "missing"]) {
+        const label = app.card("Planeringar").children.find(item => item.tag === "label" && item.textContent.includes(id));
+        label.children[0].value = "id:shared";
+        await label.children[0].emit("change");
+    }
+    const checkbox = app.checkbox("Planeringar");
+    checkbox.checked = true;
+    await checkbox.emit("change");
+    assert.match(text(app.elements.WarningList), /flera aktiviteter har samma mål/);
+    assert.match(text(app.elements.WarningList), /ansvariga utan kopplad aktivitet/);
+    await app.elements.Import.emit("click");
+    const plan = app.requests[0].args.items.planeringar[0].data;
+    assert.deepEqual(plan.activities, ["shared"]);
+    assert.match(plan.note, /aktivitet missing har samma mål/);
+    assert.match(plan.note, /orphan: Alex/);
+    assert.equal(plan.meetings[0].week, "12");
+    assert.equal(plan.meetings[0].badgeId, "hitta");
+    assert.equal(plan.meetings[0].gameResponsible.shared, "Kim");
+    assert.equal(plan.meetings[0].notes, "Äldre anteckning");
+});
+
+test("planning does not automatically reuse an activity that changed kår during comparison", async () => {
+    const data = fixture();
+    const app = harness(data);
+    const original = data.data.tables.aktiviteter[0];
+    app.setComparison(target({ aktiviteter: [{ ...original, kar_id: "target-kar" }] }));
+    app.setActivities({ data: [{ ...original, kar_id: "other-kar" }] });
+    await app.read();
+    const input = app.checkbox("Planeringar");
+    input.checked = true;
+    await input.emit("change");
+    assert.match(text(app.elements.WarningList), /aktivitet old-activity/);
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[0].args.items.planeringar[0].data.activities, []);
+});
+
+test("links can target manually selected custom badges and shared activities", async () => {
+    const data = fixture();
+    data.data.tables.badge_activities = [{ badge_id: "egen-old", activity_id: "shared" }];
+    data.data.tables.custom_badges.push({ id: "egen-old", namn: "Eget" });
+    const app = harness(data);
+    const shared = { id: "shared", kar_id: "other-kar", namn: "Delad aktivitet" };
+    app.setActivities({ data: [shared] });
+    app.setComparison(target({
+        custom_badges: [{ id: "egen-target", kar_id: "target-kar", namn: "Eget", is_active: true }],
+        badge_activities: [{ kar_id: "target-kar", badge_id: "egen-target", activity_id: "shared" }]
+    }));
+    await app.read();
+    const selects = () => app.card("Märkes- och aktivitetskopplingar").children
+        .filter(item => item.tag === "label" && item.children.some(child => child.tag === "select"))
+        .map(item => item.children[0]);
+    selects()[0].value = "egen-target";
+    await selects()[0].emit("change");
+    selects()[1].value = "id:shared";
+    await selects()[1].emit("change");
+    assert.match(comparisonLabel(app.card("Märkes- och aktivitetskopplingar")).textContent, /Finns redan/);
+    const checkbox = app.checkbox("Märkes- och aktivitetskopplingar");
+    checkbox.checked = true;
+    await checkbox.emit("change");
+    app.setResponse({ data: JSON.stringify({ result: "imported_links", notes_inserted: 0, notes_skipped: 0,
+        links_inserted: 0, links_existing: 1, links_unresolved: [] }) });
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[0].args.items.badge_activities[0], {
+        badge_id: "egen-target", activity_id: "shared", expected_activity: shared,
+        source_badge_id: "egen-old", source_activity_id: "shared"
+    });
+    assert.match(app.elements.Status.textContent, /1 fanns redan/);
+});
+
+test("badge link and note target choices use compact labels without changing their IDs", async () => {
+    const data = fixture();
+    data.data.tables.badge_activities = [{ badge_id: "egen-old", activity_id: "old-activity" }];
+    data.data.tables.badge_notes = [{ badge_id: "egen-old", note: "Anteckning" }];
+    data.data.tables.custom_badges = [{ id: "egen-old", namn: "Källmärke" }];
+    const activity = { id: "egen-12345678-0000-0000-0000-000000abcdef",
+        kar_id: "12345678-0000-0000-0000-000000abcdef", namn: "En lång aktivitetstitel som inte behöver göra listan bred" };
+    const badge = { id: "egen-12345678-1111-1111-1111-111111abcdef",
+        kar_id: "target-kar", namn: "Ett långt märkesnamn som inte behöver göra listan bred", is_active: true };
+    const app = harness(data);
+    app.setActivities({ data: [activity] });
+    app.setComparison(target({ custom_badges: [badge] }));
+    await app.read();
+    const labels = app.card("Märkes- och aktivitetskopplingar").children.filter(item => item.className === "backup-viewer-target");
+    assert.equal(labels.length, 2);
+    const badgeOption = labels[0].children[0].children.find(option => option.value === badge.id);
+    const activityOption = labels[1].children[0].children.find(option => option.value === `id:${activity.id}`);
+    for (const option of [badgeOption, activityOption]) {
+        assert.ok(option.textContent.length < option.title.length);
+        assert.equal(option.ariaLabel, option.title);
+    }
+    labels[0].children[0].value = badge.id;
+    await labels[0].children[0].emit("change");
+    const currentLabels = app.card("Märkes- och aktivitetskopplingar").children.filter(item => item.className === "backup-viewer-target");
+    currentLabels[1].children[0].value = `id:${activity.id}`;
+    await currentLabels[1].children[0].emit("change");
+    const selected = app.card("Märkes- och aktivitetskopplingar").children.filter(item => item.className === "backup-viewer-target");
+    assert.equal(selected[0].children[0].value, badge.id);
+    assert.equal(selected[1].children[0].value, `id:${activity.id}`);
+    assert.match(selected[1].children[0].title, /000000abcdef/);
+    const noteLabel = app.card("Märkesanteckningar").children.find(item => item.className === "backup-viewer-target");
+    assert.ok(noteLabel.children[0].children.some(option => option.value === badge.id && option.title.includes(badge.id)));
+});
+
+test("unresolved-only selections are not submitted and remain visible", async () => {
+    const app = harness();
+    await app.read();
+    const checkbox = app.checkbox("Märkes- och aktivitetskopplingar");
+    checkbox.checked = true;
+    await checkbox.emit("change");
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.elements.Status.textContent, /Inga valda poster kan importeras/);
+    assert.match(app.elements.Status.textContent, /old-activity.*hoppas över/);
+    assert.equal(app.checkbox("Märkes- och aktivitetskopplingar").checked, true);
+});
+
+test("manual activity choices include every page and do not silently reuse changed same-ID content", async () => {
+    const data = fixture();
+    const app = harness(data);
+    const original = { ...data.data.tables.aktiviteter[0], kar_id: "target-kar" };
+    const changed = { ...original, namn: "Ändrad" };
+    const many = Array.from({ length: 101 }, (_, index) => ({
+        id: `shared-${String(index).padStart(3, "0")}`, kar_id: "other-kar", namn: `Delad ${index}`
+    }));
+    app.setComparison(target({ aktiviteter: [original] }));
+    app.setActivities({ data: [changed, ...many] });
+    await app.read();
+    const card = app.card("Märkes- och aktivitetskopplingar");
+    assert.match(comparisonLabel(card).textContent, /Olöst/);
+    const select = card.children.filter(item => item.tag === "label" && item.children.some(child => child.tag === "select"))[1].children[0];
+    assert.match(text(select), /Delad 100/);
+    assert.equal(select.value, "");
+});
+
+test("activity bank errors are reported and unresolved links are not submitted", async () => {
+    const app = harness();
+    app.setActivities({ error: { message: "Banken är otillgänglig" } });
+    await app.read();
+    assert.match(app.elements.CompareStatus.textContent, /Banken är otillgänglig/);
+    const checkbox = app.checkbox("Märkes- och aktivitetskopplingar");
+    checkbox.checked = true;
+    await checkbox.emit("change");
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.elements.Status.textContent, /kunde inte kontrolleras/);
+});
+
+test("link retries reuse the same operation and report changed targets", async () => {
+    const data = fixture();
+    const app = harness(data);
+    const existing = { ...data.data.tables.aktiviteter[0], kar_id: "target-kar" };
+    app.setComparison(target({ aktiviteter: [existing] }));
+    await app.read();
+    const checkbox = app.checkbox("Märkes- och aktivitetskopplingar");
+    checkbox.checked = true;
+    await checkbox.emit("change");
+    app.setResponse({ error: { message: "Failed to fetch" } });
+    await app.elements.Import.emit("click");
+    app.setResponse({ data: JSON.stringify({ result: "imported_links", notes_inserted: 0, notes_skipped: 0,
+        links_inserted: 0, links_existing: 0,
+        links_unresolved: [{ badge_id: "hitta", activity_id: "old-activity", target_badge_id: "hitta",
+            target_activity_id: "old-activity", reason: "Målaktiviteten saknas eller har ändrats" }] }) });
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[0].args, app.requests[1].args);
+    assert.match(app.elements.Status.textContent, /old-activity.*har ändrats/);
+});
+
+test("link and badge note results are both reported in one import", async () => {
+    const data = fixture();
+    data.data.tables.badge_notes.push({ badge_id: "hitta", note: "Text" });
+    const app = harness(data);
+    app.setComparison(target({ aktiviteter: [{ ...data.data.tables.aktiviteter[0], kar_id: "target-kar" }] }));
+    await app.read();
+    for (const label of ["Märkesanteckningar", "Märkes- och aktivitetskopplingar"]) {
+        const checkbox = app.checkbox(label);
+        checkbox.checked = true;
+        await checkbox.emit("change");
+    }
+    app.setResponse({ data: JSON.stringify({ result: "imported_links", notes_inserted: 1, notes_skipped: 0,
+        links_inserted: 1, links_existing: 0, links_unresolved: [] }) });
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests[0].args.items.badge_notes.length, 1);
+    assert.equal(app.requests[0].args.items.badge_activities.length, 1);
+    assert.match(app.elements.Status.textContent, /Märkesanteckningar: 1 importerade/);
+    assert.match(app.elements.Status.textContent, /aktivitetskopplingar: 1 importerade/);
+});
 
 test("badge note comparison and import use existing targets without overwriting", async () => {
     const data = fixture();
@@ -705,7 +1059,7 @@ test("an uncertain import retries exactly the same operation and locks selection
     app.setResponse({ error: { message: "Nätverksfel" } });
     await app.elements.Import.emit("click");
     assert.equal(app.elements.File.disabled, true);
-    assert.equal(input.disabled, true);
+    assert.equal(app.checkbox("Aktiviteter").disabled, true);
     assert.equal(app.elements.Abandon.hidden, false);
     assert.match(app.elements.Status.textContent, /Resultatet kan vara okänt/);
     app.setResponse({ data: "already_imported" });

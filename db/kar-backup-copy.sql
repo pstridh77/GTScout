@@ -29,13 +29,16 @@ declare
     inserted integer;
     notes_inserted integer := 0;
     notes_skipped integer := 0;
+    links_inserted integer := 0;
+    links_existing integer := 0;
+    links_unresolved jsonb := '[]'::jsonb;
     target_badge text;
     reference jsonb;
     expected jsonb;
     actual jsonb;
     reference_table text;
     reference_id text;
-    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'badge_notes', 'arrangemang'];
+    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities'];
     standard_badges text[] := array[
         'varme', 'tanda', 'brinna', 'elda', 'ta_fyr', 'smaka', 'matettan', 'mattvaan', 'mattrean', 'mat_avancerat',
         'skogsgourmet', 'fika', 'bygga', 'surra', 'bygga_avancerat', 'bygga_permanent', 'utforska', 'hitta', 'karta',
@@ -70,7 +73,7 @@ begin
         raise exception 'Ogiltigt importunderlag.';
     end if;
     foreach table_name in array tables loop
-        if table_name in ('arshjul', 'badge_notes', 'arrangemang') and not (items ? table_name) then
+        if table_name in ('arshjul', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities') and not (items ? table_name) then
             continue;
         end if;
         if jsonb_typeof(items->table_name) is distinct from 'array' then
@@ -80,7 +83,9 @@ begin
     if jsonb_array_length(items->'aktiviteter') + jsonb_array_length(items->'kokbok_recept')
        + jsonb_array_length(items->'planerade_lagerbal') + coalesce(jsonb_array_length(items->'arshjul'), 0)
        + coalesce(jsonb_array_length(items->'badge_notes'), 0)
-       + coalesce(jsonb_array_length(items->'arrangemang'), 0) = 0 then
+       + coalesce(jsonb_array_length(items->'arrangemang'), 0)
+       + coalesce(jsonb_array_length(items->'planeringar'), 0)
+       + coalesce(jsonb_array_length(items->'badge_activities'), 0) = 0 then
         raise exception 'Välj minst en post att importera.';
     end if;
 
@@ -99,7 +104,7 @@ begin
     end if;
 
     foreach table_name in array tables loop
-        if table_name in ('arshjul', 'badge_notes', 'arrangemang') and not (items ? table_name) then
+        if table_name in ('arshjul', 'badge_notes', 'arrangemang', 'planeringar', 'badge_activities') and not (items ? table_name) then
             continue;
         end if;
         for source_data in select value from jsonb_array_elements(items->table_name) loop
@@ -132,6 +137,52 @@ begin
                 get diagnostics inserted = row_count;
                 notes_inserted := notes_inserted + inserted;
                 notes_skipped := notes_skipped + 1 - inserted;
+                continue;
+            end if;
+            if table_name = 'badge_activities' then
+                if (select count(*) from jsonb_object_keys(source_data)) <> 5
+                   or jsonb_typeof(source_data->'badge_id') is distinct from 'string'
+                   or jsonb_typeof(source_data->'activity_id') is distinct from 'string'
+                   or jsonb_typeof(source_data->'source_badge_id') is distinct from 'string'
+                   or jsonb_typeof(source_data->'source_activity_id') is distinct from 'string'
+                   or coalesce(jsonb_typeof(source_data->'expected_activity'), '') not in ('object', 'null')
+                   or btrim(source_data->>'badge_id') = '' or btrim(source_data->>'activity_id') = ''
+                   or btrim(source_data->>'source_badge_id') = '' or btrim(source_data->>'source_activity_id') = '' then
+                    raise exception 'Ogiltig märkes- och aktivitetskoppling.';
+                end if;
+                target_badge := source_data->>'badge_id';
+                reference_id := source_data->>'activity_id';
+                if not (target_badge = any(standard_badges)) then
+                    perform 1 from public.custom_badges b
+                    where b.id = target_badge and b.kar_id = current_kar and b.is_active = true
+                    for share;
+                    if not found then
+                        links_unresolved := links_unresolved || jsonb_build_array(
+                            jsonb_build_object('badge_id', source_data->>'source_badge_id',
+                                'activity_id', source_data->>'source_activity_id', 'target_badge_id', target_badge,
+                                'target_activity_id', reference_id, 'reason', 'Målmärket saknas eller är inaktivt'));
+                        continue;
+                    end if;
+                end if;
+                select to_jsonb(a) into actual from public.aktiviteter a where a.id = reference_id for share;
+                if actual is null
+                   or (source_data->'expected_activity' = 'null'::jsonb and not exists (
+                       select 1 from jsonb_array_elements(items->'aktiviteter') a where a->>'id' = reference_id))
+                   or (source_data->'expected_activity' <> 'null'::jsonb and
+                       (actual - array['created_at', 'updated_at', 'created_by'])
+                       is distinct from ((source_data->'expected_activity') - array['created_at', 'updated_at', 'created_by'])) then
+                    links_unresolved := links_unresolved || jsonb_build_array(
+                        jsonb_build_object('badge_id', source_data->>'source_badge_id',
+                            'activity_id', source_data->>'source_activity_id', 'target_badge_id', target_badge,
+                            'target_activity_id', reference_id, 'reason', 'Målaktiviteten saknas eller har ändrats'));
+                    continue;
+                end if;
+                insert into public.badge_activities (kar_id, badge_id, activity_id)
+                values (current_kar, target_badge, reference_id)
+                on conflict (kar_id, badge_id, activity_id) do nothing;
+                get diagnostics inserted = row_count;
+                links_inserted := links_inserted + inserted;
+                links_existing := links_existing + 1 - inserted;
                 continue;
             end if;
             if exists (
@@ -215,6 +266,99 @@ begin
                     end if;
                 end loop;
             end if;
+            if table_name = 'planeringar' then
+                if jsonb_typeof(source_data->'data') is distinct from 'object'
+                   or jsonb_typeof(source_data->'data'->'activities') is distinct from 'array'
+                   or jsonb_typeof(source_data->'data'->'badges') is distinct from 'array'
+                   or jsonb_typeof(source_data->'data'->'template_badge_ids') is distinct from 'array'
+                   or jsonb_typeof(source_data->'data'->'arrangements') is distinct from 'array'
+                   or jsonb_typeof(source_data->'data'->'meetings') is distinct from 'array'
+                   or jsonb_typeof(source_data->'data'->'_backup_reference_checks') is distinct from 'array' then
+                    raise exception 'Planeringens innehåll eller kopplingar har ett ogiltigt format.';
+                end if;
+                if exists (
+                    select 1 from jsonb_array_elements(source_data->'data'->'meetings') m
+                    where jsonb_typeof(m) is distinct from 'object'
+                       or jsonb_typeof(m->'activities') is distinct from 'array'
+                       or jsonb_typeof(m->'games') is distinct from 'array'
+                       or jsonb_typeof(m->'badgeIds') is distinct from 'array'
+                       or jsonb_typeof(m->'activityResponsible') is distinct from 'object'
+                       or jsonb_typeof(m->'gameResponsible') is distinct from 'object'
+                       or exists (select 1 from jsonb_object_keys(m) k where k not in
+                           ('id', 'week', 'date', 'responsible', 'location', 'gameResponsible', 'badgeIds',
+                            'badgeId', 'games', 'activities', 'activityResponsible', 'notes'))
+                ) or exists (
+                    select 1 from jsonb_array_elements(source_data->'data'->'arrangements') a
+                    where jsonb_typeof(a) is distinct from 'object' or coalesce(a->>'id', '') = ''
+                ) then
+                    raise exception 'Planeringens möten eller arrangemang har ett ogiltigt format.';
+                end if;
+                for reference in
+                    select jsonb_build_object('table', 'aktiviteter', 'id', a #>> '{}')
+                    from jsonb_array_elements(source_data->'data'->'activities') a
+                    union
+                    select jsonb_build_object('table', 'aktiviteter', 'id', a #>> '{}')
+                    from jsonb_array_elements(source_data->'data'->'meetings') m
+                    cross join lateral jsonb_array_elements((m->'activities') || (m->'games')) a
+                    union
+                    select jsonb_build_object('table', 'aktiviteter', 'id', r.key)
+                    from jsonb_array_elements(source_data->'data'->'meetings') m
+                    cross join lateral jsonb_object_keys((m->'activityResponsible') || (m->'gameResponsible')) r(key)
+                    union
+                    select jsonb_build_object('table', 'arrangemang', 'id', a->>'id')
+                    from jsonb_array_elements(source_data->'data'->'arrangements') a
+                loop
+                    reference_table := reference->>'table';
+                    reference_id := reference->>'id';
+                    if reference_id is null or reference_id = '' then
+                        raise exception 'En planeringskoppling saknar ID.';
+                    end if;
+                    if exists (select 1 from jsonb_array_elements(coalesce(items->reference_table, '[]'::jsonb)) r
+                               where r->>'id' = reference_id) then
+                        continue;
+                    end if;
+                    select c->'row' into expected
+                    from jsonb_array_elements(source_data->'data'->'_backup_reference_checks') c
+                    where c->>'table' = reference_table and c->'row'->>'id' = reference_id;
+                    if expected is null then
+                        raise exception 'Planeringens koppling % saknar verifierat mål.', reference_id;
+                    end if;
+                    if reference_table = 'aktiviteter' then
+                        select to_jsonb(a) into actual from public.aktiviteter a where a.id = reference_id for share;
+                        if actual is null or (actual - array['created_at', 'updated_at', 'created_by'])
+                            is distinct from (expected - array['created_at', 'updated_at', 'created_by']) then
+                            raise exception 'Planeringens koppling % har ändrats eller saknas. Uppdatera jämförelsen.', reference_id;
+                        end if;
+                    else
+                        select to_jsonb(a) into actual from public.arrangemang a
+                        where a.id::text = reference_id and a.kar_id = current_kar for share;
+                        if actual is null or (actual - array['created_at', 'updated_at', 'created_by'])
+                            is distinct from (expected - array['created_at', 'updated_at', 'created_by']) then
+                            raise exception 'Planeringens koppling % har ändrats eller saknas. Uppdatera jämförelsen.', reference_id;
+                        end if;
+                    end if;
+                end loop;
+                for target_badge in
+                    select b #>> '{}' from jsonb_array_elements((source_data->'data'->'badges') || (source_data->'data'->'template_badge_ids')) b
+                    union
+                    select b #>> '{}' from jsonb_array_elements(source_data->'data'->'meetings') m
+                    cross join lateral jsonb_array_elements(m->'badgeIds') b
+                    union
+                    select m->>'badgeId' from jsonb_array_elements(source_data->'data'->'meetings') m
+                    where coalesce(m->>'badgeId', '') <> ''
+                loop
+                    if target_badge is null or target_badge = '' then
+                        raise exception 'En märkeskoppling saknar ID.';
+                    end if;
+                    if not (target_badge = any(standard_badges)) then
+                        perform 1 from public.custom_badges b
+                        where b.id = target_badge and b.kar_id = current_kar and b.is_active = true for share;
+                        if not found then
+                            raise exception 'Planeringens målmärke % saknas eller är inaktivt. Uppdatera jämförelsen.', target_badge;
+                        end if;
+                    end if;
+                end loop;
+            end if;
             row_data := source_data;
             if row_data ? 'kar_id' then
                 row_data := jsonb_set(row_data, '{kar_id}', to_jsonb(current_kar));
@@ -243,10 +387,28 @@ begin
                         'start_date', row_data->'start_date', 'end_date', row_data->'end_date',
                         'status', row_data->'status', 'created_by', current_user_id, 'share_token', null));
             end if;
+            if table_name = 'planeringar' then
+                row_data := jsonb_set(row_data, '{share_token}', 'null'::jsonb);
+                row_data := jsonb_set(row_data, '{data}',
+                    ((row_data->'data') - array['created_by', 'created_by_name', 'updated_by_name', 'local_kar_id',
+                        'updated_at', 'local_only', 'keep_local', '_backup_reference_checks'])
+                    || jsonb_build_object('id', row_data->'id', 'name', row_data->'name',
+                        'level', coalesce(row_data->>'level', ''), 'year', coalesce(nullif(row_data->'year', 'null'::jsonb), '""'::jsonb),
+                        'term', coalesce(row_data->>'term', ''), 'visibility', row_data->'visibility',
+                        'created_by', current_user_id, 'share_token', null));
+            end if;
             execute format('insert into public.%1$I select (jsonb_populate_record(null::public.%1$I, $1)).*', table_name)
                 using row_data;
         end loop;
     end loop;
+    if items ? 'badge_activities' then
+        previous_result := jsonb_build_object('result', 'imported_links', 'notes_inserted', notes_inserted,
+            'notes_skipped', notes_skipped, 'links_inserted', links_inserted,
+            'links_existing', links_existing, 'links_unresolved', links_unresolved)::text;
+        update public.kar_backup_copies set result = previous_result
+        where kar_id = current_kar and kar_backup_copies.operation_id = copy_kar_backup_items.operation_id;
+        return previous_result;
+    end if;
     if items ? 'badge_notes' then
         previous_result := format('imported_notes:%s:%s', notes_inserted, notes_skipped);
         update public.kar_backup_copies set result = previous_result

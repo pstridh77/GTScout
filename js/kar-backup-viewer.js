@@ -10,7 +10,7 @@
         ["scout_badges", "Scouternas märkesstatus", false],
         ["arrangemang", "Arrangemang", true],
         ["arshjul", "Årshjul", true],
-        ["planeringar", "Planeringar", false],
+        ["planeringar", "Planeringar", true],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
         ["kokbok_recept_kategorier", "Receptkategorier", false]
     ];
@@ -26,7 +26,7 @@
     const key = (table, index) => `${table}:${index}`;
     const name = (row, table) => String(row.namn || row.name || row.title || row.data?.title || row.data?.name
         || row.badge_id || row.kategori || row.id || table);
-    const importName = (row, table) => table === "arrangemang" ? row.title : table === "arshjul" ? row.name
+    const importName = (row, table) => table === "arrangemang" ? row.title : ["arshjul", "planeringar"].includes(table) ? row.name
         : table === "planerade_lagerbal" ? row.data?.title : row.namn;
     const clone = row => JSON.parse(JSON.stringify(row));
     const backup = () => window.GTScoutKarBackup;
@@ -44,6 +44,10 @@
     let comparing = false;
     let comparisonState = "idle";
     let noteTargets = new Map();
+    let linkBadgeTargets = new Map();
+    let linkActivityTargets = new Map();
+    let planningBadgeTargets = new Map();
+    let planningActivityTargets = new Map();
     let elements;
 
     function current(saved) {
@@ -218,9 +222,10 @@
     }
 
     function prepareCopies(source, selection) {
-        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [] };
+        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [] };
         const recipes = new Map();
         const activities = new Map();
+        const arrangements = new Map();
         for (const table of IMPORTABLE) {
             const ids = new Set();
             source.data.tables[table].forEach((row, index) => {
@@ -253,6 +258,9 @@
                     copy.data.title = markedName;
                 } else if (table === "arrangemang") {
                     prepareArrangement(row, copy, markedName, activities, recipes, source);
+                    arrangements.set(row.id, copy.id);
+                } else if (table === "planeringar") {
+                    preparePlanning(row, copy, markedName, activities, arrangements, source);
                 } else {
                     copy.namn = markedName;
                 }
@@ -267,6 +275,7 @@
         });
         if (!result.arshjul.length) delete result.arshjul;
         if (!result.arrangemang.length) delete result.arrangemang;
+        if (!result.planeringar.length) delete result.planeringar;
         const noteRows = source.data.tables.badge_notes;
         const targets = new Set();
         const notes = [];
@@ -279,7 +288,31 @@
             notes.push({ badge_id: target, note: markedNote(row) });
         });
         if (notes.length) result.badge_notes = notes;
+        const links = [];
+        source.data.tables.badge_activities.forEach((row, index) => {
+            if (!selection.has(key("badge_activities", index))) return;
+            const resolved = linkResolution(row, index);
+            if (resolved.reason) return;
+            const copied = resolved.activity === null;
+            links.push({
+                badge_id: resolved.badge,
+                activity_id: copied ? activities.get(row.activity_id) : resolved.activity,
+                expected_activity: copied ? null : clone(comparison.linkActivities.get(resolved.activity)),
+                source_badge_id: row.badge_id,
+                source_activity_id: row.activity_id
+            });
+        });
+        if (links.length) result.badge_activities = links;
         return result;
+    }
+
+    function sameReference(original, target) {
+        if (!original || !target) return false;
+        const strip = row => Object.fromEntries(Object.entries(row)
+            .filter(([field]) => !["id", "kar_id", "created_by", "updated_by", "created_at", "updated_at"].includes(field)));
+        const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
+            ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+        return JSON.stringify(canonical(strip(original))) === JSON.stringify(canonical(strip(target)));
     }
 
     function referenceState(table, id, source = payload) {
@@ -287,12 +320,211 @@
         if (selectedRows.some((row, index) => row.id === id && selected.has(key(table, index)))) return "copy";
         const original = selectedRows.find(row => row.id === id);
         const target = comparison?.target.tables[table].byId.get(id);
-        if (!original || !target) return "unresolved";
-        const strip = row => Object.fromEntries(Object.entries(row)
-            .filter(([field]) => !["id", "kar_id", "created_by", "updated_by", "created_at", "updated_at"].includes(field)));
-        const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
-            ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
-        return JSON.stringify(canonical(strip(original))) === JSON.stringify(canonical(strip(target))) ? "existing" : "unresolved";
+        return sameReference(original, target) ? "existing" : "unresolved";
+    }
+
+    function planningReferences(row) {
+        const data = row.data || {};
+        const badges = new Set();
+        const activities = new Set();
+        const add = (set, values) => {
+            if (!Array.isArray(values)) return;
+            values.forEach(value => {
+                if (typeof value === "string") value.split(",").map(id => id.trim()).filter(Boolean).forEach(id => set.add(id));
+            });
+        };
+        add(badges, data.badges);
+        add(badges, data.template_badge_ids);
+        add(activities, data.activities);
+        for (const meeting of Array.isArray(data.meetings) ? data.meetings : []) {
+            for (const field of ["badgeIds", "markeIds"]) add(badges, meeting?.[field]);
+            add(badges, [meeting?.badgeId, meeting?.markeId]);
+            for (const field of ["activities", "games"]) add(activities, meeting?.[field]);
+            for (const field of ["activityResponsible", "gameResponsible"]) {
+                if (meeting?.[field] && typeof meeting[field] === "object" && !Array.isArray(meeting[field])) {
+                    add(activities, Object.keys(meeting[field]));
+                }
+            }
+        }
+        const arrangements = new Set((Array.isArray(data.arrangements) ? data.arrangements : [])
+            .map(item => typeof item === "string" ? item : item?.id).filter(id => typeof id === "string" && id));
+        return { badges, activities, arrangements };
+    }
+
+    function planningBadgeTarget(id) {
+        const target = planningBadgeTargets.has(id) ? planningBadgeTargets.get(id)
+            : comparison?.notes?.standard.has(id) ? id : "";
+        return comparison?.notes?.badges.has(target) ? target : "";
+    }
+
+    function planningActivityTarget(id) {
+        if (planningActivityTargets.has(id)) {
+            const target = planningActivityTargets.get(id);
+            if (target === null) return referenceState("aktiviteter", id) === "copy" ? null : "";
+            return comparison?.linkActivities?.has(target) ? target : "";
+        }
+        const state = referenceState("aktiviteter", id);
+        if (state === "copy") return null;
+        const original = payload.data.tables.aktiviteter.find(item => item.id === id);
+        const target = comparison?.linkActivities?.get(id);
+        return state === "existing" && target
+            && target.kar_id === comparison?.target.tables.aktiviteter.byId.get(id)?.kar_id
+            && sameReference(original, target) ? id : "";
+    }
+
+    function preparePlanning(row, copy, markedName, activities, arrangements, source) {
+        const data = copy.data;
+        const fail = detail => { throw new Error(`Planeringen "${name(row, "planering")}" kan inte kopieras: ${detail}`); };
+        const object = value => value && typeof value === "object" && !Array.isArray(value);
+        const list = (value, label) => {
+            if (value == null) return [];
+            if (!Array.isArray(value) || value.some(id => typeof id !== "string" || !id.trim() || id.trim() !== id)) {
+                fail(`${label} har ett ogiltigt format.`);
+            }
+            return value;
+        };
+        if (!object(data) || data.id && data.id !== row.id || data.name && data.name !== row.name
+            || !["private", "kar_view", "kar_edit"].includes(row.visibility)
+            || data.visibility && data.visibility !== row.visibility) fail("namn, ID eller synlighet stämmer inte med databasraden.");
+        for (const field of ["level", "year", "term"]) {
+            const sourceValue = data[field] == null ? "" : String(data[field]);
+            const rowValue = row[field] == null ? "" : String(row[field]);
+            if (sourceValue && sourceValue !== rowValue) fail(`${field} stämmer inte med databasraden.`);
+        }
+        if (data.note != null && typeof data.note !== "string" || data.archived != null && typeof data.archived !== "boolean") {
+            fail("anteckning eller arkivstatus har ett ogiltigt format.");
+        }
+        if (data.standard_planning_source != null && (!object(data.standard_planning_source)
+            || Object.keys(data.standard_planning_source).some(field => !["templateName", "planName", "level"].includes(field))
+            || ["templateName", "planName", "level"].some(field => typeof data.standard_planning_source[field] !== "string"))) {
+            fail("standardplaneringens ursprung har ett format som inte kan bevaras.");
+        }
+        const missing = [];
+        const checks = new Map();
+        const resolve = (kind, id, context) => {
+            let target;
+            if (kind === "märke") {
+                target = planningBadgeTarget(id);
+            } else if (kind === "aktivitet") {
+                target = planningActivityTarget(id);
+                if (target === null) target = activities.get(id) || "";
+                else if (target) checks.set(`aktiviteter:${target}`, { table: "aktiviteter", row: clone(comparison.linkActivities.get(target)) });
+            } else {
+                target = arrangements.get(id) || "";
+                if (!target && referenceState("arrangemang", id, source) === "existing") {
+                    target = id;
+                    checks.set(`arrangemang:${id}`, { table: "arrangemang", row: clone(comparison.target.tables.arrangemang.byId.get(id)) });
+                }
+            }
+            if (!target) missing.push(`${context}: ${kind} ${id}`);
+            return target;
+        };
+        const remap = (values, kind, context) => {
+            const result = [];
+            for (const id of list(values, context)) {
+                const target = resolve(kind, id, context);
+                if (target && !result.includes(target)) result.push(target);
+                else if (target) missing.push(`${context}: ${kind} ${id} har samma mål som en annan koppling`);
+            }
+            return result;
+        };
+        data.badges = remap(data.badges, "märke", "Planeringen");
+        data.template_badge_ids = remap(data.template_badge_ids, "märke", "Standardplaneringens märken");
+        data.activities = remap(data.activities, "aktivitet", "Planeringen");
+        if (data.arrangements != null && !Array.isArray(data.arrangements)) fail("arrangemangen har ett ogiltigt format.");
+        const arrangementTargets = new Set();
+        data.arrangements = (data.arrangements || []).flatMap(link => {
+            if (typeof link !== "string" && (!object(link) || typeof link.id !== "string")) fail("ett arrangemang har ett ogiltigt format.");
+            if (object(link) && Object.keys(link).some(field => !["id", "title", "start_date", "end_date", "location", "responsible", "status", "departments"].includes(field))) {
+                fail("ett arrangemang innehåller uppgifter som inte kan bevaras.");
+            }
+            if (object(link) && (["title", "start_date", "end_date", "location", "responsible", "status"]
+                .some(field => link[field] != null && typeof link[field] !== "string")
+                || link.status && !["planned", "completed", "cancelled"].includes(link.status)
+                || link.departments != null && (!Array.isArray(link.departments)
+                    || link.departments.some(value => !["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"].includes(value))))) {
+                fail("ett arrangemang har uppgifter som inte kan bevaras.");
+            }
+            const id = typeof link === "string" ? link : link.id;
+            if (!id || id.trim() !== id) fail("ett arrangemang saknar giltigt ID.");
+            const target = resolve("arrangemang", id, "Planeringen");
+            if (!target || arrangementTargets.has(target)) {
+                if (target) missing.push(`Planeringen: arrangemang ${id} har samma mål som en annan koppling`);
+                if (object(link)) missing.push(`Arrangemangets sparade uppgifter: ${JSON.stringify(link)}`);
+                return [];
+            }
+            arrangementTargets.add(target);
+            return [{ ...(typeof link === "string" ? {} : link), id: target }];
+        });
+        if (data.meetings != null && !Array.isArray(data.meetings)) fail("mötena har ett ogiltigt format.");
+        data.meetings = (data.meetings || []).map((meeting, index) => {
+            if (!object(meeting)) fail("ett möte har ett ogiltigt format.");
+            const allowed = ["id", "week", "vecka", "date", "responsible", "ansvarig", "location", "plats",
+                "gameResponsible", "badgeIds", "badgeId", "markeIds", "markeId", "games", "activities", "activityResponsible", "notes", "note"];
+            const unknown = Object.keys(meeting).find(field => !allowed.includes(field));
+            if (unknown) fail(`möte ${index + 1} innehåller det okända fältet ${unknown}.`);
+            for (const field of ["id", "week", "date", "responsible", "ansvarig", "location", "plats", "badgeId", "markeId", "notes", "note"]) {
+                if (meeting[field] != null && typeof meeting[field] !== "string") fail(`möte ${index + 1}: ${field} har ett ogiltigt format.`);
+            }
+            if (meeting.vecka != null && typeof meeting.vecka !== "number") fail(`möte ${index + 1}: vecka har ett ogiltigt format.`);
+            if (meeting.week && meeting.vecka != null && meeting.week !== String(meeting.vecka)) {
+                fail(`möte ${index + 1} har motstridiga veckonummer.`);
+            }
+            for (const [current, legacy] of [["responsible", "ansvarig"], ["location", "plats"], ["notes", "note"]]) {
+                if (meeting[current] != null && meeting[legacy] != null && meeting[current] !== meeting[legacy]) {
+                    fail(`möte ${index + 1} har motstridiga fält för ${current}.`);
+                }
+            }
+            const label = `Möte ${meeting.week || meeting.vecka || meeting.date || index + 1}`;
+            const badgeIds = [...new Set([...list(meeting.badgeIds, label), ...list(meeting.markeIds, label),
+                ...[meeting.badgeId, meeting.markeId].filter(Boolean)].flatMap(id => id.split(",").map(value => value.trim()).filter(Boolean)))];
+            const mappedBadges = remap(badgeIds, "märke", label);
+            const mapActivities = (field, responsibleField) => {
+                const ids = list(meeting[field], label);
+                let responsible = meeting[responsibleField];
+                if (responsibleField === "gameResponsible" && typeof responsible === "string") {
+                    if (responsible && !ids.length) missing.push(`${label}: ansvarig för saknad lek: ${responsible}`);
+                    responsible = Object.fromEntries(ids.map(id => [id, responsible]));
+                }
+                if (responsible != null && (!object(responsible) || Object.values(responsible).some(value => typeof value !== "string"))) {
+                    fail(`${label}: ansvariga har ett ogiltigt format.`);
+                }
+                const mapped = [];
+                const mappedResponsible = {};
+                for (const id of ids) {
+                    const target = resolve("aktivitet", id, label);
+                    if (target && !mapped.includes(target)) {
+                        mapped.push(target);
+                        if (responsible?.[id]) mappedResponsible[target] = responsible[id];
+                    } else {
+                        if (target) missing.push(`${label}: aktivitet ${id} har samma mål som en annan koppling`);
+                        if (responsible?.[id]) missing.push(`${label}: ansvarig för ${id}: ${responsible[id]}`);
+                    }
+                }
+                for (const [id, value] of Object.entries(responsible || {})) {
+                    if (!ids.includes(id) && value) missing.push(`${label}: ansvarig för saknad koppling ${id}: ${value}`);
+                }
+                return [mapped, mappedResponsible];
+            };
+            const [games, gameResponsible] = mapActivities("games", "gameResponsible");
+            const [meetingActivities, activityResponsible] = mapActivities("activities", "activityResponsible");
+            return {
+                id: crypto.randomUUID(), week: meeting.week || (meeting.vecka != null ? String(meeting.vecka) : ""),
+                date: meeting.date || "", responsible: meeting.responsible ?? meeting.ansvarig ?? "",
+                location: meeting.location ?? meeting.plats ?? "", gameResponsible,
+                badgeIds: mappedBadges, badgeId: mappedBadges[0] || "", games, activities: meetingActivities,
+                activityResponsible, notes: meeting.notes ?? meeting.note ?? ""
+            };
+        });
+        if (missing.length) data.note = `${data.note ? `${data.note}\n\n` : ""}Olösta kopplingar från säkerhetskopian:\n${[...new Set(missing)].map(item => `- ${item}`).join("\n")}`;
+        data.id = copy.id;
+        data.name = markedName;
+        data.visibility = row.visibility;
+        data.share_token = null;
+        for (const field of ["created_by", "created_by_name", "updated_by_name", "local_kar_id", "local_only", "keep_local", "updated_at"]) delete data[field];
+        data._backup_reference_checks = [...checks.values()];
+        copy.name = markedName;
+        copy.share_token = null;
     }
 
     function arrangementReferences(row) {
@@ -529,24 +761,173 @@
             && !comparison.notes.existing.has(target));
     }
 
+    function linkResolution(row, index) {
+        const badgeData = comparison?.notes;
+        const badge = linkBadgeTargets.has(index) ? linkBadgeTargets.get(index)
+            : badgeData?.standard.has(row.badge_id) ? row.badge_id : "";
+        let activity = linkActivityTargets.get(index);
+        if (activity === undefined) {
+            const state = referenceState("aktiviteter", row.activity_id);
+            const original = payload.data.tables.aktiviteter.find(item => item.id === row.activity_id);
+            const current = comparison?.linkActivities?.get(row.activity_id);
+            activity = state === "copy" ? null : state === "existing"
+                && current?.kar_id === comparison?.target.tables.aktiviteter.byId.get(row.activity_id)?.kar_id
+                && sameReference(original, current) ? row.activity_id : "";
+        }
+        let reason = "";
+        if (typeof row.badge_id !== "string" || !row.badge_id || typeof row.activity_id !== "string" || !row.activity_id) {
+            reason = "kopplingen saknar giltiga ID:n";
+        } else if (!badgeData) {
+            reason = "märkena kunde inte jämföras";
+        } else if (!badge || !badgeData.badges.has(badge)) {
+            reason = "välj ett aktivt målmärke";
+        } else if (activity === null && referenceState("aktiviteter", row.activity_id) !== "copy") {
+            reason = "aktiviteten är inte längre vald för kopiering";
+        } else if (activity !== null && (!activity || !comparison?.linkActivities?.has(activity))) {
+            reason = comparison?.linkActivityError ? "målaktiviteten kunde inte kontrolleras" : "välj en befintlig målaktivitet";
+        }
+        const existing = !reason && activity !== null
+            && comparison.linkPairs.has(JSON.stringify([badge, activity]));
+        return { badge, activity, reason, existing };
+    }
+
+    function linkDescription(row) {
+        const badge = payload.data.tables.custom_badges.find(item => item.id === row.badge_id)
+            || comparison?.notes?.badges.get(row.badge_id);
+        const activity = payload.data.tables.aktiviteter.find(item => item.id === row.activity_id)
+            || comparison?.linkActivities?.get(row.activity_id);
+        return `${badge?.namn || row.badge_id} (${row.badge_id}) – ${activity?.namn || row.activity_id} (${row.activity_id})`;
+    }
+
+    function appendTargetOptions(select, targets, kind, prefix, selectedId) {
+        const shorten = (value, limit) => {
+            const characters = Array.from(value);
+            return characters.length > limit ? `${characters.slice(0, limit).join("")}…` : value;
+        };
+        const shortId = id => id.length > 18 ? `${id.slice(0, 9)}…${id.slice(-6)}` : id;
+        const labels = new Map();
+        [...(targets?.values() || [])].sort((a, b) => a.namn.localeCompare(b.namn, "sv")).forEach(target => {
+            const option = document.createElement("option");
+            option.value = `${prefix}${target.id}`;
+            option.title = `${target.namn} (${target.id}${kind === "aktivitet" ? `, kår ${target.kar_id}` : ""})`;
+            option.ariaLabel = option.title;
+            const base = `${shorten(target.namn, 36)} (${shortId(target.id)}${kind === "aktivitet" ? `, kår ${shortId(target.kar_id)}` : ""})`;
+            const count = (labels.get(base) || 0) + 1;
+            labels.set(base, count);
+            option.textContent = count > 1 ? `${base} [${count}]` : base;
+            if (target.id === selectedId) select.title = option.title;
+            select.appendChild(option);
+        });
+    }
+
+    function renderLink(card, row, index) {
+        const resolved = linkResolution(row, index);
+        const badgeLabel = document.createElement("label");
+        badgeLabel.className = "backup-viewer-target";
+        badgeLabel.textContent = "Målmärke: ";
+        const badgeSelect = document.createElement("select");
+        badgeSelect.id = `backupLinkBadge${index}`;
+        const badgeEmpty = document.createElement("option");
+        badgeEmpty.value = "";
+        badgeEmpty.textContent = "Välj befintligt märke";
+        badgeSelect.appendChild(badgeEmpty);
+        appendTargetOptions(badgeSelect, comparison?.notes?.badges, "märke", "", resolved.badge);
+        badgeSelect.value = resolved.badge;
+        badgeSelect.disabled = busy || Boolean(pending) || !comparison?.notes;
+        badgeSelect.addEventListener("change", () => {
+            linkBadgeTargets.set(index, badgeSelect.value);
+            render();
+            document.getElementById(`backupLinkBadge${index}`)?.focus();
+        });
+        badgeLabel.appendChild(badgeSelect);
+        card.appendChild(badgeLabel);
+
+        const activityLabel = document.createElement("label");
+        activityLabel.className = "backup-viewer-target";
+        activityLabel.textContent = "Målaktivitet: ";
+        const activitySelect = document.createElement("select");
+        activitySelect.id = `backupLinkActivity${index}`;
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = "Välj befintlig aktivitet";
+        activitySelect.appendChild(empty);
+        if (referenceState("aktiviteter", row.activity_id) === "copy") {
+            const option = document.createElement("option");
+            option.value = "copy";
+            option.textContent = "Ny kopia av vald aktivitet";
+            activitySelect.appendChild(option);
+        }
+        appendTargetOptions(activitySelect, comparison?.linkActivities, "aktivitet", "id:", resolved.activity);
+        activitySelect.value = resolved.activity === null ? "copy" : resolved.activity ? `id:${resolved.activity}` : "";
+        activitySelect.disabled = busy || Boolean(pending) || !comparison;
+        activitySelect.addEventListener("change", () => {
+            linkActivityTargets.set(index, activitySelect.value === "copy" ? null : activitySelect.value.slice(3));
+            render();
+            document.getElementById(`backupLinkActivity${index}`)?.focus();
+        });
+        activityLabel.appendChild(activitySelect);
+        card.appendChild(activityLabel);
+
+        const match = document.createElement("p");
+        match.className = "backup-viewer-match";
+        const label = document.createElement("span");
+        const state = resolved.reason ? "uncertain" : resolved.existing ? "same" : "missing";
+        label.className = `backup-viewer-match-label backup-viewer-match-label--${state}`;
+        label.textContent = resolved.reason ? `Olöst – ${resolved.reason}` : resolved.existing
+            ? "Finns redan i kåren – hoppas över" : "Kan importeras";
+        match.appendChild(label);
+        card.appendChild(match);
+    }
+
+    function renderPlanningTargets(card, row) {
+        const refs = planningReferences(row);
+        for (const [kind, ids] of [["märke", refs.badges], ["aktivitet", refs.activities]]) {
+            for (const id of ids) {
+                const label = document.createElement("label");
+                label.className = "backup-viewer-target";
+                const original = kind === "märke"
+                    ? payload.data.tables.custom_badges.find(item => item.id === id) || comparison?.notes?.badges.get(id)
+                    : payload.data.tables.aktiviteter.find(item => item.id === id) || comparison?.linkActivities?.get(id);
+                label.textContent = `${kind === "märke" ? "Målmärke" : "Målaktivitet"} för ${original?.namn ? `${original.namn} (${id})` : id}: `;
+                const select = document.createElement("select");
+                const empty = document.createElement("option");
+                empty.value = "";
+                empty.textContent = "Lämna olöst";
+                select.appendChild(empty);
+                if (kind === "aktivitet" && referenceState("aktiviteter", id) === "copy") {
+                    const option = document.createElement("option");
+                    option.value = "copy";
+                    option.textContent = "Ny kopia av vald aktivitet";
+                    select.appendChild(option);
+                }
+                const targets = kind === "märke" ? comparison?.notes?.badges : comparison?.linkActivities;
+                const value = kind === "märke" ? planningBadgeTarget(id) : planningActivityTarget(id);
+                appendTargetOptions(select, targets, kind, "id:", value);
+                select.value = value === null ? "copy" : value ? `id:${value}` : "";
+                select.disabled = busy || Boolean(pending) || !targets;
+                select.addEventListener("change", () => {
+                    const target = select.value === "copy" ? null : select.value ? select.value.slice(3) : "";
+                    (kind === "märke" ? planningBadgeTargets : planningActivityTargets).set(id, target);
+                    render();
+                });
+                label.appendChild(select);
+                card.appendChild(label);
+            }
+        }
+    }
+
     function renderNote(card, row, index) {
         const noteData = comparison?.notes;
         const target = noteTarget(row, index);
         const label = document.createElement("label");
+        label.className = "backup-viewer-target";
         label.textContent = "Målmärke: ";
         const select = document.createElement("select");
         const empty = document.createElement("option");
         empty.value = "";
         empty.textContent = noteData ? "Välj befintligt märke" : "Jämförelsen krävs";
         select.appendChild(empty);
-        if (noteData) {
-            [...noteData.badges.values()].sort((a, b) => a.namn.localeCompare(b.namn, "sv")).forEach(badge => {
-                const option = document.createElement("option");
-                option.value = badge.id;
-                option.textContent = `${badge.namn} (${badge.id})`;
-                select.appendChild(option);
-            });
-        }
+        appendTargetOptions(select, noteData?.badges, "märke", "", target);
         select.value = target;
         select.disabled = busy || Boolean(pending) || !noteData;
         select.addEventListener("change", () => {
@@ -624,12 +1005,16 @@
         const tables = payload.data.tables;
         const activities = new Map(chosen("aktiviteter").map(row => [row.id, name(row, "aktivitet")]));
         const recipes = new Map(chosen("kokbok_recept").map(row => [row.id, name(row, "recept")]));
-        tables.badge_activities.forEach(link => {
-            if (activities.has(link.activity_id)) {
+        tables.badge_activities.forEach((link, index) => {
+            if (selected.has(key("badge_activities", index))) {
+                const resolved = linkResolution(link, index);
+                if (resolved.reason) messages.push(`Märkes- och aktivitetskopplingen ${linkDescription(link)} hoppas över: ${resolved.reason}.`);
+            } else if (activities.has(link.activity_id)) {
                 messages.push(`Aktiviteten "${activities.get(link.activity_id)}": kopplingen till märket ${link.badge_id} följer inte med.`);
             }
         });
-        tables.planeringar.forEach(row => {
+        tables.planeringar.forEach((row, index) => {
+            if (selected.has(key("planeringar", index))) return;
             const data = row.data || {};
             const refs = new Set(Array.isArray(data.activities) ? data.activities : []);
             (Array.isArray(data.meetings) ? data.meetings : []).forEach(meeting => {
@@ -641,6 +1026,44 @@
                 if (activities.has(id)) messages.push(`Aktiviteten "${activities.get(id)}": kopplingen i planeringen "${name(row, "planering")}" följer inte med.`);
             });
         });
+        const plannings = chosen("planeringar");
+        if (plannings.length) {
+            messages.push("Importerande administratör blir ägare. Delningslänkar och lokala avprickningar följer inte med. Möten kan skapa nya händelser i synkade årshjul.");
+            messages.push("Stäng eller ladda om gamla planeringsflikar före importen. En gammal flik som sparar kan annars radera nya planeringar (bugg #116).");
+            plannings.forEach(row => {
+                const refs = planningReferences(row);
+                const unresolved = [
+                    ...[...refs.badges].filter(id => !planningBadgeTarget(id)).map(id => `märke ${id}`),
+                    ...[...refs.activities].filter(id => planningActivityTarget(id) === "").map(id => `aktivitet ${id}`),
+                    ...[...refs.arrangements].filter(id => referenceState("arrangemang", id) === "unresolved").map(id => `arrangemang ${id}`)
+                ];
+                if (unresolved.length) messages.push(`Planeringen "${name(row, "planering")}": ${unresolved.join(", ")} kan inte kopplas säkert. Uppgifterna sparas i planeringens anteckningar.`);
+                const meetings = Array.isArray(row.data?.meetings) ? row.data.meetings : [];
+                if (meetings.some(meeting => [["activities", "activityResponsible"], ["games", "gameResponsible"]].some(([field, responsible]) => {
+                    const ids = Array.isArray(meeting?.[field]) ? meeting[field] : [];
+                    const values = meeting?.[responsible];
+                    return typeof values === "string" ? Boolean(values && !ids.length)
+                        : values && typeof values === "object" && !Array.isArray(values)
+                            && Object.keys(values).some(id => !ids.includes(id) && values[id]);
+                }))) {
+                    messages.push(`Planeringen "${name(row, "planering")}": ansvariga utan kopplad aktivitet eller lek sparas i planeringens anteckningar.`);
+                }
+                for (const [kind, ids, targetFor] of [
+                    ["märken", refs.badges, planningBadgeTarget], ["aktiviteter", refs.activities, planningActivityTarget]
+                ]) {
+                    const targets = new Set();
+                    const duplicate = [...ids].some(id => {
+                        const target = targetFor(id);
+                        const value = target === null ? `copy:${id}` : target;
+                        if (!value) return false;
+                        if (targets.has(value)) return true;
+                        targets.add(value);
+                        return false;
+                    });
+                    if (duplicate) messages.push(`Planeringen "${name(row, "planering")}": flera ${kind} har samma mål. Kopplingar som kolliderar beskrivs i planeringens anteckningar.`);
+                }
+            });
+        }
         tables.arrangemang.forEach((row, index) => {
             if (selected.has(key("arrangemang", index))) return;
             const refs = new Set();
@@ -713,7 +1136,7 @@
         elements.selectAll.disabled = locked || !payload;
         elements.clear.disabled = locked || !selected.size;
         elements.import.disabled = busy || (!pending && !selected.size);
-        elements.import.textContent = pending ? "Försök bekräfta importen igen" : "Importera valda kopior";
+        elements.import.textContent = pending ? "Försök bekräfta importen igen" : "Importera valda poster";
         elements.abandon.hidden = !pending;
         elements.abandon.disabled = busy;
         elements.groups.querySelectorAll("input[type=checkbox]").forEach(input => { input.disabled = locked || input.noteEligible === false; });
@@ -826,7 +1249,7 @@
                 throw error;
             }
             comparison = { sourceCategories: source.categories, target: window.GTScoutKarBackupDiff.index(data, saved.karId) };
-            if (payload.data.tables.badge_notes.length) {
+            if (payload.data.tables.badge_notes.length || payload.data.tables.badge_activities.length || payload.data.tables.planeringar.length) {
                 try {
                     const response = await fetch("data/marken.json");
                     if (!response.ok) throw new Error("Märkeskatalogen kunde inte hämtas.");
@@ -866,6 +1289,42 @@
                     comparison.noteError = error;
                 }
             }
+            if (payload.data.tables.badge_activities.length || payload.data.tables.planeringar.length) {
+                try {
+                    if (!Array.isArray(data.tables.badge_activities)) throw new Error("Kårens aktivitetskopplingar saknas i svaret.");
+                    comparison.linkPairs = new Set();
+                    for (const link of data.tables.badge_activities) {
+                        if (link?.kar_id !== saved.karId || typeof link.badge_id !== "string" || typeof link.activity_id !== "string") {
+                            throw new Error("Kårens aktivitetskopplingar har ett ogiltigt format.");
+                        }
+                        comparison.linkPairs.add(JSON.stringify([link.badge_id, link.activity_id]));
+                    }
+                    comparison.linkActivities = new Map();
+                    const pageSize = 100;
+                    for (let offset = 0; ; offset += pageSize) {
+                        const response = await saved.client.from("aktiviteter").select("*")
+                            .order("id").range(offset, offset + pageSize - 1);
+                        requireCurrent(saved);
+                        if (revision !== comparisonRevision) return;
+                        if (response.error) throw response.error;
+                        if (!Array.isArray(response.data)) throw new Error("Aktivitetsbanken returnerade ett ogiltigt svar.");
+                        for (const activity of response.data) {
+                            if (typeof activity?.id !== "string" || !activity.id || typeof activity.namn !== "string"
+                                || typeof activity.kar_id !== "string" || comparison.linkActivities.has(activity.id)) {
+                                throw new Error("Aktivitetsbanken returnerade en ogiltig aktivitet.");
+                            }
+                            comparison.linkActivities.set(activity.id, activity);
+                        }
+                        if (response.data.length < pageSize) break;
+                    }
+                } catch (error) {
+                    if (revision !== comparisonRevision || !current(saved)) return;
+                    console.error("Kunde inte jämföra aktivitetskopplingar", error);
+                    comparison.linkActivityError = error;
+                    comparison.linkPairs = new Set();
+                    comparison.linkActivities = new Map();
+                }
+            }
             comparisonState = "ready";
             let removedNotes = 0;
             if (comparison.notes && !pending) {
@@ -878,7 +1337,9 @@
             }
             elements.compareStatus.textContent = comparison.noteError
                 ? `Märkesanteckningarna kunde inte jämföras: ${comparison.noteError.message}. Övriga jämförelser visas.`
-                : `Jämförelsen är en ögonblicksbild. Uppdatera den för att se senare ändringar.${removedNotes ? ` ${removedNotes} valda anteckningar avmarkerades eftersom de inte längre kan importeras.` : ""}`;
+                : comparison.linkActivityError
+                    ? `Aktivitetskopplingarna kunde inte jämföras: ${comparison.linkActivityError.message}. Övriga jämförelser visas.`
+                    : `Jämförelsen är en ögonblicksbild. Uppdatera den för att se senare ändringar.${removedNotes ? ` ${removedNotes} valda anteckningar avmarkerades eftersom de inte längre kan importeras.` : ""}`;
         } catch (error) {
             if (revision !== comparisonRevision || !current(saved)) return;
             console.error("Kunde inte jämföra med kårens uppgifter", error);
@@ -899,7 +1360,8 @@
         for (const [table, label, importable] of TYPES) {
             const rows = payload.data.tables[table];
             const isNotes = table === "badge_notes";
-            const selectable = importable || isNotes;
+            const isLinks = table === "badge_activities";
+            const selectable = importable || isNotes || isLinks;
             const group = document.createElement("details");
             group.className = "backup-viewer-group";
             group.open = selectable;
@@ -914,20 +1376,28 @@
                 if (selectable) {
                     const input = document.createElement("input");
                     input.type = "checkbox";
+                    input.value = key(table, index);
                     input.checked = selected.has(key(table, index));
                     if (isNotes) input.noteEligible = noteEligible(row, noteTarget(row, index));
                     input.addEventListener("change", () => {
                         if (input.checked) selected.add(key(table, index));
                         else selected.delete(key(table, index));
-                        renderWarnings();
-                        updateControls();
+                        if (table === "aktiviteter" || table === "arrangemang") {
+                            render();
+                            [...elements.groups.querySelectorAll("input[type=checkbox]")]
+                                .find(item => item.value === key(table, index))?.focus();
+                        } else {
+                            renderWarnings();
+                            updateControls();
+                        }
                     });
                     labelElement.appendChild(input);
                 }
                 const title = document.createElement("span");
                 const sourceBadge = isNotes && (payload.data.tables.custom_badges.find(badge => badge.id === row.badge_id)
                     || comparison?.notes?.badges.get(row.badge_id));
-                title.textContent = sourceBadge?.namn ? `${sourceBadge.namn} (${row.badge_id})` : name(row, table);
+                title.textContent = isLinks ? linkDescription(row)
+                    : sourceBadge?.namn ? `${sourceBadge.namn} (${row.badge_id})` : name(row, table);
                 labelElement.appendChild(title);
                 card.appendChild(labelElement);
                 const sourceName = importable && importName(row, table);
@@ -945,7 +1415,9 @@
                     card.appendChild(counts);
                 }
                 if (isNotes) renderNote(card, row, index);
+                else if (isLinks) renderLink(card, row, index);
                 else if (importable || table === "arrangemang") renderComparison(card, row, table);
+                if (table === "planeringar") renderPlanningTargets(card, row);
                 const detail = document.createElement("details");
                 const summary = document.createElement("summary");
                 summary.textContent = "Visa innehåll";
@@ -971,6 +1443,10 @@
         savedContext = null;
         selected = new Set();
         noteTargets = new Map();
+        linkBadgeTargets = new Map();
+        linkActivityTargets = new Map();
+        planningBadgeTargets = new Map();
+        planningActivityTargets = new Map();
         pending = null;
         songs = null;
         songError = null;
@@ -1038,17 +1514,27 @@
             if (!pending) {
                 const items = prepareCopies(payload, selected);
                 const noteCount = items.badge_notes?.length || 0;
-                const count = IMPORTABLE.reduce((total, table) => total + (items[table]?.length || 0), noteCount);
+                const linkCount = items.badge_activities?.length || 0;
+                const linksSkipped = chosen("badge_activities").length - linkCount;
+                const count = IMPORTABLE.reduce((total, table) => total + (items[table]?.length || 0), noteCount + linkCount);
+                const linkWarnings = warnings().filter(message => message.startsWith("Märkes- och aktivitetskopplingen "));
+                if (!count) {
+                    status(`Inga valda poster kan importeras. ${linkWarnings.join(" ")}`, true);
+                    return;
+                }
                 const warningCount = warnings().length;
-                if (!window.confirm(`Importera ${count} valda poster som nya kopior till ${window.GTScoutAuth.getState().karName || saved.karId}?\n\n${warningCount ? `Granska de ${warningCount} varningarna på sidan. ` : ""}Befintliga poster ändras inte.`)) {
+                if (!window.confirm(`Importera ${count} valda poster och kopplingar till ${window.GTScoutAuth.getState().karName || saved.karId}?\n\n${warningCount ? `Granska de ${warningCount} varningarna på sidan. ` : ""}Befintliga poster ändras inte.`)) {
                     status("Importen avbröts.");
                     return;
                 }
                 requireCurrent(saved);
                 const wheels = chosen("arshjul");
                 const arrangementWarnings = warnings().filter(message => message.startsWith("Arrangemanget ") || message.startsWith("Importerade arrangemang"));
-                pending = { items, operationId: crypto.randomUUID(), count, noteCount, saved,
-                    wheelNames: (items.arshjul || []).map(row => row.name), wheelWarnings: [...wheelWarnings(wheels), ...arrangementWarnings] };
+                const planningWarnings = warnings().filter(message => message.startsWith("Planeringen ")
+                    || message.startsWith("Importerande administratör") || message.startsWith("Stäng eller ladda om"));
+                pending = { items, operationId: crypto.randomUUID(), count, noteCount, linkCount, linksSkipped, saved,
+                    wheelNames: (items.arshjul || []).map(row => row.name),
+                    wheelWarnings: [...wheelWarnings(wheels), ...arrangementWarnings, ...planningWarnings, ...linkWarnings] };
             }
             requireCurrent(pending.saved);
             status("Importerar valda kopior...");
@@ -1071,17 +1557,35 @@
             }, () => Boolean(pending && current(pending.saved)));
             requireCurrent(saved);
             const noteResult = typeof result === "string" && /^imported_notes:(\d+):(\d+)$/.exec(result);
-            if (pending.noteCount ? !noteResult || Number(noteResult[1]) + Number(noteResult[2]) !== pending.noteCount
+            let linkResult = null;
+            if (pending.linkCount) {
+                try { linkResult = JSON.parse(result); } catch { throw new Error("Databasen gav ett ogiltigt importsvar."); }
+                if (linkResult?.result !== "imported_links"
+                    || !["notes_inserted", "notes_skipped", "links_inserted", "links_existing"].every(field =>
+                        Number.isSafeInteger(linkResult[field]) && linkResult[field] >= 0)
+                    || !Array.isArray(linkResult.links_unresolved)
+                    || linkResult.links_unresolved.some(row => typeof row?.badge_id !== "string"
+                        || typeof row.activity_id !== "string" || typeof row.target_badge_id !== "string"
+                        || typeof row.target_activity_id !== "string" || typeof row.reason !== "string")
+                    || linkResult.notes_inserted + linkResult.notes_skipped !== pending.noteCount
+                    || linkResult.links_inserted + linkResult.links_existing + linkResult.links_unresolved.length !== pending.linkCount) {
+                    throw new Error("Databasen gav ett oväntat importsvar.");
+                }
+            } else if (pending.noteCount ? !noteResult || Number(noteResult[1]) + Number(noteResult[2]) !== pending.noteCount
                 : !["imported", "already_imported"].includes(result)) throw new Error("Databasen gav ett oväntat svar.");
             const count = pending.count;
             const noteCount = pending.noteCount;
+            const linkCount = pending.linkCount;
+            const linksSkipped = pending.linksSkipped;
             const report = pending.wheelWarnings;
             const wheelNames = pending.wheelNames;
             pending = null;
             selected.clear();
             render();
-            const copyReport = count > noteCount ? `${count - noteCount} kopior har importerats. ` : "";
-            status(`${copyReport}${noteCount ? `Märkesanteckningar: ${noteResult[1]} importerade, ${noteResult[2]} överhoppade eftersom en anteckning redan fanns. ` : ""}${wheelNames.length ? `Årshjul: ${wheelNames.join(", ")}. ` : ""}Ladda om andra flikar för att se de nya posterna.${report.length ? ` ${report.join(" ")}` : ""}`);
+            const copyReport = count > noteCount + linkCount ? `${count - noteCount - linkCount} kopior har importerats. ` : "";
+            const noteReport = noteCount ? `Märkesanteckningar: ${linkResult ? linkResult.notes_inserted : noteResult[1]} importerade, ${linkResult ? linkResult.notes_skipped : noteResult[2]} överhoppade eftersom en anteckning redan fanns. ` : "";
+            const linkReport = linkCount || linksSkipped ? `Märkes- och aktivitetskopplingar: ${linkResult?.links_inserted || 0} importerade, ${linkResult?.links_existing || 0} fanns redan, ${linksSkipped + (linkResult?.links_unresolved.length || 0)} kunde inte lösas. ${linkResult ? linkResult.links_unresolved.map(row => `Kopplingen ${row.badge_id} – ${row.activity_id} hoppades över (mål: ${row.target_badge_id} – ${row.target_activity_id}): ${row.reason}.`).join(" ") : ""} ` : "";
+            status(`${copyReport}${noteReport}${linkReport}${wheelNames.length ? `Årshjul: ${wheelNames.join(", ")}. ` : ""}Ladda om andra flikar för att se de nya posterna.${report.length ? ` ${report.join(" ")}` : ""}`);
         } catch (error) {
             console.error("Kunde inte bekräfta importen av kopior", error);
             const advice = started
@@ -1112,6 +1616,7 @@
             payload.data.tables.badge_notes.forEach((row, index) => {
                 if (noteEligible(row, noteTarget(row, index))) selected.add(key("badge_notes", index));
             });
+            payload.data.tables.badge_activities.forEach((row, index) => selected.add(key("badge_activities", index)));
             render();
         });
         elements.clear.addEventListener("click", () => { selected.clear(); render(); });

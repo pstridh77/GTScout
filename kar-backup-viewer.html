@@ -24,7 +24,7 @@
             <div>
                 <p class="page-kicker">Kårens säkerhetskopia</p>
                 <h1>Visa och importera kopior</h1>
-                <p>Granska filen och välj aktiviteter, recept, lägerbålslistor, årshjul, arrangemang eller märkesanteckningar att kopiera till din kår.</p>
+                <p>Granska filen och välj aktiviteter, recept, lägerbålslistor, årshjul, arrangemang, planeringar, märkesanteckningar eller märkes- och aktivitetskopplingar att importera till din kår.</p>
             </div>
         </section>
         <p id="backupViewerAccess" class="auth-message" role="status">Kontrollerar inloggning...</p>
@@ -33,13 +33,15 @@
             <p class="auth-note">Kopiornas namn märks med ”(från backup)”. Det nya namnet visas före import och långa namn kan behöva förkortas. Kopiorna får dig som skapare och nya skapande- och ändringstidpunkter. Kopplingar som inte kan flyttas visas som varningar.</p>
             <p class="auth-note">Märkesanteckningar importeras bara om målmärket saknar en sparad anteckning. Texten märks med backupens ursprung. Senare sparningar från gamla flikar kan fortfarande skriva över texten; säkerställ att andra användare inte har osynkade ändringar och be dem uppdatera sina flikar.</p>
             <p class="auth-note">Arrangemang kopplas till valda aktivitets- och receptkopior eller till identiska poster i kåren. Övriga kopplingar tas bort och beskrivs i arrangemangets anteckningar. Importerade arrangemang kan visas som nya händelser i synkade årshjul.</p>
+            <p class="auth-note">Märkes- och aktivitetskopplingar väljs separat. Välj målmärke och målaktivitet om de inte kan matchas säkert. Olösta kopplingar hoppas över och visas före och efter importen; spara informationen innan du stänger sidan om du behöver den senare.</p>
+            <p class="auth-note">Planeringar kopieras med möten och anteckningar. Välj mål för märken och aktiviteter vid behov. Olösta kopplingar tas bort och beskrivs i planeringens anteckningar. Administratören blir ägare; delningslänkar och lokala avprickningar följer inte med. Synkade årshjul kan få nya möteshändelser.</p>
             <label class="modal-field"><span>Välj kårens säkerhetskopia</span><input id="backupViewerFile" type="file" accept=".json,application/json"></label>
             <p id="backupViewerSource" class="auth-note"></p>
             <div id="backupViewerSelection" hidden>
                 <details class="backup-viewer-group backup-viewer-row"><summary>Visa kårinformationen i säkerhetskopian</summary><pre id="backupViewerKarInfo"></pre></details>
                 <div class="backup-viewer-comparison-intro">
                     <h2>Jämförelse med kåren</h2>
-                    <p class="auth-note">Aktiviteter, recept, lägerbålslistor, årshjul, arrangemang och märkesanteckningar jämförs med sparade databasposter. Osynkade lokala ändringar ingår inte. Namnmatchningar är bara förslag. ID, kår, användare och tidsstämplar ingår inte i innehållsjämförelsen.</p>
+                    <p class="auth-note">Aktiviteter, recept, lägerbålslistor, årshjul, arrangemang, planeringar, märkesanteckningar och märkes- och aktivitetskopplingar jämförs med sparade databasposter. Osynkade lokala ändringar ingår inte. Namnmatchningar är bara förslag. ID, kår, användare och tidsstämplar ingår inte i innehållsjämförelsen.</p>
                     <button id="backupViewerCompare" class="btn-secondary" type="button">Uppdatera jämförelsen</button>
                     <p id="backupViewerCompareStatus" class="auth-note" role="status" aria-live="polite"></p>
                 </div>
@@ -55,7 +57,7 @@
                     <ul id="backupViewerWarningList"></ul>
                 </section>
                 <div class="backup-viewer-actions">
-                    <button id="backupViewerImport" class="btn-primary" type="button" disabled>Importera valda kopior</button>
+                    <button id="backupViewerImport" class="btn-primary" type="button" disabled>Importera valda poster</button>
                     <button id="backupViewerAbandon" class="btn-secondary" type="button" hidden>Avbryt väntande försök</button>
                 </div>
             </div>

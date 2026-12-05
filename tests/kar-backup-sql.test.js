@@ -240,6 +240,99 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         foreignArrangement.arrangemang[0].data._backup_reference_checks = [{ table: "aktiviteter", row: foreignActivity }];
         await assert.rejects(copy(foreignArrangement, "90000000-0000-0000-0000-000000000035"), /ändrats eller saknas/);
 
+        const planningArrangement = (await db.query("select public.export_kar_backup() as backup")).rows[0].backup.tables.arrangemang
+            .find(row => row.id === savedArrangement.id);
+        const planningItems = {
+            aktiviteter: [{ ...source.tables.aktiviteter[0], id: "egen-planning-copy" }],
+            kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
+            planeringar: [{
+                ...source.tables.planeringar[0], id: "30000000-0000-0000-0000-000000000099", name: "Plan (från backup)",
+                share_token: "90000000-0000-0000-0000-000000000099",
+                data: {
+                    id: "old", name: "old", note: "Bevarat", badges: ["hitta", "egen-active"],
+                    template_badge_ids: ["egen-active"], activities: ["egen-planning-copy", "other-activity"],
+                    arrangements: [{ id: savedArrangement.id, title: "Läger" }],
+                    meetings: [{ id: "meeting", week: "12", date: "", responsible: "", location: "",
+                        badgeIds: ["egen-active"], badgeId: "egen-active", games: ["other-activity"],
+                        gameResponsible: { "other-activity": "Kim" }, activities: ["egen-planning-copy"],
+                        activityResponsible: { "egen-planning-copy": "Alex" }, notes: "Möte" }],
+                    _backup_reference_checks: [{ table: "aktiviteter", row: foreignActivity },
+                        { table: "arrangemang", row: planningArrangement }]
+                }
+            }]
+        };
+        const planningId = "90000000-0000-0000-0000-000000000040";
+        assert.equal((await copy(planningItems, planningId)).rows[0].result, "imported");
+        assert.equal((await copy(planningItems, planningId)).rows[0].result, "already_imported");
+        const savedPlanning = (await db.query("select * from public.planeringar where id=$1", [planningItems.planeringar[0].id])).rows[0];
+        assert.equal(savedPlanning.kar_id, "00000000-0000-0000-0000-000000000003");
+        assert.equal(savedPlanning.created_by, "10000000-0000-0000-0000-000000000003");
+        assert.equal(savedPlanning.visibility, "private");
+        assert.equal(savedPlanning.share_token, null);
+        assert.equal(savedPlanning.data.id, savedPlanning.id);
+        assert.equal(savedPlanning.data.name, savedPlanning.name);
+        assert.equal(savedPlanning.data.created_by, savedPlanning.created_by);
+        assert.equal(savedPlanning.data._backup_reference_checks, undefined);
+        assert.equal(savedPlanning.data.meetings[0].gameResponsible["other-activity"], "Kim");
+        const stalePlanning = structuredClone(planningItems);
+        stalePlanning.planeringar[0].id = "30000000-0000-0000-0000-000000000098";
+        stalePlanning.aktiviteter[0].id = "egen-planning-rollback";
+        stalePlanning.planeringar[0].data.activities[0] = "egen-planning-rollback";
+        stalePlanning.planeringar[0].data.meetings[0].activities[0] = "egen-planning-rollback";
+        stalePlanning.planeringar[0].data.meetings[0].activityResponsible = { "egen-planning-rollback": "Alex" };
+        stalePlanning.planeringar[0].data._backup_reference_checks[0].row.namn = "Ändrad";
+        await assert.rejects(copy(stalePlanning, "90000000-0000-0000-0000-000000000041"), /ändrats eller saknas/);
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-planning-rollback'")).rows[0].count, 0);
+        stalePlanning.planeringar[0].data._backup_reference_checks[0].row = foreignActivity;
+        stalePlanning.planeringar[0].data.badges.push("unknown-badge");
+        await assert.rejects(copy(stalePlanning, "90000000-0000-0000-0000-000000000042"), /må[m]?lmärke.*saknas/);
+        const planningWithArrangementCopy = structuredClone(planningItems);
+        planningWithArrangementCopy.aktiviteter = [];
+        planningWithArrangementCopy.planeringar[0].id = "30000000-0000-0000-0000-000000000097";
+        planningWithArrangementCopy.planeringar[0].data.activities = [];
+        planningWithArrangementCopy.planeringar[0].data.meetings = [];
+        planningWithArrangementCopy.planeringar[0].data.arrangements[0].id = "60000000-0000-0000-0000-000000000096";
+        planningWithArrangementCopy.planeringar[0].data._backup_reference_checks = [];
+        planningWithArrangementCopy.arrangemang = [{
+            ...source.tables.arrangemang[0], id: "60000000-0000-0000-0000-000000000096",
+            data: { agenda: [], _backup_reference_checks: [] }
+        }];
+        assert.equal((await copy(planningWithArrangementCopy, "90000000-0000-0000-0000-000000000043")).rows[0].result, "imported");
+        const linkedPlanning = (await db.query("select data from public.planeringar where id=$1", [planningWithArrangementCopy.planeringar[0].id])).rows[0].data;
+        assert.equal(linkedPlanning.arrangements[0].id, planningWithArrangementCopy.arrangemang[0].id);
+
+        await db.exec("reset role; insert into public.custom_badges(id, kar_id, namn) values ('egen-foreign', '00000000-0000-0000-0000-000000000002', 'Annan kår'); set role authenticated");
+        const linkItems = {
+            aktiviteter: [{ ...source.tables.aktiviteter[0], id: "egen-link-new" }],
+            kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
+            badge_notes: [{ badge_id: "plastra", note: "Ny anteckning" }],
+            badge_activities: [
+                { badge_id: "hitta", activity_id: "egen-link-new", expected_activity: null, source_badge_id: "hitta", source_activity_id: "original" },
+                { badge_id: "karta", activity_id: "other-activity", expected_activity: foreignActivity, source_badge_id: "karta", source_activity_id: "other-activity" },
+                { badge_id: "karta", activity_id: "other-activity", expected_activity: foreignActivity, source_badge_id: "karta", source_activity_id: "other-activity" },
+                { badge_id: "varme", activity_id: "missing", expected_activity: { id: "missing" }, source_badge_id: "varme", source_activity_id: "missing" },
+                { badge_id: "varme", activity_id: "other-activity", expected_activity: { ...foreignActivity, namn: "Ändrad" }, source_badge_id: "varme", source_activity_id: "old" },
+                { badge_id: "egen-test", activity_id: "other-activity", expected_activity: foreignActivity, source_badge_id: "egen-test", source_activity_id: "other-activity" },
+                { badge_id: "egen-foreign", activity_id: "other-activity", expected_activity: foreignActivity, source_badge_id: "egen-foreign", source_activity_id: "other-activity" }
+            ]
+        };
+        const linkId = "90000000-0000-0000-0000-000000000036";
+        const linkResult = (await copy(linkItems, linkId)).rows[0].result;
+        const report = JSON.parse(linkResult);
+        assert.deepEqual({ notes: report.notes_inserted, inserted: report.links_inserted, existing: report.links_existing, unresolved: report.links_unresolved.length },
+            { notes: 1, inserted: 2, existing: 1, unresolved: 4 });
+        assert.match(report.links_unresolved[0].reason, /saknas/);
+        assert.match(report.links_unresolved[2].reason, /inaktivt/);
+        assert.equal((await copy(linkItems, linkId)).rows[0].result, linkResult);
+        assert.equal((await db.query("select count(*)::int as count from public.badge_activities where kar_id=$1 and activity_id in ('egen-link-new', 'other-activity')",
+            ["00000000-0000-0000-0000-000000000003"])).rows[0].count, 3);
+        const invalidLinks = structuredClone(linkItems);
+        invalidLinks.aktiviteter[0].id = "egen-link-rollback";
+        invalidLinks.badge_notes = [];
+        invalidLinks.badge_activities = [{ badge_id: "hitta", activity_id: "other-activity" }];
+        await assert.rejects(copy(invalidLinks, "90000000-0000-0000-0000-000000000037"), /Ogiltig märkes- och aktivitetskoppling/);
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-link-rollback'")).rows[0].count, 0);
+
         const wheelCopy = {
             aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
             arshjul: [{
@@ -292,7 +385,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         };
         await assert.rejects(copy(categoryOnly, "90000000-0000-0000-0000-000000000003"), /saknar ett valt recept/);
         assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-category-rollback'")).rows[0].count, 0);
-        const unsupported = { ...items, planeringar: source.tables.planeringar };
+        const unsupported = { ...items, scouts: source.tables.scouts };
         await assert.rejects(copy(unsupported, "90000000-0000-0000-0000-000000000004"), /Ogiltigt importunderlag/);
         const collision = structuredClone(items);
         collision.aktiviteter[0].id = "other-activity";
@@ -304,6 +397,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000005"), /administratör/);
         await assert.rejects(copy(noteItems, "90000000-0000-0000-0000-000000000026"), /administratör/);
         await assert.rejects(copy(arrangementItems, "90000000-0000-0000-0000-000000000034"), /administratör/);
+        await assert.rejects(copy(linkItems, "90000000-0000-0000-0000-000000000038"), /administratör/);
         await assert.rejects(copy(wheelCopy, "90000000-0000-0000-0000-000000000012"), /administratör/);
         await db.exec("reset role; update public.profiles set role='admin', kar_id=null where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000006"), /kårtillhörighet/);

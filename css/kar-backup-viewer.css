@@ -111,6 +111,21 @@
     align-items: baseline;
 }
 
+.backup-viewer-row label.backup-viewer-target {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.backup-viewer-target select {
+    box-sizing: border-box;
+    width: 30rem;
+    max-width: 100%;
+    min-width: 0;
+}
+
 .backup-viewer-row pre {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
