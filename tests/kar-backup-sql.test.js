@@ -3,6 +3,15 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+test("SQL badge targets match the static catalogue", () => {
+    const sql = fs.readFileSync(path.join(__dirname, "..", "db", "kar-backup-copy.sql"), "utf8");
+    const list = sql.match(/standard_badges text\[\] := array\[([\s\S]*?)\];/);
+    assert.ok(list);
+    const ids = [...list[1].matchAll(/'([^']+)'/g)].map(match => match[1]).sort();
+    const badges = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "marken.json"), "utf8").replace(/^\uFEFF/, ""));
+    assert.deepEqual(ids, badges.map(badge => badge.id).sort());
+});
+
 let PGlite;
 try {
     ({ PGlite } = require("@electric-sql/pglite"));
@@ -141,6 +150,33 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             planerade_lagerbal: [{ ...source.tables.planerade_lagerbal[0], id: "80000000-0000-0000-0000-000000000099" }]
         };
         const copy = (selection, id) => db.query("select public.copy_kar_backup_items($1::jsonb, $2::uuid) as result", [JSON.stringify(selection), id]);
+        const noteItems = {
+            aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
+            badge_notes: [{ badge_id: "hitta", note: "Från backup" }, { badge_id: "karta", note: "Ska hoppas över" }]
+        };
+        await db.exec("reset role; insert into public.badge_notes(kar_id, badge_id, note) values ('00000000-0000-0000-0000-000000000003', 'karta', 'Befintlig'); set role authenticated");
+        const notesId = "90000000-0000-0000-0000-000000000020";
+        assert.equal((await copy(noteItems, notesId)).rows[0].result, "imported_notes:1:1");
+        assert.equal((await copy(noteItems, notesId)).rows[0].result, "imported_notes:1:1");
+        const notes = (await db.query("select badge_id, note from public.badge_notes where badge_id in ('hitta', 'karta') order by badge_id")).rows;
+        assert.deepEqual(notes, [{ badge_id: "hitta", note: "Från backup" }, { badge_id: "karta", note: "Befintlig" }]);
+        const badNote = structuredClone(noteItems);
+        badNote.badge_notes = [{ badge_id: "saknas", note: "Får inte skapas" }];
+        await assert.rejects(copy(badNote, "90000000-0000-0000-0000-000000000021"), /saknas eller är inaktivt/);
+        badNote.badge_notes = [{ badge_id: "egen-test", note: "Inaktivt märke" }];
+        await assert.rejects(copy(badNote, "90000000-0000-0000-0000-000000000022"), /saknas eller är inaktivt/);
+        badNote.badge_notes = [{ badge_id: "hitta", note: "Ett" }, { badge_id: "hitta", note: "Två" }];
+        await assert.rejects(copy(badNote, "90000000-0000-0000-0000-000000000023"), /samma målmärke/);
+        await db.exec("reset role; insert into public.custom_badges(id, kar_id, namn) values ('egen-active', '00000000-0000-0000-0000-000000000003', 'Aktivt'); set role authenticated");
+        badNote.badge_notes = [{ badge_id: "egen-active", note: "Egen anteckning" }];
+        assert.equal((await copy(badNote, "90000000-0000-0000-0000-000000000024")).rows[0].result, "imported_notes:1:0");
+        badNote.badge_notes = [{ badge_id: "egen-active", note: "Annan text" }];
+        await assert.rejects(copy(badNote, "90000000-0000-0000-0000-000000000024"), /annat urval/);
+        badNote.badge_notes = [{ badge_id: "varme", note: "Får inte bli kvar" }, { badge_id: "saknas", note: "Ogiltig" }];
+        badNote.aktiviteter = [{ ...source.tables.aktiviteter[0], id: "egen-notes-rollback" }];
+        await assert.rejects(copy(badNote, "90000000-0000-0000-0000-000000000025"), /saknas eller är inaktivt/);
+        assert.equal((await db.query("select count(*)::int as count from public.badge_notes where badge_id='varme'")).rows[0].count, 0);
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-notes-rollback'")).rows[0].count, 0);
         const copyId = "90000000-0000-0000-0000-000000000001";
         assert.equal((await copy(items, copyId)).rows[0].result, "imported");
         assert.equal((await copy(items, copyId)).rows[0].result, "already_imported");
@@ -222,6 +258,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await db.exec("reset role; update public.profiles set role='ledare' where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(db.query("select public.export_kar_backup()"), /administratör/);
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000005"), /administratör/);
+        await assert.rejects(copy(noteItems, "90000000-0000-0000-0000-000000000026"), /administratör/);
         await assert.rejects(copy(wheelCopy, "90000000-0000-0000-0000-000000000012"), /administratör/);
         await db.exec("reset role; update public.profiles set role='admin', kar_id=null where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000006"), /kårtillhörighet/);

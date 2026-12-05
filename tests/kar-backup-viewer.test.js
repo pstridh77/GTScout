@@ -111,6 +111,9 @@ function harness(initial = fixture()) {
     } } };
     let comparisonRequests = 0;
     let onCopy = null;
+    let catalogResponse = { ok: true, json: async () => [
+        { id: "hitta", namn: "Hitta" }, { id: "karta", namn: "Karta" }, { id: "varme", namn: "Värme" }
+    ] };
     const requests = [];
     const client = {
         async rpc(method, args) {
@@ -143,6 +146,7 @@ function harness(initial = fixture()) {
             createElement: tag => new Element(tag)
         },
         crypto: webcrypto,
+        fetch: async () => catalogResponse,
         console: { error() {} },
         Set, Map, JSON
     });
@@ -152,6 +156,7 @@ function harness(initial = fixture()) {
     return {
         elements, requests, window,
         setResponse(value) { response = value; },
+        setCatalog(value) { catalogResponse = value; },
         setComparison(value) { comparisonResponse = value; },
         setOnCopy(value) { onCopy = value; },
         comparisonRequests() { return comparisonRequests; },
@@ -167,6 +172,112 @@ function harness(initial = fixture()) {
         }
     };
 }
+
+test("badge note comparison and import use existing targets without overwriting", async () => {
+    const data = fixture();
+    data.exported_at = "2026-03-01T10:00:00Z";
+    data.data.tables.badge_notes.push(
+        { badge_id: "hitta", note: "Källtext" },
+        { badge_id: "karta", note: "Annan text" },
+        { badge_id: "egen-old", note: "Egen text" },
+        { badge_id: "varme", note: "Identisk" }
+    );
+    data.data.tables.custom_badges.push({ id: "egen-old", namn: "Eget märke" });
+    const app = harness(data);
+    app.setComparison(target({
+        badge_notes: [
+            { kar_id: "target-kar", badge_id: "karta", note: "Befintlig text" },
+            { kar_id: "target-kar", badge_id: "varme", note: "Identisk" }
+        ],
+        custom_badges: [
+            { kar_id: "target-kar", id: "egen-target", namn: "Eget märke", is_active: true },
+            { kar_id: "target-kar", id: "egen-inactive", namn: "Inaktivt", is_active: false }
+        ]
+    }));
+    await app.read();
+    assert.match(text(app.card("Märkesanteckningar", 0)), /Anteckning saknas/);
+    assert.match(text(app.card("Märkesanteckningar", 1)), /Annan text – importeras inte/);
+    assert.match(text(app.card("Märkesanteckningar", 1)), /Befintlig text/);
+    assert.match(text(app.card("Märkesanteckningar", 2)), /namnförslag: Eget märke/);
+    assert.match(text(app.card("Märkesanteckningar", 3)), /Samma text – importeras inte/);
+    assert.equal(app.checkbox("Märkesanteckningar", 1).disabled, true);
+    const select = app.card("Märkesanteckningar", 2).children.find(item => item.tag === "label" && item.children.some(child => child.tag === "select")).children[0];
+    assert.doesNotMatch(text(select), /Inaktivt/);
+    select.value = "egen-target";
+    await select.emit("change");
+    for (const index of [0, 2]) {
+        const input = app.checkbox("Märkesanteckningar", index);
+        input.checked = true;
+        await input.emit("change");
+    }
+    app.setResponse({ data: "imported_notes:1:1" });
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[0].args.items.badge_notes, [
+        { badge_id: "hitta", note: "[Från säkerhetskopia: Källa, 2026-03-01]\n\nKälltext" },
+        { badge_id: "egen-target", note: "[Från säkerhetskopia: Källa, 2026-03-01]\n\nEgen text" }
+    ]);
+    assert.match(app.elements.Status.textContent, /1 importerade, 1 överhoppade/);
+});
+
+test("badge notes with the same target are rejected before writing", async () => {
+    const data = fixture();
+    data.data.tables.badge_notes.push({ badge_id: "hitta", note: "Ett" }, { badge_id: "other", note: "Två" });
+    const app = harness(data);
+    app.setComparison(target({ badge_notes: [], custom_badges: [] }));
+    await app.read();
+    const select = app.card("Märkesanteckningar", 1).children.find(item => item.tag === "label" && item.children.some(child => child.tag === "select")).children[0];
+    select.value = "hitta";
+    await select.emit("change");
+    for (const index of [0, 1]) {
+        const input = app.checkbox("Märkesanteckningar", index);
+        input.checked = true;
+        await input.emit("change");
+    }
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.elements.Status.textContent, /samma målmärke/);
+});
+
+test("refresh removes selected notes that now exist, and catalog errors disable note imports", async () => {
+    const data = fixture();
+    data.data.tables.badge_notes.push({ badge_id: "hitta", note: "Text" });
+    const app = harness(data);
+    app.setComparison(target({ badge_notes: [], custom_badges: [] }));
+    await app.read();
+    const input = app.checkbox("Märkesanteckningar");
+    input.checked = true;
+    await input.emit("change");
+    app.setComparison(target({ badge_notes: [{ kar_id: "target-kar", badge_id: "hitta", note: "Ny text" }], custom_badges: [] }));
+    await app.elements.Compare.emit("click");
+    assert.equal(app.checkbox("Märkesanteckningar").checked, false);
+    assert.match(app.elements.CompareStatus.textContent, /1 valda anteckningar avmarkerades/);
+    app.setCatalog({ ok: false });
+    await app.elements.Compare.emit("click");
+    assert.equal(app.checkbox("Märkesanteckningar").disabled, true);
+    assert.match(app.elements.CompareStatus.textContent, /kunde inte jämföras/);
+    await app.elements.SelectAll.emit("click");
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests[0].args.items.badge_notes, undefined);
+});
+
+test("an uncertain badge note import retries the identical operation and preserves the report", async () => {
+    const data = fixture();
+    data.data.tables.badge_notes.push({ badge_id: "hitta", note: "Text" });
+    const app = harness(data);
+    app.setComparison(target({ badge_notes: [], custom_badges: [] }));
+    await app.read();
+    const input = app.checkbox("Märkesanteckningar");
+    input.checked = true;
+    await input.emit("change");
+    app.setResponse({ error: { message: "Failed to fetch" } });
+    await app.elements.Import.emit("click");
+    assert.match(app.elements.Status.textContent, /Resultatet kan vara okänt/);
+    app.setComparison(target({ badge_notes: [{ kar_id: "target-kar", badge_id: "hitta", note: "Text" }], custom_badges: [] }));
+    app.setResponse({ data: "imported_notes:1:0" });
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[0].args, app.requests[1].args);
+    assert.match(app.elements.Status.textContent, /1 importerade, 0 överhoppade/);
+});
 
 test("viewer copies only selected rows with new ids and the selected recipe categories", async () => {
     const app = harness();

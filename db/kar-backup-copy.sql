@@ -6,6 +6,8 @@ create table if not exists public.kar_backup_copies (
     primary key (kar_id, operation_id)
 );
 
+alter table public.kar_backup_copies add column if not exists result text;
+
 alter table public.kar_backup_copies enable row level security;
 revoke all on public.kar_backup_copies from public, anon, authenticated;
 
@@ -23,8 +25,35 @@ declare
     row_data jsonb;
     input_hash text;
     previous_hash text;
+    previous_result text;
     inserted integer;
-    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul'];
+    notes_inserted integer := 0;
+    notes_skipped integer := 0;
+    target_badge text;
+    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'badge_notes'];
+    standard_badges text[] := array[
+        'varme', 'tanda', 'brinna', 'elda', 'ta_fyr', 'smaka', 'matettan', 'mattvaan', 'mattrean', 'mat_avancerat',
+        'skogsgourmet', 'fika', 'bygga', 'surra', 'bygga_avancerat', 'bygga_permanent', 'utforska', 'hitta', 'karta',
+        'navigera', 'goda_garningar', 'varldsforbattraren', 'superhjalte', 'aj', 'plastra', 'hjalpa', 'radda',
+        'sortera_och_atervinn', 'hallbarhet', 'klimat', 'minipatrullen', 'bra_kompis', 'forebild', 'superpatrullen',
+        'pyssla', 'skapa', 'sy', 'fixa', 'hantverk', 'far_till_troja', 'forsta_repmarket', 'andra_repmarket',
+        'tredje_repmarket', 'sno', 'morker', 'vader', 'ny_i_naturen', 'naturligt', 'fauna', 'flora', 'skogsexpert',
+        'klura', 'losa', 'koda', 'livraddning', 'isvett', 'sjovett', 'kapsejsa', 'leka', 'barkbat', 'racing',
+        'da_och_nu', 'internationellt', 'varldens_utmaning', 'upptack_varlden', 'varldsmedborgare', 'klattring',
+        'klattra_kebnekaise', 'klattra_everest', 'grottning', 'dykning', 'pa_ytan', 'under_ytan', 'vatten', 'spela',
+        'fota', 'filma', 'musik', 'instrument', 'orkester', 'skogsrejv', 'min_rost', 'demokrati', 'lagerbal',
+        'dassmarket', 'kroppslig_halsa', 'psykisk_halsa', 'paddla', 'paddla_vanern', 'paddla_gotland', 'inkludering',
+        'genus_hbtqplus', 'livsaskadning', 'materialvard', 'reparera', 'vara_ute_vinter', 'vara_ute_staden',
+        'vara_ute_skogen', 'vara_ute_sjon', 'vara_ute_fjall', 'vara_ute_sjalv', 'vandra_sjalv',
+        'vandra_goteborg_stockholm', 'vandra_sverige', 'offline', 'overlevnad', 'dygna', 'hela_aret_runt',
+        'kottmarket', 'kottmarket_rover', 'sova_borta_helg', 'sova_borta_vecka', 'sova_borta_manad',
+        'sova_borta_100', 'sova_borta_ar', 'mitt_eget_marke', 'froet', 'blomman', 'skorden', 'experimentettan',
+        'experimenttvaan', 'experimenttrean', 'saker_pa_natet', 'tekniken', 'maskinen', 'innovationen', 'spara',
+        'budgetera', 'deklarera', 'specialistmarken', 'familjescout_bla', 'tidsspar', 'fotspar', 'ljusspar',
+        'djurspar', 'berattelsen', 'fjarran', 'horisonten', 'manniskan', 'nara', 'vagen', 'bygget', 'forebilden',
+        'hajken', 'miljon', 'motet', 'rosten', 'scenen', 'varlden', 'kniv', 'yxa_och_sag', 'simma', 'oppet_hav',
+        'stormkok', 'hlr', 'kustske', '100_scout', '12_12_sova', '12_12_bada', '12_12_vandra', 'HYX'
+    ];
 begin
     if current_user_id is null or public.current_user_role() is distinct from 'admin' or current_kar is null then
         raise exception 'Endast en administratör med kårtillhörighet kan importera kopior.';
@@ -36,7 +65,7 @@ begin
         raise exception 'Ogiltigt importunderlag.';
     end if;
     foreach table_name in array tables loop
-        if table_name = 'arshjul' and not (items ? table_name) then
+        if table_name in ('arshjul', 'badge_notes') and not (items ? table_name) then
             continue;
         end if;
         if jsonb_typeof(items->table_name) is distinct from 'array' then
@@ -44,7 +73,8 @@ begin
         end if;
     end loop;
     if jsonb_array_length(items->'aktiviteter') + jsonb_array_length(items->'kokbok_recept')
-       + jsonb_array_length(items->'planerade_lagerbal') + coalesce(jsonb_array_length(items->'arshjul'), 0) = 0 then
+       + jsonb_array_length(items->'planerade_lagerbal') + coalesce(jsonb_array_length(items->'arshjul'), 0)
+       + coalesce(jsonb_array_length(items->'badge_notes'), 0) = 0 then
         raise exception 'Välj minst en post att importera.';
     end if;
 
@@ -54,21 +84,49 @@ begin
     on conflict on constraint kar_backup_copies_pkey do nothing;
     get diagnostics inserted = row_count;
     if inserted = 0 then
-        select c.payload_hash into previous_hash from public.kar_backup_copies c
+        select c.payload_hash, c.result into previous_hash, previous_result from public.kar_backup_copies c
         where c.kar_id = current_kar and c.operation_id = copy_kar_backup_items.operation_id;
         if previous_hash is distinct from input_hash then
             raise exception 'Import-ID har redan använts för ett annat urval.';
         end if;
-        return 'already_imported';
+        return coalesce(previous_result, 'already_imported');
     end if;
 
     foreach table_name in array tables loop
-        if table_name = 'arshjul' and not (items ? table_name) then
+        if table_name in ('arshjul', 'badge_notes') and not (items ? table_name) then
             continue;
         end if;
         for source_data in select value from jsonb_array_elements(items->table_name) loop
             if jsonb_typeof(source_data) is distinct from 'object' then
                 raise exception 'Ogiltig rad i %.', table_name;
+            end if;
+            if table_name = 'badge_notes' then
+                if (select count(*) from jsonb_object_keys(source_data)) <> 2
+                   or jsonb_typeof(source_data->'badge_id') is distinct from 'string'
+                   or jsonb_typeof(source_data->'note') is distinct from 'string'
+                   or btrim(source_data->>'note') = '' then
+                    raise exception 'Ogiltig märkesanteckning.';
+                end if;
+                target_badge := source_data->>'badge_id';
+                if (select count(*) from jsonb_array_elements(items->'badge_notes') n
+                    where n->>'badge_id' = target_badge) <> 1 then
+                    raise exception 'Flera anteckningar har samma målmärke.';
+                end if;
+                if not (target_badge = any(standard_badges)) then
+                    perform 1 from public.custom_badges b
+                    where b.id = target_badge and b.kar_id = current_kar and b.is_active = true
+                    for share;
+                    if not found then
+                        raise exception 'Målmärket % saknas eller är inaktivt.', target_badge;
+                    end if;
+                end if;
+                insert into public.badge_notes (kar_id, badge_id, note, updated_by)
+                values (current_kar, target_badge, source_data->>'note', current_user_id)
+                on conflict (kar_id, badge_id) do nothing;
+                get diagnostics inserted = row_count;
+                notes_inserted := notes_inserted + inserted;
+                notes_skipped := notes_skipped + 1 - inserted;
+                continue;
             end if;
             if exists (
                 select 1 from jsonb_object_keys(source_data) as k(key)
@@ -138,6 +196,12 @@ begin
                 using row_data;
         end loop;
     end loop;
+    if items ? 'badge_notes' then
+        previous_result := format('imported_notes:%s:%s', notes_inserted, notes_skipped);
+        update public.kar_backup_copies set result = previous_result
+        where kar_id = current_kar and kar_backup_copies.operation_id = copy_kar_backup_items.operation_id;
+        return previous_result;
+    end if;
     return 'imported';
 end;
 $$;

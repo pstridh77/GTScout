@@ -43,6 +43,7 @@
     let comparison = null;
     let comparing = false;
     let comparisonState = "idle";
+    let noteTargets = new Map();
     let elements;
 
     function current(saved) {
@@ -261,7 +262,127 @@
             result.kokbok_recept_kategorier.push({ ...clone(row), recept_id: recipes.get(row.recept_id) });
         });
         if (!result.arshjul.length) delete result.arshjul;
+        const noteRows = source.data.tables.badge_notes;
+        const targets = new Set();
+        const notes = [];
+        noteRows.forEach((row, index) => {
+            if (!selection.has(key("badge_notes", index))) return;
+            const target = noteTarget(row, index);
+            if (!noteEligible(row, target)) throw new Error("En vald märkesanteckning kan inte importeras. Uppdatera jämförelsen och kontrollera målmärket.");
+            if (targets.has(target)) throw new Error("Flera valda anteckningar har samma målmärke.");
+            targets.add(target);
+            notes.push({ badge_id: target, note: markedNote(row) });
+        });
+        if (notes.length) result.badge_notes = notes;
         return result;
+    }
+
+    function markedNote(row) {
+        const source = String(payload.data.kar.namn || payload.data.kar.id).replace(/[\r\n]+/g, " ");
+        const date = typeof payload.exported_at === "string" && /^\d{4}-\d{2}-\d{2}/.test(payload.exported_at)
+            ? payload.exported_at.slice(0, 10) : "okänt datum";
+        return `[Från säkerhetskopia: ${source}, ${date}]\n\n${row.note}`;
+    }
+
+    function noteTarget(row, index) {
+        if (noteTargets.has(index)) return noteTargets.get(index);
+        return comparison?.notes?.standard.has(row.badge_id) ? row.badge_id : "";
+    }
+
+    function noteEligible(row, target) {
+        return Boolean(comparison?.notes && comparison.notes.badges.has(target)
+            && typeof row.note === "string" && row.note.trim()
+            && !comparison.notes.existing.has(target));
+    }
+
+    function renderNote(card, row, index) {
+        const noteData = comparison?.notes;
+        const target = noteTarget(row, index);
+        const label = document.createElement("label");
+        label.textContent = "Målmärke: ";
+        const select = document.createElement("select");
+        const empty = document.createElement("option");
+        empty.value = "";
+        empty.textContent = noteData ? "Välj befintligt märke" : "Jämförelsen krävs";
+        select.appendChild(empty);
+        if (noteData) {
+            [...noteData.badges.values()].sort((a, b) => a.namn.localeCompare(b.namn, "sv")).forEach(badge => {
+                const option = document.createElement("option");
+                option.value = badge.id;
+                option.textContent = `${badge.namn} (${badge.id})`;
+                select.appendChild(option);
+            });
+        }
+        select.value = target;
+        select.disabled = busy || Boolean(pending) || !noteData;
+        select.addEventListener("change", () => {
+            noteTargets.set(index, select.value);
+            selected.delete(key("badge_notes", index));
+            render();
+        });
+        label.appendChild(select);
+        card.appendChild(label);
+
+        const match = document.createElement("p");
+        match.className = "backup-viewer-match";
+        const statusLabel = document.createElement("span");
+        let state = "pending";
+        let message = "Jämförelsen krävs";
+        const existing = noteData?.existing.get(target);
+        if (typeof row.note !== "string" || !row.note.trim()) {
+            state = "error";
+            message = "Anteckningen saknar giltig text och kan inte importeras";
+        } else if (noteData && !target) {
+            state = "uncertain";
+            message = "Välj ett målmärke";
+            const original = payload.data.tables.custom_badges.find(badge => badge.id === row.badge_id);
+            const suggestions = typeof original?.namn === "string" && [...noteData.badges.values()].filter(badge =>
+                badge.namn.trim().toLocaleLowerCase("sv") === original.namn.trim().toLocaleLowerCase("sv"));
+            if (suggestions?.length) message += ` · namnförslag: ${suggestions.map(badge => badge.namn).join(", ")}`;
+        } else if (noteData && !noteData.badges.has(target)) {
+            state = "error";
+            message = "Målmärket saknas eller är inaktivt";
+        } else if (noteData && existing) {
+            const same = existing.note === row.note || existing.note === markedNote(row);
+            state = same ? "same" : "different";
+            message = same ? "Samma text – importeras inte" : "Annan text – importeras inte";
+        } else if (noteData && target) {
+            state = "missing";
+            message = "Anteckning saknas – kan importeras";
+        } else if (comparison?.noteError) {
+            state = "error";
+            message = "Märkesanteckningarna kunde inte jämföras";
+        }
+        statusLabel.className = `backup-viewer-match-label backup-viewer-match-label--${state}`;
+        statusLabel.textContent = message;
+        match.appendChild(statusLabel);
+        card.appendChild(match);
+        const provenance = document.createElement("p");
+        provenance.className = "auth-note";
+        provenance.textContent = `Vid import märks texten: ${markedNote({ note: "" }).trim()}`;
+        card.appendChild(provenance);
+        if (existing) {
+            const diff = document.createElement("div");
+            diff.className = "backup-viewer-diff";
+            const table = document.createElement("table");
+            const head = document.createElement("tr");
+            const values = document.createElement("tr");
+            for (const [heading, value] of [["Säkerhetskopia", row.note], ["Kåren", existing.note]]) {
+                const th = document.createElement("th");
+                th.scope = "col";
+                th.textContent = heading;
+                head.appendChild(th);
+                const td = document.createElement("td");
+                const pre = document.createElement("pre");
+                pre.textContent = typeof value === "string" ? value : "(ogiltig text)";
+                td.appendChild(pre);
+                values.appendChild(td);
+            }
+            table.appendChild(head);
+            table.appendChild(values);
+            diff.appendChild(table);
+            card.appendChild(diff);
+        }
     }
 
     function warnings() {
@@ -342,7 +463,7 @@
         elements.import.textContent = pending ? "Försök bekräfta importen igen" : "Importera valda kopior";
         elements.abandon.hidden = !pending;
         elements.abandon.disabled = busy;
-        elements.groups.querySelectorAll("input[type=checkbox]").forEach(input => { input.disabled = locked; });
+        elements.groups.querySelectorAll("input[type=checkbox]").forEach(input => { input.disabled = locked || input.noteEligible === false; });
         elements.count.textContent = `${selected.size} poster valda. Receptkategorier följer automatiskt med sina recept.`;
     }
 
@@ -452,8 +573,59 @@
                 throw error;
             }
             comparison = { sourceCategories: source.categories, target: window.GTScoutKarBackupDiff.index(data, saved.karId) };
+            if (payload.data.tables.badge_notes.length) {
+                try {
+                    const response = await fetch("data/marken.json");
+                    if (!response.ok) throw new Error("Märkeskatalogen kunde inte hämtas.");
+                    const standardRows = await response.json();
+                    requireCurrent(saved);
+                    if (revision !== comparisonRevision) return;
+                    if (!Array.isArray(standardRows) || !Array.isArray(data.tables.custom_badges)
+                        || !Array.isArray(data.tables.badge_notes)) throw new Error("Märken eller anteckningar saknas i svaret.");
+                    const standard = new Set();
+                    const badges = new Map();
+                    for (const badge of standardRows) {
+                        if (typeof badge?.id !== "string" || !badge.id || typeof badge.namn !== "string" || badges.has(badge.id)) {
+                            throw new Error("Märkeskatalogen har ett ogiltigt format.");
+                        }
+                        standard.add(badge.id);
+                        badges.set(badge.id, badge);
+                    }
+                    for (const badge of data.tables.custom_badges) {
+                        if (badge?.kar_id !== saved.karId || typeof badge.id !== "string" || !badge.id
+                            || typeof badge.namn !== "string" || typeof badge.is_active !== "boolean" || badges.has(badge.id)) {
+                            throw new Error("Kårens märken har ett ogiltigt format.");
+                        }
+                        if (badge.is_active) badges.set(badge.id, badge);
+                    }
+                    const existing = new Map();
+                    for (const row of data.tables.badge_notes) {
+                        if (row?.kar_id !== saved.karId || typeof row.badge_id !== "string"
+                            || typeof row.note !== "string" || existing.has(row.badge_id)) {
+                            throw new Error("Kårens anteckningar har ett ogiltigt format.");
+                        }
+                        existing.set(row.badge_id, row);
+                    }
+                    comparison.notes = { standard, badges, existing };
+                } catch (error) {
+                    if (revision !== comparisonRevision || !current(saved)) return;
+                    console.error("Kunde inte jämföra märkesanteckningar", error);
+                    comparison.noteError = error;
+                }
+            }
             comparisonState = "ready";
-            elements.compareStatus.textContent = "Jämförelsen är en ögonblicksbild. Uppdatera den för att se senare ändringar.";
+            let removedNotes = 0;
+            if (comparison.notes && !pending) {
+                payload.data.tables.badge_notes.forEach((row, index) => {
+                    if (selected.has(key("badge_notes", index)) && !noteEligible(row, noteTarget(row, index))) {
+                        selected.delete(key("badge_notes", index));
+                        removedNotes++;
+                    }
+                });
+            }
+            elements.compareStatus.textContent = comparison.noteError
+                ? `Märkesanteckningarna kunde inte jämföras: ${comparison.noteError.message}. Övriga jämförelser visas.`
+                : `Jämförelsen är en ögonblicksbild. Uppdatera den för att se senare ändringar.${removedNotes ? ` ${removedNotes} valda anteckningar avmarkerades eftersom de inte längre kan importeras.` : ""}`;
         } catch (error) {
             if (revision !== comparisonRevision || !current(saved)) return;
             console.error("Kunde inte jämföra med kårens uppgifter", error);
@@ -473,21 +645,24 @@
         const search = elements.search.value.trim().toLocaleLowerCase("sv");
         for (const [table, label, importable] of TYPES) {
             const rows = payload.data.tables[table];
+            const isNotes = table === "badge_notes";
+            const selectable = importable || isNotes;
             const group = document.createElement("details");
             group.className = "backup-viewer-group";
-            group.open = importable;
+            group.open = selectable;
             const heading = document.createElement("summary");
-            heading.textContent = `${label} (${rows.length})${importable ? "" : " – endast visning"}`;
+            heading.textContent = `${label} (${rows.length})${selectable ? "" : " – endast visning"}`;
             group.appendChild(heading);
             rows.forEach((row, index) => {
                 if (search && !JSON.stringify(row).toLocaleLowerCase("sv").includes(search)) return;
                 const card = document.createElement("div");
                 card.className = "backup-viewer-row";
-                const labelElement = document.createElement(importable ? "label" : "strong");
-                if (importable) {
+                const labelElement = document.createElement(selectable ? "label" : "strong");
+                if (selectable) {
                     const input = document.createElement("input");
                     input.type = "checkbox";
                     input.checked = selected.has(key(table, index));
+                    if (isNotes) input.noteEligible = noteEligible(row, noteTarget(row, index));
                     input.addEventListener("change", () => {
                         if (input.checked) selected.add(key(table, index));
                         else selected.delete(key(table, index));
@@ -497,7 +672,9 @@
                     labelElement.appendChild(input);
                 }
                 const title = document.createElement("span");
-                title.textContent = name(row, table);
+                const sourceBadge = isNotes && (payload.data.tables.custom_badges.find(badge => badge.id === row.badge_id)
+                    || comparison?.notes?.badges.get(row.badge_id));
+                title.textContent = sourceBadge?.namn ? `${sourceBadge.namn} (${row.badge_id})` : name(row, table);
                 labelElement.appendChild(title);
                 card.appendChild(labelElement);
                 const sourceName = importable && importName(row, table);
@@ -514,7 +691,8 @@
                     counts.textContent = `${Array.isArray(row.data.rings) ? row.data.rings.length : 0} ringar · ${Array.isArray(row.data.events) ? row.data.events.length : 0} sparade händelser`;
                     card.appendChild(counts);
                 }
-                if (importable) renderComparison(card, row, table);
+                if (isNotes) renderNote(card, row, index);
+                else if (importable) renderComparison(card, row, table);
                 const detail = document.createElement("details");
                 const summary = document.createElement("summary");
                 summary.textContent = "Visa innehåll";
@@ -539,6 +717,7 @@
         payload = null;
         savedContext = null;
         selected = new Set();
+        noteTargets = new Map();
         pending = null;
         songs = null;
         songError = null;
@@ -605,7 +784,8 @@
             requireCurrent(savedContext);
             if (!pending) {
                 const items = prepareCopies(payload, selected);
-                const count = IMPORTABLE.reduce((total, table) => total + (items[table]?.length || 0), 0);
+                const noteCount = items.badge_notes?.length || 0;
+                const count = IMPORTABLE.reduce((total, table) => total + (items[table]?.length || 0), noteCount);
                 const warningCount = warnings().length;
                 if (!window.confirm(`Importera ${count} valda poster som nya kopior till ${window.GTScoutAuth.getState().karName || saved.karId}?\n\n${warningCount ? `Granska de ${warningCount} varningarna på sidan. ` : ""}Befintliga poster ändras inte.`)) {
                     status("Importen avbröts.");
@@ -613,7 +793,7 @@
                 }
                 requireCurrent(saved);
                 const wheels = chosen("arshjul");
-                pending = { items, operationId: crypto.randomUUID(), count, saved,
+                pending = { items, operationId: crypto.randomUUID(), count, noteCount, saved,
                     wheelNames: (items.arshjul || []).map(row => row.name), wheelWarnings: wheelWarnings(wheels) };
             }
             requireCurrent(pending.saved);
@@ -636,14 +816,18 @@
                 return response.data;
             }, () => Boolean(pending && current(pending.saved)));
             requireCurrent(saved);
-            if (!["imported", "already_imported"].includes(result)) throw new Error("Databasen gav ett oväntat svar.");
+            const noteResult = typeof result === "string" && /^imported_notes:(\d+):(\d+)$/.exec(result);
+            if (pending.noteCount ? !noteResult || Number(noteResult[1]) + Number(noteResult[2]) !== pending.noteCount
+                : !["imported", "already_imported"].includes(result)) throw new Error("Databasen gav ett oväntat svar.");
             const count = pending.count;
+            const noteCount = pending.noteCount;
             const report = pending.wheelWarnings;
             const wheelNames = pending.wheelNames;
             pending = null;
             selected.clear();
             render();
-            status(`${count} kopior har importerats.${wheelNames.length ? ` Årshjul: ${wheelNames.join(", ")}.` : ""} Ladda om andra flikar för att se de nya posterna.${report.length ? ` ${report.join(" ")}` : ""}`);
+            const copyReport = count > noteCount ? `${count - noteCount} kopior har importerats. ` : "";
+            status(`${copyReport}${noteCount ? `Märkesanteckningar: ${noteResult[1]} importerade, ${noteResult[2]} överhoppade eftersom en anteckning redan fanns. ` : ""}${wheelNames.length ? `Årshjul: ${wheelNames.join(", ")}. ` : ""}Ladda om andra flikar för att se de nya posterna.${report.length ? ` ${report.join(" ")}` : ""}`);
         } catch (error) {
             console.error("Kunde inte bekräfta importen av kopior", error);
             const advice = started
@@ -671,6 +855,9 @@
         elements.compare.addEventListener("click", refreshComparison);
         elements.selectAll.addEventListener("click", () => {
             IMPORTABLE.forEach(table => payload.data.tables[table].forEach((row, index) => selected.add(key(table, index))));
+            payload.data.tables.badge_notes.forEach((row, index) => {
+                if (noteEligible(row, noteTarget(row, index))) selected.add(key("badge_notes", index));
+            });
             render();
         });
         elements.clear.addEventListener("click", () => { selected.clear(); render(); });
