@@ -15,6 +15,13 @@
         ["kokbok_recept_kategorier", "Receptkategorier", false]
     ];
     const IMPORTABLE = TYPES.filter(type => type[2]).map(type => type[0]);
+    const FIELD_LABELS = {
+        namn: "Namn", kategori: "Kategori", malgrupp: "Målgrupper", beskrivning: "Beskrivning",
+        tid: "Tid", material: "Material", genomforande: "Genomförande", ingredienser: "Ingredienser",
+        ingredienser_skalningar: "Ingrediensmängder", instruktioner: "Instruktioner", portioner: "Portioner",
+        svarighet: "Svårighet", data: "Lägerbålsinnehåll", "data.title": "Titel",
+        "data.description": "Beskrivning", "data.items": "Sånger och inslag"
+    };
     const key = (table, index) => `${table}:${index}`;
     const name = (row, table) => String(row.namn || row.name || row.title || row.data?.title || row.data?.name
         || row.badge_id || row.kategori || row.id || table);
@@ -29,6 +36,10 @@
     let pending = null;
     let busy = false;
     let fileRevision = 0;
+    let comparisonRevision = 0;
+    let comparison = null;
+    let comparing = false;
+    let comparisonState = "idle";
     let elements;
 
     function current(saved) {
@@ -152,6 +163,7 @@
     function updateControls() {
         const locked = busy || Boolean(pending);
         elements.file.disabled = locked;
+        elements.compare.disabled = busy || comparing || !payload;
         elements.selectAll.disabled = locked || !payload;
         elements.clear.disabled = locked || !selected.size;
         elements.import.disabled = busy || (!pending && !selected.size);
@@ -160,6 +172,128 @@
         elements.abandon.disabled = busy;
         elements.groups.querySelectorAll("input[type=checkbox]").forEach(input => { input.disabled = locked; });
         elements.count.textContent = `${selected.size} poster valda. Receptkategorier följer automatiskt med sina recept.`;
+    }
+
+    function renderComparison(card, row, table) {
+        const container = document.createElement("p");
+        container.className = "backup-viewer-match";
+        const text = document.createElement("span");
+        let state;
+        if (!comparison) {
+            text.textContent = comparisonState === "error" ? "Kunde inte jämföras" : "Inte jämförd";
+            state = comparisonState === "error" ? "error" : "pending";
+            text.className = `backup-viewer-match-label backup-viewer-match-label--${state}`;
+            container.appendChild(text);
+            card.appendChild(container);
+            return;
+        }
+        const result = window.GTScoutKarBackupDiff.compare(row, table, comparison.sourceCategories, comparison.target);
+        if (result.match === "none") {
+            text.textContent = "Ingen match hittad";
+            state = "missing";
+        } else if (result.match === "unknown") {
+            text.textContent = "Osäker match – namn saknas";
+            state = "uncertain";
+        } else if (result.match === "multiple") {
+            text.textContent = `Osäker match – ${result.candidates.length} poster med samma namn`;
+            state = "uncertain";
+        } else {
+            const different = result.candidates[0].differences.length > 0;
+            text.textContent = `${different ? "Skillnader" : "Samma innehåll"} · ${result.match === "id" ? "samma ID" : "möjlig match på namn"}`;
+            state = result.match === "name" ? "uncertain" : different ? "different" : "same";
+        }
+        text.className = `backup-viewer-match-label backup-viewer-match-label--${state}`;
+        container.appendChild(text);
+        card.appendChild(container);
+        result.candidates.forEach(candidate => {
+            const detail = document.createElement("details");
+            const summary = document.createElement("summary");
+            summary.textContent = `Jämför med ${name(candidate.row, table)} (ID: ${candidate.row.id})`;
+            detail.appendChild(summary);
+            let rendered = false;
+            detail.addEventListener("toggle", () => {
+                if (!detail.open || rendered) return;
+                rendered = true;
+                if (!candidate.differences.length) {
+                    const message = document.createElement("p");
+                    message.textContent = "Inga skillnader i de jämförda fälten.";
+                    detail.appendChild(message);
+                    return;
+                }
+                const wrapper = document.createElement("div");
+                wrapper.className = "backup-viewer-diff";
+                const tableElement = document.createElement("table");
+                const header = document.createElement("tr");
+                ["Fält", "Säkerhetskopia", "Kåren"].forEach(value => {
+                    const th = document.createElement("th");
+                    th.scope = "col";
+                    th.textContent = value;
+                    header.appendChild(th);
+                });
+                const head = document.createElement("thead");
+                head.appendChild(header);
+                tableElement.appendChild(head);
+                const body = document.createElement("tbody");
+                candidate.differences.forEach(difference => {
+                    const tr = document.createElement("tr");
+                    const field = document.createElement("th");
+                    field.scope = "row";
+                    field.textContent = Object.prototype.hasOwnProperty.call(FIELD_LABELS, difference.field)
+                        ? FIELD_LABELS[difference.field] : difference.field;
+                    tr.appendChild(field);
+                    for (const value of [difference.source, difference.target]) {
+                        const cell = document.createElement("td");
+                        const pre = document.createElement("pre");
+                        pre.textContent = value === undefined ? "(fältet saknas)"
+                            : value === null ? "(null)"
+                            : typeof value === "string" ? value || "(tom text)"
+                            : JSON.stringify(value, null, 2);
+                        cell.appendChild(pre);
+                        tr.appendChild(cell);
+                    }
+                    body.appendChild(tr);
+                });
+                tableElement.appendChild(body);
+                wrapper.appendChild(tableElement);
+                detail.appendChild(wrapper);
+            });
+            card.appendChild(detail);
+        });
+    }
+
+    async function refreshComparison() {
+        if (!payload || !savedContext || comparing || busy) return;
+        const saved = savedContext;
+        const revision = ++comparisonRevision;
+        comparison = null;
+        comparing = true;
+        comparisonState = "loading";
+        elements.compareStatus.textContent = "Hämtar kårens sparade uppgifter...";
+        render();
+        try {
+            const source = window.GTScoutKarBackupDiff.index(payload.data, payload.data.kar.id);
+            const { data, error } = await saved.client.rpc("export_kar_backup");
+            if (revision !== comparisonRevision) return;
+            requireCurrent(saved);
+            if (error) {
+                if (error.code === "PGRST202") throw new Error("Backupfunktionen saknas i databasen. Kör db/kar-backup.sql.");
+                throw error;
+            }
+            comparison = { sourceCategories: source.categories, target: window.GTScoutKarBackupDiff.index(data, saved.karId) };
+            comparisonState = "ready";
+            elements.compareStatus.textContent = "Jämförelsen är en ögonblicksbild. Uppdatera den för att se senare ändringar.";
+        } catch (error) {
+            if (revision !== comparisonRevision || !current(saved)) return;
+            console.error("Kunde inte jämföra med kårens uppgifter", error);
+            comparisonState = "error";
+            elements.compareStatus.textContent = `Jämförelsen kunde inte genomföras: ${error.message || "okänt fel"}. Försök igen.`;
+        } finally {
+            if (revision === comparisonRevision) {
+                comparing = false;
+                if (payload && current(saved)) render();
+                else updateControls();
+            }
+        }
     }
 
     function render() {
@@ -194,6 +328,7 @@
                 title.textContent = name(row, table);
                 labelElement.appendChild(title);
                 card.appendChild(labelElement);
+                if (importable) renderComparison(card, row, table);
                 const detail = document.createElement("details");
                 const summary = document.createElement("summary");
                 summary.textContent = "Visa innehåll";
@@ -214,15 +349,20 @@
 
     function clearData(clearFile = true) {
         fileRevision++;
+        comparisonRevision++;
         payload = null;
         savedContext = null;
         selected = new Set();
         pending = null;
         songs = null;
         songError = null;
+        comparison = null;
+        comparing = false;
+        comparisonState = "idle";
         if (clearFile) elements.file.value = "";
         elements.search.value = "";
         elements.source.textContent = "";
+        elements.compareStatus.textContent = "";
         elements.karInfo.textContent = "";
         elements.groups.replaceChildren();
         elements.warningList.replaceChildren();
@@ -261,6 +401,7 @@
             elements.selection.hidden = false;
             render();
             status("Filen är kontrollerad. Välj poster att importera som nya kopior.");
+            await refreshComparison();
         } catch (error) {
             if (revision !== fileRevision) return;
             console.error("Kunde inte läsa säkerhetskopian", error);
@@ -290,6 +431,12 @@
             requireCurrent(pending.saved);
             status("Importerar valda kopior...");
             started = true;
+            comparisonRevision++;
+            comparing = false;
+            comparison = null;
+            comparisonState = "idle";
+            elements.compareStatus.textContent = "Jämförelsen uppdateras efter importförsöket.";
+            render();
             const result = await window.GTScoutSyncRetry.withRetry(async () => {
                 const response = await pending.saved.client.rpc("copy_kar_backup_items", {
                     items: pending.items, operation_id: pending.operationId
@@ -316,6 +463,7 @@
         } finally {
             busy = false;
             updateControls();
+            if (started && payload && current(savedContext)) await refreshComparison();
         }
     }
 
@@ -324,11 +472,13 @@
         elements = {
             access: get("Access"), content: get("Content"), file: get("File"), source: get("Source"), karInfo: get("KarInfo"),
             selection: get("Selection"), search: get("Search"), selectAll: get("SelectAll"), clear: get("Clear"),
+            compare: get("Compare"), compareStatus: get("CompareStatus"),
             count: get("Count"), groups: get("Groups"), warnings: get("Warnings"), warningList: get("WarningList"),
             import: get("Import"), abandon: get("Abandon"), status: get("Status")
         };
         elements.file.addEventListener("change", readFile);
         elements.search.addEventListener("input", () => { if (payload) render(); });
+        elements.compare.addEventListener("click", refreshComparison);
         elements.selectAll.addEventListener("click", () => {
             IMPORTABLE.forEach(table => payload.data.tables[table].forEach((row, index) => selected.add(key(table, index))));
             render();

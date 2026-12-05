@@ -35,6 +35,12 @@
             <p id="backupViewerSource" class="auth-note"></p>
             <div id="backupViewerSelection" hidden>
                 <details class="backup-viewer-group backup-viewer-row"><summary>Visa kårinformationen i säkerhetskopian</summary><pre id="backupViewerKarInfo"></pre></details>
+                <div class="backup-viewer-comparison-intro">
+                    <h2>Jämförelse med kåren</h2>
+                    <p class="auth-note">Aktiviteter, recept och lägerbålslistor jämförs med sparade databasposter. Osynkade lokala ändringar ingår inte. Namnmatchningar är bara förslag. ID, kår, användare och tidsstämplar ingår inte i innehållsjämförelsen.</p>
+                    <button id="backupViewerCompare" class="btn-secondary" type="button">Uppdatera jämförelsen</button>
+                    <p id="backupViewerCompareStatus" class="auth-note" role="status" aria-live="polite"></p>
+                </div>
                 <label class="modal-field"><span>Sök i posterna</span><input id="backupViewerSearch" type="search" placeholder="Sök på namn eller innehåll"></label>
                 <div class="backup-viewer-actions">
                     <button id="backupViewerSelectAll" class="btn-secondary" type="button">Välj alla importerbara poster</button>
@@ -57,6 +63,7 @@
     <script src="js/sync-retry.js"></script>
     <script src="js/songs-catalog.js"></script>
     <script src="js/kar-backup.js"></script>
+    <script src="js/kar-backup-diff.js"></script>
     <script src="js/kar-backup-viewer.js"></script>
     <script src="js/version.js"></script>
 </body>

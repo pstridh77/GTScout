@@ -28,6 +28,78 @@
     font-weight: 700;
 }
 
+.backup-viewer-comparison-intro h2 {
+    font-size: 1.15rem;
+    margin-bottom: 6px;
+}
+
+.backup-viewer-match {
+    font-size: .9rem;
+    font-weight: 600;
+    margin: 6px 0;
+}
+
+.backup-viewer-match-label {
+    display: inline-block;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 3px 10px;
+}
+
+.backup-viewer-match-label--same {
+    color: #155e32;
+    background: #e6f4ea;
+}
+
+.backup-viewer-match-label--different {
+    color: #794400;
+    background: #fff3da;
+}
+
+.backup-viewer-match-label--missing {
+    color: #174a87;
+    background: #e8f1ff;
+}
+
+.backup-viewer-match-label--uncertain {
+    color: #613681;
+    background: #f3eaff;
+}
+
+.backup-viewer-match-label--error {
+    color: #9c2020;
+    background: #fff0ef;
+}
+
+.backup-viewer-match-label--pending {
+    color: #46525c;
+    background: #f0f3f5;
+}
+
+.backup-viewer-diff {
+    overflow-x: auto;
+}
+
+.backup-viewer-diff table {
+    width: 100%;
+    min-width: 550px;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.backup-viewer-diff th,
+.backup-viewer-diff td {
+    border: 1px solid #d7e1eb;
+    padding: 8px;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+.backup-viewer-diff pre {
+    margin: 0;
+}
+
 .backup-viewer-row {
     border-top: 1px solid #e6ebef;
     padding: 10px 0;
