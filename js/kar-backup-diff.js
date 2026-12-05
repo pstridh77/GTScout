@@ -1,12 +1,15 @@
 (function () {
-    const TABLES = ["aktiviteter", "kokbok_recept", "planerade_lagerbal", "arshjul"];
+    const TABLES = ["aktiviteter", "kokbok_recept", "planerade_lagerbal", "arshjul", "arrangemang"];
     const METADATA = new Set(["id", "kar_id", "created_by", "updated_by", "created_at", "updated_at"]);
     const WHEEL_METADATA = new Set(["id", "name", "share_token", "created_by", "local_kar_id", "local_only", "keep_local", "updated_at"]);
+    const ARRANGEMENT_METADATA = new Set(["id", "share_token", "created_by", "created_by_name", "updated_by_name",
+        "local_kar_id", "local_only", "keep_local", "updated_at"]);
     const CATEGORY_FIELD = "$receptkategorier";
     const COPY_SUFFIX = " (från backup)";
-    const NAME_LIMITS = { kokbok_recept: 120, planerade_lagerbal: 160, arshjul: 100 };
+    const NAME_LIMITS = { kokbok_recept: 120, planerade_lagerbal: 160, arshjul: 100, arrangemang: 120 };
     const has = (object, property) => Object.prototype.hasOwnProperty.call(object, property);
-    const label = (row, table) => table === "planerade_lagerbal" ? row.data?.title : table === "arshjul" ? row.name : row.namn;
+    const label = (row, table) => table === "planerade_lagerbal" ? row.data?.title
+        : table === "arshjul" ? row.name : table === "arrangemang" ? row.title : row.namn;
     const nameKey = value => typeof value === "string" ? value.trim().toLocaleLowerCase("sv") : "";
 
     function copyName(value, table) {
@@ -67,14 +70,15 @@
     function fields(row, table, recipeCategories) {
         const result = Object.create(null);
         for (const [field, value] of Object.entries(row)) {
-            if (METADATA.has(field) || table === "arshjul" && field === "share_token") continue;
+            if (METADATA.has(field) || ["arshjul", "arrangemang"].includes(table) && field === "share_token") continue;
             if (table === "aktiviteter" && field === "malgrupp" && Array.isArray(value) && value.every(item => typeof item === "string")) {
                 result[field] = [...new Set(value)].sort();
-            } else if ((table === "planerade_lagerbal" || table === "arshjul") && field === "data"
+            } else if (["planerade_lagerbal", "arshjul", "arrangemang"].includes(table) && field === "data"
                 && value && typeof value === "object" && !Array.isArray(value)) {
                 result[field] = {};
                 for (const [key, nested] of Object.entries(value)) {
-                    if (table !== "arshjul" || !WHEEL_METADATA.has(key)) result[`data.${key}`] = nested;
+                    if (!(table === "arshjul" && WHEEL_METADATA.has(key))
+                        && !(table === "arrangemang" && ARRANGEMENT_METADATA.has(key))) result[`data.${key}`] = nested;
                 }
             } else {
                 result[field] = value;

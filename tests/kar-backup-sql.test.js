@@ -196,6 +196,50 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await assert.rejects(copy(changed, copyId), /annat urval/);
         await assert.rejects(db.query("select * from public.kar_backup_copies"), /permission denied/);
 
+        const arrangementItems = {
+            aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
+            arrangemang: [{
+                ...source.tables.arrangemang[0], id: "60000000-0000-0000-0000-000000000099", title: "Läger (från backup)",
+                data: {
+                    id: "60000000-0000-0000-0000-000000000099", title: "Läger (från backup)",
+                    agenda: [{ id: "agenda", source_type: "activity", source_id: "egen-copy", recipe_ids: [] }],
+                    checklist: [{ id: "task", text: "Boka", done: true }], notes: "Bevarat",
+                    _backup_reference_checks: [{ table: "aktiviteter", row: copiedActivity }]
+                }
+            }]
+        };
+        const arrangementId = "90000000-0000-0000-0000-000000000030";
+        assert.equal((await copy(arrangementItems, arrangementId)).rows[0].result, "imported");
+        assert.equal((await copy(arrangementItems, arrangementId)).rows[0].result, "already_imported");
+        const savedArrangement = (await db.query("select * from public.arrangemang where id=$1", [arrangementItems.arrangemang[0].id])).rows[0];
+        assert.equal(savedArrangement.kar_id, "00000000-0000-0000-0000-000000000003");
+        assert.equal(savedArrangement.share_token, null);
+        assert.equal(savedArrangement.data.share_token, null);
+        assert.equal(savedArrangement.data._backup_reference_checks, undefined);
+        assert.equal(savedArrangement.data.checklist[0].done, true);
+        const staleArrangement = structuredClone(arrangementItems);
+        staleArrangement.arrangemang[0].id = "60000000-0000-0000-0000-000000000098";
+        staleArrangement.arrangemang[0].data._backup_reference_checks[0].row.namn = "Gammalt innehåll";
+        staleArrangement.aktiviteter = [{ ...source.tables.aktiviteter[0], id: "egen-arr-rollback" }];
+        await assert.rejects(copy(staleArrangement, "90000000-0000-0000-0000-000000000031"), /ändrats eller saknas/);
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-arr-rollback'")).rows[0].count, 0);
+        staleArrangement.arrangemang[0].data._backup_reference_checks = [];
+        await assert.rejects(copy(staleArrangement, "90000000-0000-0000-0000-000000000032"), /saknar verifierat mål/);
+        const linkedCopies = structuredClone(staleArrangement);
+        linkedCopies.aktiviteter[0].id = "egen-arr-new";
+        linkedCopies.arrangemang[0].data.agenda[0].source_id = "egen-arr-new";
+        assert.equal((await copy(linkedCopies, "90000000-0000-0000-0000-000000000033")).rows[0].result, "imported");
+        const linked = (await db.query("select data from public.arrangemang where id=$1", [linkedCopies.arrangemang[0].id])).rows[0].data;
+        assert.equal(linked.agenda[0].source_id, "egen-arr-new");
+        const foreignArrangement = structuredClone(arrangementItems);
+        foreignArrangement.arrangemang[0].id = "60000000-0000-0000-0000-000000000097";
+        foreignArrangement.arrangemang[0].data.agenda[0].source_id = "other-activity";
+        await db.exec("reset role");
+        const foreignActivity = (await db.query("select * from public.aktiviteter where id='other-activity'")).rows[0];
+        await db.exec("set role authenticated");
+        foreignArrangement.arrangemang[0].data._backup_reference_checks = [{ table: "aktiviteter", row: foreignActivity }];
+        await assert.rejects(copy(foreignArrangement, "90000000-0000-0000-0000-000000000035"), /ändrats eller saknas/);
+
         const wheelCopy = {
             aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [],
             arshjul: [{
@@ -259,6 +303,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await assert.rejects(db.query("select public.export_kar_backup()"), /administratör/);
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000005"), /administratör/);
         await assert.rejects(copy(noteItems, "90000000-0000-0000-0000-000000000026"), /administratör/);
+        await assert.rejects(copy(arrangementItems, "90000000-0000-0000-0000-000000000034"), /administratör/);
         await assert.rejects(copy(wheelCopy, "90000000-0000-0000-0000-000000000012"), /administratör/);
         await db.exec("reset role; update public.profiles set role='admin', kar_id=null where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000006"), /kårtillhörighet/);

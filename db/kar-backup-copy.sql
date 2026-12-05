@@ -30,7 +30,12 @@ declare
     notes_inserted integer := 0;
     notes_skipped integer := 0;
     target_badge text;
-    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'badge_notes'];
+    reference jsonb;
+    expected jsonb;
+    actual jsonb;
+    reference_table text;
+    reference_id text;
+    tables text[] := array['aktiviteter', 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal', 'arshjul', 'badge_notes', 'arrangemang'];
     standard_badges text[] := array[
         'varme', 'tanda', 'brinna', 'elda', 'ta_fyr', 'smaka', 'matettan', 'mattvaan', 'mattrean', 'mat_avancerat',
         'skogsgourmet', 'fika', 'bygga', 'surra', 'bygga_avancerat', 'bygga_permanent', 'utforska', 'hitta', 'karta',
@@ -65,7 +70,7 @@ begin
         raise exception 'Ogiltigt importunderlag.';
     end if;
     foreach table_name in array tables loop
-        if table_name in ('arshjul', 'badge_notes') and not (items ? table_name) then
+        if table_name in ('arshjul', 'badge_notes', 'arrangemang') and not (items ? table_name) then
             continue;
         end if;
         if jsonb_typeof(items->table_name) is distinct from 'array' then
@@ -74,7 +79,8 @@ begin
     end loop;
     if jsonb_array_length(items->'aktiviteter') + jsonb_array_length(items->'kokbok_recept')
        + jsonb_array_length(items->'planerade_lagerbal') + coalesce(jsonb_array_length(items->'arshjul'), 0)
-       + coalesce(jsonb_array_length(items->'badge_notes'), 0) = 0 then
+       + coalesce(jsonb_array_length(items->'badge_notes'), 0)
+       + coalesce(jsonb_array_length(items->'arrangemang'), 0) = 0 then
         raise exception 'Välj minst en post att importera.';
     end if;
 
@@ -93,7 +99,7 @@ begin
     end if;
 
     foreach table_name in array tables loop
-        if table_name in ('arshjul', 'badge_notes') and not (items ? table_name) then
+        if table_name in ('arshjul', 'badge_notes', 'arrangemang') and not (items ? table_name) then
             continue;
         end if;
         for source_data in select value from jsonb_array_elements(items->table_name) loop
@@ -173,6 +179,42 @@ begin
                     raise exception 'Årshjulets kopplingar måste kopplas loss före import.';
                 end if;
             end if;
+            if table_name = 'arrangemang' then
+                if jsonb_typeof(source_data->'data') is distinct from 'object'
+                    or jsonb_typeof(source_data->'data'->'agenda') is distinct from 'array'
+                    or jsonb_typeof(source_data->'data'->'_backup_reference_checks') is distinct from 'array' then
+                    raise exception 'Arrangemangets innehåll eller kopplingar har ett ogiltigt format.';
+                end if;
+                for reference in
+                    select jsonb_build_object('table', case when e->>'source_type' = 'activity' then 'aktiviteter' else 'kokbok_recept' end, 'id', e->>'source_id')
+                    from jsonb_array_elements(source_data->'data'->'agenda') e
+                    where e->>'source_type' in ('activity', 'recipe') and coalesce(e->>'source_id', '') <> ''
+                    union
+                    select jsonb_build_object('table', 'kokbok_recept', 'id', r #>> '{}')
+                    from jsonb_array_elements(source_data->'data'->'agenda') e
+                    cross join lateral jsonb_array_elements(coalesce(e->'recipe_ids', '[]'::jsonb)) r
+                loop
+                    reference_table := reference->>'table';
+                    reference_id := reference->>'id';
+                    if reference_id is null or reference_id = '' then
+                        raise exception 'En koppling saknar ID.';
+                    end if;
+                    if exists (select 1 from jsonb_array_elements(items->reference_table) r where r->>'id' = reference_id) then
+                        continue;
+                    end if;
+                    select c->'row' into expected
+                    from jsonb_array_elements(source_data->'data'->'_backup_reference_checks') c
+                    where c->>'table' = reference_table and c->'row'->>'id' = reference_id;
+                    if expected is null then
+                        raise exception 'Arrangemangets koppling % saknar verifierat mål.', reference_id;
+                    end if;
+                    execute format('select to_jsonb(t) - array[''id'', ''kar_id'', ''created_by'', ''updated_by'', ''created_at'', ''updated_at''] from public.%I t where t.id::text = $1 and t.kar_id = $2 for share', reference_table)
+                        into actual using reference_id, current_kar;
+                    if actual is distinct from (expected - array['id', 'kar_id', 'created_by', 'updated_by', 'created_at', 'updated_at']) then
+                        raise exception 'Arrangemangets koppling % har ändrats eller saknas. Uppdatera jämförelsen.', reference_id;
+                    end if;
+                end loop;
+            end if;
             row_data := source_data;
             if row_data ? 'kar_id' then
                 row_data := jsonb_set(row_data, '{kar_id}', to_jsonb(current_kar));
@@ -191,6 +233,15 @@ begin
                 row_data := jsonb_set(row_data, '{data}',
                     ((row_data->'data') - array['created_by', 'local_kar_id', 'updated_at', 'local_only', 'keep_local'])
                     || jsonb_build_object('id', row_data->'id', 'name', row_data->'name', 'share_token', null));
+            end if;
+            if table_name = 'arrangemang' then
+                row_data := jsonb_set(row_data, '{share_token}', 'null'::jsonb);
+                row_data := jsonb_set(row_data, '{data}',
+                    ((row_data->'data') - array['created_by', 'created_by_name', 'updated_by_name', 'local_kar_id',
+                        'updated_at', 'local_only', 'keep_local', '_backup_reference_checks'])
+                    || jsonb_build_object('id', row_data->'id', 'title', row_data->'title',
+                        'start_date', row_data->'start_date', 'end_date', row_data->'end_date',
+                        'status', row_data->'status', 'created_by', current_user_id, 'share_token', null));
             end if;
             execute format('insert into public.%1$I select (jsonb_populate_record(null::public.%1$I, $1)).*', table_name)
                 using row_data;

@@ -8,7 +8,7 @@
         ["badge_activities", "Märkes- och aktivitetskopplingar", false],
         ["scouts", "Scouter", false],
         ["scout_badges", "Scouternas märkesstatus", false],
-        ["arrangemang", "Arrangemang", false],
+        ["arrangemang", "Arrangemang", true],
         ["arshjul", "Årshjul", true],
         ["planeringar", "Planeringar", false],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
@@ -26,7 +26,7 @@
     const key = (table, index) => `${table}:${index}`;
     const name = (row, table) => String(row.namn || row.name || row.title || row.data?.title || row.data?.name
         || row.badge_id || row.kategori || row.id || table);
-    const importName = (row, table) => table === "arshjul" ? row.name
+    const importName = (row, table) => table === "arrangemang" ? row.title : table === "arshjul" ? row.name
         : table === "planerade_lagerbal" ? row.data?.title : row.namn;
     const clone = row => JSON.parse(JSON.stringify(row));
     const backup = () => window.GTScoutKarBackup;
@@ -218,8 +218,9 @@
     }
 
     function prepareCopies(source, selection) {
-        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [] };
+        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [] };
         const recipes = new Map();
+        const activities = new Map();
         for (const table of IMPORTABLE) {
             const ids = new Set();
             source.data.tables[table].forEach((row, index) => {
@@ -250,9 +251,12 @@
                     copy.data.name = markedName;
                 } else if (table === "planerade_lagerbal") {
                     copy.data.title = markedName;
+                } else if (table === "arrangemang") {
+                    prepareArrangement(row, copy, markedName, activities, recipes, source);
                 } else {
                     copy.namn = markedName;
                 }
+                if (table === "aktiviteter") activities.set(row.id, copy.id);
                 if (table === "kokbok_recept") recipes.set(row.id, copy.id);
                 result[table].push(copy);
             });
@@ -262,6 +266,7 @@
             result.kokbok_recept_kategorier.push({ ...clone(row), recept_id: recipes.get(row.recept_id) });
         });
         if (!result.arshjul.length) delete result.arshjul;
+        if (!result.arrangemang.length) delete result.arrangemang;
         const noteRows = source.data.tables.badge_notes;
         const targets = new Set();
         const notes = [];
@@ -275,6 +280,235 @@
         });
         if (notes.length) result.badge_notes = notes;
         return result;
+    }
+
+    function referenceState(table, id, source = payload) {
+        const selectedRows = source.data.tables[table];
+        if (selectedRows.some((row, index) => row.id === id && selected.has(key(table, index)))) return "copy";
+        const original = selectedRows.find(row => row.id === id);
+        const target = comparison?.target.tables[table].byId.get(id);
+        if (!original || !target) return "unresolved";
+        const strip = row => Object.fromEntries(Object.entries(row)
+            .filter(([field]) => !["id", "kar_id", "created_by", "updated_by", "created_at", "updated_at"].includes(field)));
+        const canonical = value => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object"
+            ? Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])])) : value;
+        return JSON.stringify(canonical(strip(original))) === JSON.stringify(canonical(strip(target))) ? "existing" : "unresolved";
+    }
+
+    function arrangementReferences(row) {
+        const references = [];
+        for (const entry of Array.isArray(row.data?.agenda) ? row.data.agenda : []) {
+            if (entry?.source_type === "activity" && entry.source_id) references.push({ table: "aktiviteter", id: entry.source_id, entry });
+            if (entry?.source_type === "recipe" && entry.source_id) references.push({ table: "kokbok_recept", id: entry.source_id, entry });
+            if (Array.isArray(entry?.recipe_ids)) entry.recipe_ids.forEach(id => references.push({ table: "kokbok_recept", id, entry }));
+        }
+        return references;
+    }
+
+    function prepareArrangement(row, copy, markedName, activities, recipes, source) {
+        const data = copy.data;
+        const fail = message => { throw new Error(`Arrangemanget "${name(row, "arrangemang")}" kan inte kopieras: ${message}`); };
+        const object = value => value && typeof value === "object" && !Array.isArray(value);
+        const allowed = (value, fields, label) => {
+            if (!object(value)) fail(`${label} har ett ogiltigt format.`);
+            const unknown = Object.keys(value).find(field => !fields.includes(field));
+            if (unknown) fail(`${label} innehåller det okända fältet ${unknown}.`);
+        };
+        const date = value => {
+            if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+            const parsed = new Date(`${value}T12:00:00Z`);
+            return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+        };
+        const departments = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"];
+        const list = (value, label, valid = () => true) => {
+            if (value == null) return;
+            if (!Array.isArray(value) || value.some(item => !valid(item)) || new Set(value).size !== value.length) {
+                fail(`${label} har ett ogiltigt format.`);
+            }
+        };
+        const text = value => typeof value === "string" && value.trim() === value;
+        const count = value => value == null || Number.isSafeInteger(value) && value >= 0;
+        const validateParticipants = (value, label) => {
+            if (value == null) return;
+            allowed(value, ["departments", "officials"], label);
+            if (!count(value.officials)) fail(`${label} har ett ogiltigt antal.`);
+            if (value.departments != null) {
+                if (!object(value.departments)) fail(`${label} har ett ogiltigt format.`);
+                for (const [department, counts] of Object.entries(value.departments)) {
+                    if (!departments.includes(department) || !(data.departments ?? departments).includes(department)) fail(`${label} innehåller en okänd avdelning.`);
+                    allowed(counts, ["scouts", "leaders", "parents"], label);
+                    if (Object.values(counts).some(value => !count(value))
+                        || department === "Ledare" && (counts.scouts != null || counts.parents != null)) fail(`${label} har ett ogiltigt antal.`);
+                }
+            }
+        };
+        allowed(data, ["id", "title", "description", "type", "start_date", "end_date", "start_time", "end_time",
+            "location", "latitude", "longitude", "status", "departments", "participants", "participant_days",
+            "agenda", "checklist", "responsibilities", "equipment", "notes", "experience", "after_notes",
+            "created_by", "created_by_name", "updated_by_name", "share_token", "local_only", "local_kar_id", "keep_local", "updated_at"], "Innehållet");
+        if (data.id && data.id !== row.id || data.title !== row.title || data.start_date !== row.start_date
+            || data.end_date !== row.end_date || data.status !== row.status || !Array.isArray(data.agenda)
+            || !date(row.start_date) || !date(row.end_date) || row.end_date < row.start_date
+            || !["planned", "completed", "cancelled"].includes(row.status)) {
+            fail("titel, datum, status eller schema stämmer inte med databasraden.");
+        }
+        for (const field of ["title", "description", "type", "location", "notes", "experience", "after_notes"]) {
+            if (data[field] != null && !text(data[field])) fail(`fältet ${field} har ett ogiltigt format.`);
+        }
+        for (const field of ["start_time", "end_time"]) {
+            if (data[field] != null && typeof data[field] !== "string") fail(`fältet ${field} har ett ogiltigt format.`);
+        }
+        if ((data.latitude == null) !== (data.longitude == null)
+            || data.latitude != null && (typeof data.latitude !== "number" || !Number.isFinite(data.latitude) || Math.abs(data.latitude) > 90)
+            || data.longitude != null && (typeof data.longitude !== "number" || !Number.isFinite(data.longitude) || Math.abs(data.longitude) > 180)) {
+            fail("koordinaterna har ett ogiltigt format.");
+        }
+        if (data.experience && data.after_notes && data.experience !== data.after_notes) fail("erfarenheter i äldre och nyare format skiljer sig.");
+        list(data.departments, "Avdelningarna", value => departments.includes(value));
+        validateParticipants(data.participants, "Deltagarantalet");
+        if (data.participant_days != null) {
+            if (!object(data.participant_days)) fail("Deltagarantal per dag har ett ogiltigt format.");
+            for (const [day, participants] of Object.entries(data.participant_days)) {
+                if (!date(day) || day < row.start_date || day > row.end_date) fail("ett deltagarantal ligger utanför datumintervallet.");
+                validateParticipants(participants, "Deltagarantalet per dag");
+            }
+        }
+        const ids = new Set();
+        const missing = [];
+        const checks = new Map();
+        const detached = new Set();
+        const resolve = (table, id, entry, alias = "") => {
+            if (typeof id !== "string" || !id) fail("en koppling saknar giltigt ID.");
+            const mapping = table === "aktiviteter" ? activities : recipes;
+            if (mapping.has(id)) return mapping.get(id);
+            if (referenceState(table, id, source) === "existing") {
+                checks.set(`${table}:${id}`, { table, row: source.data.tables[table].find(item => item.id === id) });
+                return id;
+            }
+            const label = table === "aktiviteter" ? "aktivitet" : "recept";
+            missing.push(`${entry.title || "Programpunkt"}: ${label} ${id}${alias ? ` (${alias})` : ""}`);
+            if (table === "aktiviteter") detached.add(entry.id);
+            return "";
+        };
+        for (const entry of data.agenda) {
+            allowed(entry, ["id", "date", "time", "end_time", "kind", "participants_override", "leaders_only", "meal_type",
+                "source_type", "source_id", "recipe_ids", "campfire_items", "recipe_aliases", "shared", "departments",
+                "excluded_departments", "title", "responsible", "notes", "materials"], "En programpunkt");
+            if (typeof entry.id !== "string" || !entry.id || ids.has(entry.id) || typeof entry.title !== "string" || !entry.title.trim()
+                || !date(entry.date) || entry.date < row.start_date || entry.date > row.end_date
+                || !["meal", "activity", "program", "campfire"].includes(entry.kind)
+                || entry.recipe_ids != null && !Array.isArray(entry.recipe_ids)
+                || entry.recipe_aliases != null && !object(entry.recipe_aliases)) fail("en programpunkt har ett ogiltigt format.");
+            for (const field of ["title", "responsible", "notes", "meal_type"]) {
+                if (entry[field] != null && !text(entry[field])) fail(`en programpunkt har ett ogiltigt fält: ${field}.`);
+            }
+            for (const field of ["time", "end_time", "source_type", "source_id"]) {
+                if (entry[field] != null && typeof entry[field] !== "string") fail(`en programpunkt har ett ogiltigt fält: ${field}.`);
+            }
+            if (entry.shared != null && typeof entry.shared !== "boolean" || entry.leaders_only != null && typeof entry.leaders_only !== "boolean") {
+                fail("en programpunkt har ogiltiga inställningar.");
+            }
+            if (entry.kind === "meal" && entry.leaders_only || entry.kind !== "meal" && entry.meal_type) {
+                fail("en programpunkt har inställningar som inte stöds för dess typ.");
+            }
+            list(entry.departments, "Programpunktens avdelningar", value => departments.includes(value));
+            list(entry.excluded_departments, "Programpunktens undantagna avdelningar", value => departments.includes(value));
+            list(entry.materials, "Programpunktens material", value => text(value) && Boolean(value));
+            if (entry.kind !== "meal" && entry.participants_override != null) fail("en deltagaravvikelse gäller inte en måltid.");
+            validateParticipants(entry.participants_override, "Måltidens deltagarantal");
+            ids.add(entry.id);
+            const aliases = entry.recipe_aliases || {};
+            const originalIds = entry.recipe_ids || (entry.kind === "meal" && entry.source_type === "recipe" && entry.source_id ? [entry.source_id] : []);
+            if (new Set(originalIds).size !== originalIds.length || Object.entries(aliases).some(([id, value]) => !originalIds.includes(id) || !text(value) || !value)) {
+                fail("receptkopplingarna är ogiltiga.");
+            }
+            const remapped = new Map();
+            for (const id of originalIds) {
+                const mapped = resolve("kokbok_recept", id, entry, aliases[id] || "");
+                if (mapped) remapped.set(id, mapped);
+            }
+            entry.recipe_ids = [...remapped.values()];
+            entry.recipe_aliases = Object.fromEntries(Object.entries(aliases).filter(([id]) => remapped.has(id)).map(([id, value]) => [remapped.get(id), value]));
+            if (entry.source_id) {
+                if (!["activity", "recipe"].includes(entry.source_type)) fail("en koppling har okänd typ.");
+                const mapped = entry.source_type === "recipe" && remapped.has(entry.source_id)
+                    ? remapped.get(entry.source_id) : resolve(entry.source_type === "recipe" ? "kokbok_recept" : "aktiviteter", entry.source_id, entry);
+                entry.source_id = mapped;
+                if (!mapped) entry.source_type = "";
+            } else if (entry.source_type) {
+                fail("en koppling saknar ID.");
+            }
+            if (entry.campfire_items != null) {
+                if (!Array.isArray(entry.campfire_items) || entry.kind !== "campfire" && entry.campfire_items.length) fail("lägerbålets innehåll har ett ogiltigt format.");
+                const songIds = new Set();
+                entry.campfire_items.forEach(song => {
+                    allowed(song, ["id", "title"], "En lägerbålspost");
+                    if (!text(song.id) || !song.id || !text(song.title) || !song.title || songIds.has(song.id)) fail("lägerbålet innehåller en ogiltig eller dubbel post.");
+                    songIds.add(song.id);
+                });
+            }
+        }
+        if (data.equipment != null) {
+            allowed(data.equipment, ["items", "tents_by_department", "excluded_activity_materials"], "Utrustningen");
+            if (data.equipment.items != null && !Array.isArray(data.equipment.items)) fail("utrustningen har ett ogiltigt format.");
+            if (Array.isArray(data.equipment.items)) data.equipment.items.forEach(item => {
+                allowed(item, ["id", "name", "scope", "department", "agenda_id"], "En utrustningspost");
+                if (!text(item.name) || !item.name || !["general", "kitchen", "department", "agenda"].includes(item.scope)
+                    || item.scope === "department" && !departments.includes(item.department)
+                    || item.scope === "agenda" && !ids.has(item.agenda_id)
+                    || item.agenda_id && !ids.has(item.agenda_id)) fail("en utrustningspost har ett ogiltigt format.");
+            });
+            if (data.equipment.tents_by_department != null) {
+                if (!object(data.equipment.tents_by_department)) fail("tältfördelningen har ett ogiltigt format.");
+                for (const [department, tents] of Object.entries(data.equipment.tents_by_department)) {
+                    if (!departments.includes(department) || !(data.departments ?? departments).includes(department)) fail("tältfördelningen har ett ogiltigt format.");
+                    if (Array.isArray(tents)) {
+                        list(tents, "En tältfördelning", value => ["3-manna", "4-manna", "Y-Tält", "Militärtält"].includes(value));
+                        continue;
+                    }
+                    allowed(tents, ["3-manna", "4-manna", "Y-Tält", "Militärtält"], "En tältfördelning");
+                    if (Object.values(tents).some(value => !Number.isSafeInteger(value) || value <= 0)) fail("en tältfördelning har ett ogiltigt antal.");
+                }
+            }
+            if (data.equipment.excluded_activity_materials != null && !Array.isArray(data.equipment.excluded_activity_materials)) fail("materialundantagen har ett ogiltigt format.");
+            if (Array.isArray(data.equipment.excluded_activity_materials)) {
+                data.equipment.excluded_activity_materials = data.equipment.excluded_activity_materials.filter(item => {
+                    allowed(item, ["agenda_id", "index"], "Ett materialundantag");
+                    if (!ids.has(item.agenda_id) || !Number.isSafeInteger(item.index) || item.index < 0) fail("ett materialundantag saknar giltig programpunkt eller index.");
+                    if (!detached.has(item.agenda_id)) return true;
+                    missing.push(`Materialundantag för programpunkt ${item.agenda_id}: index ${item.index}`);
+                    return false;
+                });
+            }
+        }
+        if (data.checklist != null && !Array.isArray(data.checklist)) fail("checklistan har ett ogiltigt format.");
+        if (Array.isArray(data.checklist)) data.checklist.forEach(item => {
+            allowed(item, ["id", "text", "done"], "En uppgift");
+            if (!text(item.text) || !item.text || typeof item.done !== "boolean") fail("en uppgift har ett ogiltigt format.");
+        });
+        if (data.responsibilities != null && !Array.isArray(data.responsibilities)) fail("ansvarsposterna har ett ogiltigt format.");
+        if (Array.isArray(data.responsibilities)) data.responsibilities.forEach(item => {
+            allowed(item, ["id", "person", "role", "role_description", "description"], "En ansvarspost");
+            if (["person", "role", "role_description", "description"].some(field => item[field] != null && !text(item[field]))
+                || !item.person && !item.role && !item.description) fail("en ansvarspost har ett ogiltigt format.");
+        });
+        const agendaIds = new Map(data.agenda.map(entry => [entry.id, crypto.randomUUID()]));
+        data.agenda.forEach(entry => { entry.id = agendaIds.get(entry.id); });
+        (data.equipment?.items || []).forEach(item => {
+            item.id = crypto.randomUUID();
+            if (item.agenda_id) item.agenda_id = agendaIds.get(item.agenda_id);
+        });
+        (data.equipment?.excluded_activity_materials || []).forEach(item => { item.agenda_id = agendaIds.get(item.agenda_id); });
+        (data.checklist || []).forEach(item => { item.id = crypto.randomUUID(); });
+        (data.responsibilities || []).forEach(item => { item.id = crypto.randomUUID(); });
+        if (missing.length) data.notes = `${typeof data.notes === "string" && data.notes ? `${data.notes}\n\n` : ""}Olösta kopplingar från säkerhetskopian:\n${[...new Set(missing)].map(item => `- ${item}`).join("\n")}`;
+        data.id = copy.id;
+        data.title = markedName;
+        data.share_token = null;
+        for (const field of ["created_by", "created_by_name", "updated_by_name", "local_kar_id", "local_only", "keep_local", "updated_at"]) delete data[field];
+        data._backup_reference_checks = [...checks.values()];
+        copy.title = markedName;
+        copy.share_token = null;
     }
 
     function markedNote(row) {
@@ -407,7 +641,8 @@
                 if (activities.has(id)) messages.push(`Aktiviteten "${activities.get(id)}": kopplingen i planeringen "${name(row, "planering")}" följer inte med.`);
             });
         });
-        tables.arrangemang.forEach(row => {
+        tables.arrangemang.forEach((row, index) => {
+            if (selected.has(key("arrangemang", index))) return;
             const refs = new Set();
             (Array.isArray(row.data?.agenda) ? row.data.agenda : []).forEach(entry => {
                 if (entry?.source_type === "activity" && activities.has(entry.source_id)) refs.add(`aktiviteten "${activities.get(entry.source_id)}"`);
@@ -418,6 +653,24 @@
             });
             refs.forEach(ref => messages.push(`Kopplingen mellan ${ref} och arrangemanget "${name(row, "arrangemang")}" följer inte med.`));
         });
+        const arrangements = chosen("arrangemang");
+        if (arrangements.length) {
+            messages.push("Importerade arrangemang kan automatiskt skapa nya händelser i årshjul som synkar arrangemang.");
+            arrangements.forEach(row => {
+                const unresolved = new Set(arrangementReferences(row)
+                    .filter(ref => referenceState(ref.table, ref.id) === "unresolved")
+                    .map(ref => `${ref.table === "aktiviteter" ? "aktivitet" : "recept"} ${ref.id}`));
+                if (unresolved.size) messages.push(`Arrangemanget "${name(row, "arrangemang")}": ${[...unresolved].join(", ")} kan inte kopplas säkert. Information om de olösta kopplingarna sparas i arrangemangets anteckningar.`);
+                const songIds = new Set((songs || []).map(song => song.id));
+                for (const entry of Array.isArray(row.data?.agenda) ? row.data.agenda : []) {
+                    for (const song of Array.isArray(entry?.campfire_items) ? entry.campfire_items : []) {
+                        if (song?.id && !window.GTScoutSongCatalog.isCustomId(song.id) && (songError || !songIds.has(song.id))) {
+                            messages.push(`Arrangemanget "${name(row, "arrangemang")}": sången "${song.title || song.id}" kunde inte verifieras; den sparade titeln behålls.`);
+                        }
+                    }
+                }
+            });
+        }
         const campfires = chosen("planerade_lagerbal");
         if (campfires.length) {
             messages.push("Sångbibliotekets innehåll ingår inte i säkerhetskopian. Listornas titlar och egna inslag kopieras.");
@@ -692,7 +945,7 @@
                     card.appendChild(counts);
                 }
                 if (isNotes) renderNote(card, row, index);
-                else if (importable) renderComparison(card, row, table);
+                else if (importable || table === "arrangemang") renderComparison(card, row, table);
                 const detail = document.createElement("details");
                 const summary = document.createElement("summary");
                 summary.textContent = "Visa innehåll";
@@ -793,8 +1046,9 @@
                 }
                 requireCurrent(saved);
                 const wheels = chosen("arshjul");
+                const arrangementWarnings = warnings().filter(message => message.startsWith("Arrangemanget ") || message.startsWith("Importerade arrangemang"));
                 pending = { items, operationId: crypto.randomUUID(), count, noteCount, saved,
-                    wheelNames: (items.arshjul || []).map(row => row.name), wheelWarnings: wheelWarnings(wheels) };
+                    wheelNames: (items.arshjul || []).map(row => row.name), wheelWarnings: [...wheelWarnings(wheels), ...arrangementWarnings] };
             }
             requireCurrent(pending.saved);
             status("Importerar valda kopior...");

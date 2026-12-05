@@ -87,7 +87,7 @@ function wheelFixture() {
 
 function target(tables = {}) {
     return { data: { kar: { id: "target-kar" }, tables: {
-        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], ...tables
+        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], ...tables
     } } };
 }
 
@@ -107,7 +107,7 @@ function harness(initial = fixture()) {
     let listener;
     let response = { data: "imported" };
     let comparisonResponse = { data: { kar: { id: "target-kar" }, tables: {
-        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: []
+        aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: []
     } } };
     let comparisonRequests = 0;
     let onCopy = null;
@@ -173,6 +173,18 @@ function harness(initial = fixture()) {
     };
 }
 
+function normalizeArrangement(item) {
+    const sync = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang-sync.js"), "utf8");
+    const context = vm.createContext({
+        crypto: webcrypto, window: {},
+        DEPARTMENTS: ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"],
+        TENT_TYPES: ["3-manna", "4-manna", "Y-Tält", "Militärtält"]
+    });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "participants.js"), "utf8"), context);
+    vm.runInContext(sync.slice(sync.indexOf("    function normalizeParticipantCount"), sync.indexOf("    function readLocal()")), context);
+    return context.normalize(item);
+}
+
 test("badge note comparison and import use existing targets without overwriting", async () => {
     const data = fixture();
     data.exported_at = "2026-03-01T10:00:00Z";
@@ -217,6 +229,176 @@ test("badge note comparison and import use existing targets without overwriting"
         { badge_id: "egen-target", note: "[Från säkerhetskopia: Källa, 2026-03-01]\n\nEgen text" }
     ]);
     assert.match(app.elements.Status.textContent, /1 importerade, 1 överhoppade/);
+});
+
+test("arrangements can be compared before selecting them for import", async () => {
+    const data = fixture();
+    data.data.tables.arrangemang.push({
+        id: "arrangement", kar_id: "source-kar", title: "Hajk", share_token: "source-token",
+        data: { id: "arrangement", title: "Hajk", notes: "Från backup", created_by: "old-user", share_token: "source-token" }
+    });
+    const app = harness(data);
+    app.setComparison(target({ arrangemang: [{
+        id: "arrangement", kar_id: "target-kar", title: "Hajk", share_token: "target-token",
+        data: { id: "arrangement", title: "Hajk", notes: "Kårens text", created_by: "new-user", share_token: "target-token" }
+    }] }));
+    await app.read();
+    const card = app.card("Arrangemang");
+    assert.match(comparisonLabel(card).textContent, /Skillnader · samma ID/);
+    assert.ok(app.checkbox("Arrangemang"));
+    const detail = card.children.find(item => item.tag === "details");
+    detail.open = true;
+    await detail.emit("toggle");
+    assert.match(text(detail), /Från backup/);
+    assert.match(text(detail), /Kårens text/);
+    assert.doesNotMatch(text(detail), /source-token|old-user/);
+});
+
+test("arrangement copies reconnect selected items and describe unresolved links", async () => {
+    const data = fixture();
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-02",
+        status: "completed", share_token: "old",
+        data: {
+            id: "original", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-02", status: "completed",
+            notes: "Originaltext", experience: "Erfarenhet", checklist: [{ id: "check", text: "Boka", done: true }],
+            agenda: [
+                { id: "a", date: "2026-06-01", title: "Aktivitet", kind: "activity", source_type: "activity", source_id: "old-activity", recipe_ids: [] },
+                { id: "b", date: "2026-06-01", title: "Mat", kind: "meal", source_type: "recipe", source_id: "old-recipe",
+                    recipe_ids: ["old-recipe", "missing-recipe"], recipe_aliases: { "old-recipe": "Soppa", "missing-recipe": "Efterrätt" } }
+            ],
+            equipment: { items: [], excluded_activity_materials: [{ agenda_id: "a", index: 1 }], tents_by_department: {} }, responsibilities: []
+        }
+    });
+    const app = harness(data);
+    await app.read();
+    for (const label of ["Aktiviteter", "Recept", "Arrangemang"]) {
+        const input = app.checkbox(label);
+        input.checked = true;
+        await input.emit("change");
+    }
+    assert.match(text(app.elements.WarningList), /missing-recipe/);
+    await app.elements.Import.emit("click");
+    const items = app.requests[0].args.items;
+    const copy = items.arrangemang[0];
+    assert.notEqual(copy.id, "original");
+    assert.equal(copy.title, "Läger (från backup)");
+    assert.equal(copy.data.id, copy.id);
+    assert.equal(copy.data.title, copy.title);
+    assert.equal(copy.share_token, null);
+    assert.equal(copy.data.status, "completed");
+    assert.equal(copy.data.experience, "Erfarenhet");
+    assert.equal(copy.data.checklist[0].done, true);
+    assert.equal(copy.data.agenda[0].source_id, items.aktiviteter[0].id);
+    assert.notEqual(copy.data.agenda[0].id, "a");
+    assert.equal(copy.data.equipment.excluded_activity_materials[0].agenda_id, copy.data.agenda[0].id);
+    assert.notEqual(copy.data.checklist[0].id, "check");
+    assert.equal(copy.data.agenda[1].source_id, items.kokbok_recept[0].id);
+    assert.deepEqual(copy.data.agenda[1].recipe_ids, [items.kokbok_recept[0].id]);
+    assert.equal(copy.data.agenda[1].recipe_aliases[items.kokbok_recept[0].id], "Soppa");
+    assert.match(copy.data.notes, /Originaltext/);
+    assert.match(copy.data.notes, /missing-recipe \(Efterrätt\)/);
+    assert.match(app.elements.Status.textContent, /kan inte kopplas säkert/);
+});
+
+test("arrangement import rejects unsupported contents rather than silently dropping them", async () => {
+    const data = fixture();
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01",
+        status: "planned", share_token: null,
+        data: { id: "original", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned",
+            agenda: [{ id: "a", date: "2026-06-01", title: "Post", kind: "program", future_field: "must not disappear" }] }
+    });
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Arrangemang");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    assert.equal(app.requests.length, 0);
+    assert.match(app.elements.Status.textContent, /okända fältet future_field/);
+});
+
+test("arrangement preserves long notes and records detached materials and legacy tents", async () => {
+    const data = fixture();
+    const notes = "A".repeat(2000);
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01",
+        status: "planned", share_token: null,
+        data: { id: "original", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned",
+            notes, departments: ["Spårare"],
+            agenda: [{ id: "a", date: "2026-06-01", title: "Post", kind: "activity", source_type: "activity", source_id: "missing" }],
+            equipment: { items: [], tents_by_department: { "Spårare": ["3-manna", "Y-Tält"] },
+                excluded_activity_materials: [{ agenda_id: "a", index: 2 }] } }
+    });
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Arrangemang");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    const copy = app.requests[0].args.items.arrangemang[0].data;
+    assert.ok(copy.notes.startsWith(notes));
+    assert.match(copy.notes, /aktivitet missing/);
+    assert.match(copy.notes, /Materialundantag för programpunkt a: index 2/);
+    assert.deepEqual(copy.equipment.excluded_activity_materials, []);
+    assert.deepEqual(copy.equipment.tents_by_department["Spårare"], ["3-manna", "Y-Tält"]);
+    const opened = normalizeArrangement(copy);
+    assert.equal(opened.notes, copy.notes);
+    assert.deepEqual({ ...opened.equipment.tents_by_department["Spårare"] }, { "3-manna": 1, "Y-Tält": 1 });
+    assert.equal(opened.agenda[0].source_id, "");
+});
+
+test("arrangement reuses matching existing content only and preserves unresolved identifiers", async () => {
+    const data = fixture();
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Hajk", start_date: "2026-06-01", end_date: "2026-06-01",
+        status: "planned", share_token: null,
+        data: { id: "original", title: "Hajk", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned", notes: "",
+            agenda: [
+                { id: "a", date: "2026-06-01", title: "Aktivitet", kind: "activity", source_type: "activity", source_id: "old-activity", recipe_ids: [] },
+                { id: "b", date: "2026-06-01", title: "Måltid", kind: "meal", source_type: "recipe", source_id: "old-recipe", recipe_ids: ["old-recipe"], recipe_aliases: {} }
+            ]
+        }
+    });
+    const app = harness(data);
+    app.setComparison(target({
+        aktiviteter: [{ ...data.data.tables.aktiviteter[0], kar_id: "target-kar" }],
+        kokbok_recept: [{ ...data.data.tables.kokbok_recept[0], kar_id: "target-kar", namn: "Ändrad" }]
+    }));
+    await app.read();
+    const input = app.checkbox("Arrangemang");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    const copy = app.requests[0].args.items.arrangemang[0];
+    assert.equal(copy.data.agenda[0].source_id, "old-activity");
+    assert.equal(copy.data._backup_reference_checks[0].row.id, "old-activity");
+    assert.equal(copy.data.agenda[1].source_id, "");
+    assert.deepEqual(copy.data.agenda[1].recipe_ids, []);
+    assert.match(copy.data.notes, /old-recipe/);
+});
+
+test("arrangement retry uses the same IDs and retains its unresolved-link warning", async () => {
+    const data = fixture();
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Hajk", start_date: "2026-06-01", end_date: "2026-06-01",
+        status: "planned", share_token: null,
+        data: { id: "original", title: "Hajk", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned",
+            agenda: [{ id: "a", date: "2026-06-01", title: "Post", kind: "activity", source_type: "activity", source_id: "missing" }] }
+    });
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Arrangemang");
+    input.checked = true;
+    await input.emit("change");
+    app.setResponse({ error: { message: "Failed to fetch" } });
+    await app.elements.Import.emit("click");
+    assert.match(app.elements.Status.textContent, /Resultatet kan vara okänt/);
+    app.setResponse({ data: "already_imported" });
+    await app.elements.Import.emit("click");
+    assert.deepEqual(app.requests[0].args, app.requests[1].args);
+    assert.match(app.elements.Status.textContent, /missing/);
 });
 
 test("badge notes with the same target are rejected before writing", async () => {
