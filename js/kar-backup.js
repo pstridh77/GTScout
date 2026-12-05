@@ -411,6 +411,8 @@
         }
     }
 
+    window.GTScoutKarBackup = { context, guard, readBackup };
+
     function init() {
         const file = document.getElementById("karBackupFile");
         if (!file) return;

@@ -35,13 +35,15 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.ok(cronStart >= 0 && cronEnd > cronStart);
         schema = schema.slice(0, cronStart) + schema.slice(cronEnd);
         await db.exec(schema);
-        for (const file of ["arrangemang.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql"]) {
+        for (const file of ["arrangemang.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql", "kar-backup-copy.sql"]) {
             await db.exec(sql(file));
         }
+        await db.exec(sql("kar-backup-copy.sql"));
         await db.exec(`
             grant usage on schema public, auth, storage to authenticated;
             grant execute on all functions in schema auth to authenticated;
             grant select, insert, update, delete on all tables in schema public to authenticated;
+            revoke all on public.kar_backup_copies from authenticated;
             insert into public.kar(id, namn) values
               ('00000000-0000-0000-0000-000000000001', 'Kår A'),
               ('00000000-0000-0000-0000-000000000002', 'Kår B');
@@ -131,8 +133,60 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(restored.tables.arshjul[0].data.recurrence_format, 2);
         assert.equal(restored.tables.kar_arshjul_settings[0].default_wheel_id, "70000000-0000-0000-0000-000000000001");
         await assert.rejects(restore(source, "40000000-0000-0000-0000-000000000002"), /tom kår/);
+
+        const items = {
+            aktiviteter: [{ ...source.tables.aktiviteter[0], id: "egen-copy" }],
+            kokbok_recept: [{ ...source.tables.kokbok_recept[0], id: "50000000-0000-0000-0000-000000000099" }],
+            kokbok_recept_kategorier: [{ ...source.tables.kokbok_recept_kategorier[0], recept_id: "50000000-0000-0000-0000-000000000099" }],
+            planerade_lagerbal: [{ ...source.tables.planerade_lagerbal[0], id: "80000000-0000-0000-0000-000000000099" }]
+        };
+        const copy = (selection, id) => db.query("select public.copy_kar_backup_items($1::jsonb, $2::uuid) as result", [JSON.stringify(selection), id]);
+        const copyId = "90000000-0000-0000-0000-000000000001";
+        assert.equal((await copy(items, copyId)).rows[0].result, "imported");
+        assert.equal((await copy(items, copyId)).rows[0].result, "already_imported");
+        const copied = (await db.query("select public.export_kar_backup() as backup")).rows[0].backup;
+        assert.equal(copied.tables.aktiviteter.length, restored.tables.aktiviteter.length + 1);
+        assert.equal(copied.tables.kokbok_recept.length, restored.tables.kokbok_recept.length + 1);
+        assert.equal(copied.tables.planerade_lagerbal.length, restored.tables.planerade_lagerbal.length + 1);
+        const copiedActivity = copied.tables.aktiviteter.find(row => row.id === "egen-copy");
+        assert.equal(copiedActivity.kar_id, "00000000-0000-0000-0000-000000000003");
+        assert.equal(copiedActivity.created_by, "10000000-0000-0000-0000-000000000003");
+        assert.ok(copied.tables.kokbok_recept_kategorier.some(row => row.recept_id === "50000000-0000-0000-0000-000000000099"));
+        assert.deepEqual(copied.tables.planeringar, restored.tables.planeringar);
+        assert.deepEqual(copied.tables.planerade_lagerbal.find(row => row.id === "80000000-0000-0000-0000-000000000099").data,
+            source.tables.planerade_lagerbal[0].data);
+        const changed = structuredClone(items);
+        changed.aktiviteter[0].namn = "Annat innehåll";
+        await assert.rejects(copy(changed, copyId), /annat urval/);
+        await assert.rejects(db.query("select * from public.kar_backup_copies"), /permission denied/);
+
+        const invalidCopy = structuredClone(items);
+        invalidCopy.aktiviteter[0].id = "egen-rollback";
+        invalidCopy.kokbok_recept[0].id = "50000000-0000-0000-0000-000000000098";
+        invalidCopy.kokbok_recept[0].portioner = 0;
+        invalidCopy.kokbok_recept_kategorier[0].recept_id = invalidCopy.kokbok_recept[0].id;
+        await assert.rejects(copy(invalidCopy, "90000000-0000-0000-0000-000000000002"));
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-rollback'")).rows[0].count, 0);
+        const categoryOnly = {
+            aktiviteter: [{ ...items.aktiviteter[0], id: "egen-category-rollback" }],
+            kokbok_recept: [],
+            kokbok_recept_kategorier: items.kokbok_recept_kategorier,
+            planerade_lagerbal: []
+        };
+        await assert.rejects(copy(categoryOnly, "90000000-0000-0000-0000-000000000003"), /saknar ett valt recept/);
+        assert.equal((await db.query("select count(*)::int as count from public.aktiviteter where id='egen-category-rollback'")).rows[0].count, 0);
+        const unsupported = { ...items, planeringar: source.tables.planeringar };
+        await assert.rejects(copy(unsupported, "90000000-0000-0000-0000-000000000004"), /Ogiltigt importunderlag/);
+        const collision = structuredClone(items);
+        collision.aktiviteter[0].id = "other-activity";
+        collision.aktiviteter[0].namn = "Får inte skriva över";
+        await assert.rejects(copy(collision, "90000000-0000-0000-0000-000000000007"), /duplicate key/);
+        assert.equal((await db.query("select namn from public.aktiviteter where id='other-activity'")).rows[0].namn, "Other");
         await db.exec("reset role; update public.profiles set role='ledare' where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
         await assert.rejects(db.query("select public.export_kar_backup()"), /administratör/);
+        await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000005"), /administratör/);
+        await db.exec("reset role; update public.profiles set role='admin', kar_id=null where id='10000000-0000-0000-0000-000000000003'; set role authenticated");
+        await assert.rejects(copy(items, "90000000-0000-0000-0000-000000000006"), /kårtillhörighet/);
     } finally {
         await db.close();
     }

@@ -62,6 +62,16 @@ Databasrader återställs i en transaktion. Bilder laddas upp separat och kan fi
 
 Kör klienttesterna med `node --test tests/kar-backup.test.js`. Databastestet `node --test tests/kar-backup-sql.test.js` använder det valfria paketet `@electric-sql/pglite` och hoppas över om det inte är installerat. Testa även en faktisk återställning i en separat Supabase-miljö innan backupfunktionen används för skarp återhämtning.
 
+### Importera utvalda kopior
+
+Kör även [db/kar-backup-copy.sql](db/kar-backup-copy.sql) i måldatabasen efter de övriga databasskripten. Den inloggade kåradministratören kan sedan öppna **backupvisaren** från administrationen i en separat flik, välja en backupfil, söka i innehållet och välja enskilda aktiviteter, recept och lägerbålslistor. Övriga uppgifter visas endast för granskning; planeringar och andra typer kan inte importeras selektivt i denna etapp.
+
+De valda posterna skapas med nya ID:n, den importerande administratören som skapare och nya skapande- och ändringstidpunkter i den egna kåren, utan att befintliga poster skrivs över. Receptkategorier följer med sina recept. Kopplingar från aktiviteter till märken, planeringar och arrangemang kopieras inte i denna etapp; visaren visar berörda kopplingar som varningar. Sångbiblioteket ingår inte i backupen, men lägerbålslistornas titlar, egna inslag och sångreferenser kopieras. Saknade sånger, eller att biblioteket inte kunde kontrolleras, visas som varningar.
+
+Importen görs i en transaktion och kan användas i en kår som redan innehåller data. Databasen kontrollerar kåradministratörens behörighet. Ett importkvitto gör omförsök med samma urval säkra efter nätverksfel. Om resultatet är okänt, behåll fliken öppen och välj **Försök bekräfta importen igen**. Om fliken stängs eller försöket avbryts, kontrollera kårens innehåll innan du startar en ny import, eftersom en ny import skapar nya kopior. Filens uppgifter hålls i flikens minne och rensas ur visaren vid utloggning eller kårbyte.
+
+Kör även `node --test tests/kar-backup-viewer.test.js tests/kar-backup-sql.test.js`. Databastestet kräver det valfria paketet ovan.
+
 ## Aktiviteter
 
 Aktivitetsbiblioteket finns på [aktiviteter.html](aktiviteter.html) och i huvudnavigeringen. Aktiviteter grupperas efter kategori med fällbara, sticky rubriker. Sökning omfattar namn, beskrivning, material och genomförande; kategorier och ägande kår kan filtreras separat. Informationsvyn visar även kopplade märken.

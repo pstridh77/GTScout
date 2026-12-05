@@ -1,0 +1,363 @@
+(function () {
+    const TYPES = [
+        ["aktiviteter", "Aktiviteter", true],
+        ["kokbok_recept", "Recept", true],
+        ["planerade_lagerbal", "Lägerbålslistor", true],
+        ["custom_badges", "Egna märken", false],
+        ["badge_notes", "Märkesanteckningar", false],
+        ["badge_activities", "Märkes- och aktivitetskopplingar", false],
+        ["scouts", "Scouter", false],
+        ["scout_badges", "Scouternas märkesstatus", false],
+        ["arrangemang", "Arrangemang", false],
+        ["arshjul", "Årshjul", false],
+        ["planeringar", "Planeringar", false],
+        ["kar_arshjul_settings", "Årshjulsinställningar", false],
+        ["kokbok_recept_kategorier", "Receptkategorier", false]
+    ];
+    const IMPORTABLE = TYPES.filter(type => type[2]).map(type => type[0]);
+    const key = (table, index) => `${table}:${index}`;
+    const name = (row, table) => String(row.namn || row.name || row.title || row.data?.title || row.data?.name
+        || row.badge_id || row.kategori || row.id || table);
+    const clone = row => JSON.parse(JSON.stringify(row));
+    const backup = () => window.GTScoutKarBackup;
+
+    let payload = null;
+    let savedContext = null;
+    let selected = new Set();
+    let songs = null;
+    let songError = null;
+    let pending = null;
+    let busy = false;
+    let fileRevision = 0;
+    let elements;
+
+    function current(saved) {
+        return Boolean(saved && backup().guard(saved));
+    }
+
+    function requireCurrent(saved) {
+        if (!current(saved)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
+    }
+
+    function status(message, error = false) {
+        elements.status.textContent = message;
+        elements.status.classList.toggle("hidden", !message);
+        elements.status.classList.toggle("auth-message--error", error);
+    }
+
+    function chosen(table) {
+        return payload.data.tables[table].filter((row, index) => selected.has(key(table, index)));
+    }
+
+    function prepareCopies(source, selection) {
+        const result = { aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [] };
+        const recipes = new Map();
+        for (const table of IMPORTABLE) {
+            const ids = new Set();
+            source.data.tables[table].forEach((row, index) => {
+                if (!selection.has(key(table, index))) return;
+                if (typeof row.id !== "string" || !row.id || ids.has(row.id)) {
+                    throw new Error(`En vald post i ${table} saknar ett unikt ID.`);
+                }
+                ids.add(row.id);
+                const copy = clone(row);
+                if (table === "planerade_lagerbal") {
+                    const data = copy.data;
+                    const itemIds = new Set();
+                    if (!data || typeof data.title !== "string" || !data.title.trim() || !Array.isArray(data.items)
+                        || data.items.some(item => {
+                            if (typeof item?.id !== "string" || !item.id.trim() || typeof item.title !== "string"
+                                || !item.title.trim() || itemIds.has(item.id)) return true;
+                            itemIds.add(item.id);
+                            return false;
+                        })) {
+                        throw new Error(`Lägerbålslistan "${name(row, table)}" har ett ogiltigt innehåll och kan inte kopieras.`);
+                    }
+                }
+                copy.id = (table === "aktiviteter" ? "egen-" : "") + crypto.randomUUID();
+                if (table === "kokbok_recept") recipes.set(row.id, copy.id);
+                result[table].push(copy);
+            });
+        }
+        source.data.tables.kokbok_recept_kategorier.forEach(row => {
+            if (!recipes.has(row.recept_id)) return;
+            result.kokbok_recept_kategorier.push({ ...clone(row), recept_id: recipes.get(row.recept_id) });
+        });
+        return result;
+    }
+
+    function warnings() {
+        const messages = [];
+        const tables = payload.data.tables;
+        const activities = new Map(chosen("aktiviteter").map(row => [row.id, name(row, "aktivitet")]));
+        const recipes = new Map(chosen("kokbok_recept").map(row => [row.id, name(row, "recept")]));
+        tables.badge_activities.forEach(link => {
+            if (activities.has(link.activity_id)) {
+                messages.push(`Aktiviteten "${activities.get(link.activity_id)}": kopplingen till märket ${link.badge_id} följer inte med.`);
+            }
+        });
+        tables.planeringar.forEach(row => {
+            const data = row.data || {};
+            const refs = new Set(Array.isArray(data.activities) ? data.activities : []);
+            (Array.isArray(data.meetings) ? data.meetings : []).forEach(meeting => {
+                for (const field of ["activities", "games"]) {
+                    (Array.isArray(meeting?.[field]) ? meeting[field] : []).forEach(id => refs.add(id));
+                }
+            });
+            refs.forEach(id => {
+                if (activities.has(id)) messages.push(`Aktiviteten "${activities.get(id)}": kopplingen i planeringen "${name(row, "planering")}" följer inte med.`);
+            });
+        });
+        tables.arrangemang.forEach(row => {
+            const refs = new Set();
+            (Array.isArray(row.data?.agenda) ? row.data.agenda : []).forEach(entry => {
+                if (entry?.source_type === "activity" && activities.has(entry.source_id)) refs.add(`aktiviteten "${activities.get(entry.source_id)}"`);
+                if (entry?.source_type === "recipe" && recipes.has(entry.source_id)) refs.add(`receptet "${recipes.get(entry.source_id)}"`);
+                (Array.isArray(entry?.recipe_ids) ? entry.recipe_ids : []).forEach(id => {
+                    if (recipes.has(id)) refs.add(`receptet "${recipes.get(id)}"`);
+                });
+            });
+            refs.forEach(ref => messages.push(`Kopplingen mellan ${ref} och arrangemanget "${name(row, "arrangemang")}" följer inte med.`));
+        });
+        const campfires = chosen("planerade_lagerbal");
+        if (campfires.length) {
+            messages.push("Sångbibliotekets innehåll ingår inte i säkerhetskopian. Listornas titlar och egna inslag kopieras.");
+            if (songError) {
+                messages.push("Sångbiblioteket kunde inte kontrolleras. Kontrollera listornas sånger efter importen.");
+            } else if (songs) {
+                const ids = new Set(songs.map(song => song.id));
+                campfires.forEach(row => {
+                    (Array.isArray(row.data?.items) ? row.data.items : []).forEach(item => {
+                        if (item?.id && !window.GTScoutSongCatalog.isCustomId(item.id) && !ids.has(item.id)) {
+                            messages.push(`Lägerbålet "${name(row, "lägerbål")}": sången "${item.title || item.id}" saknas i biblioteket; bara titeln och referensen kopieras.`);
+                        }
+                    });
+                });
+            }
+        }
+        return messages;
+    }
+
+    function renderWarnings() {
+        const messages = warnings();
+        elements.warningList.replaceChildren();
+        messages.forEach(message => {
+            const item = document.createElement("li");
+            item.textContent = message;
+            elements.warningList.appendChild(item);
+        });
+        elements.warnings.hidden = !messages.length;
+    }
+
+    function updateControls() {
+        const locked = busy || Boolean(pending);
+        elements.file.disabled = locked;
+        elements.selectAll.disabled = locked || !payload;
+        elements.clear.disabled = locked || !selected.size;
+        elements.import.disabled = busy || (!pending && !selected.size);
+        elements.import.textContent = pending ? "Försök bekräfta importen igen" : "Importera valda kopior";
+        elements.abandon.hidden = !pending;
+        elements.abandon.disabled = busy;
+        elements.groups.querySelectorAll("input[type=checkbox]").forEach(input => { input.disabled = locked; });
+        elements.count.textContent = `${selected.size} poster valda. Receptkategorier följer automatiskt med sina recept.`;
+    }
+
+    function render() {
+        elements.groups.replaceChildren();
+        const search = elements.search.value.trim().toLocaleLowerCase("sv");
+        for (const [table, label, importable] of TYPES) {
+            const rows = payload.data.tables[table];
+            const group = document.createElement("details");
+            group.className = "backup-viewer-group";
+            group.open = importable;
+            const heading = document.createElement("summary");
+            heading.textContent = `${label} (${rows.length})${importable ? "" : " – endast visning"}`;
+            group.appendChild(heading);
+            rows.forEach((row, index) => {
+                if (search && !JSON.stringify(row).toLocaleLowerCase("sv").includes(search)) return;
+                const card = document.createElement("div");
+                card.className = "backup-viewer-row";
+                const labelElement = document.createElement(importable ? "label" : "strong");
+                if (importable) {
+                    const input = document.createElement("input");
+                    input.type = "checkbox";
+                    input.checked = selected.has(key(table, index));
+                    input.addEventListener("change", () => {
+                        if (input.checked) selected.add(key(table, index));
+                        else selected.delete(key(table, index));
+                        renderWarnings();
+                        updateControls();
+                    });
+                    labelElement.appendChild(input);
+                }
+                const title = document.createElement("span");
+                title.textContent = name(row, table);
+                labelElement.appendChild(title);
+                card.appendChild(labelElement);
+                const detail = document.createElement("details");
+                const summary = document.createElement("summary");
+                summary.textContent = "Visa innehåll";
+                detail.appendChild(summary);
+                const pre = document.createElement("pre");
+                detail.addEventListener("toggle", () => {
+                    if (detail.open && !pre.textContent) pre.textContent = JSON.stringify(row, null, 2);
+                });
+                detail.appendChild(pre);
+                card.appendChild(detail);
+                group.appendChild(card);
+            });
+            elements.groups.appendChild(group);
+        }
+        renderWarnings();
+        updateControls();
+    }
+
+    function clearData(clearFile = true) {
+        fileRevision++;
+        payload = null;
+        savedContext = null;
+        selected = new Set();
+        pending = null;
+        songs = null;
+        songError = null;
+        if (clearFile) elements.file.value = "";
+        elements.search.value = "";
+        elements.source.textContent = "";
+        elements.karInfo.textContent = "";
+        elements.groups.replaceChildren();
+        elements.warningList.replaceChildren();
+        elements.selection.hidden = true;
+        status("");
+        updateControls();
+    }
+
+    async function readFile() {
+        const file = elements.file.files[0];
+        clearData(false);
+        if (!file) return;
+        const revision = ++fileRevision;
+        try {
+            const saved = backup().context();
+            status("Kontrollerar säkerhetskopian...");
+            const archive = await backup().readBackup(file);
+            requireCurrent(saved);
+            if (revision !== fileRevision) return;
+            let catalog = null;
+            let catalogError = null;
+            try {
+                catalog = await window.GTScoutSongCatalog.load();
+            } catch (error) {
+                console.error("Kunde inte kontrollera sångbiblioteket", error);
+                catalogError = error;
+            }
+            requireCurrent(saved);
+            if (revision !== fileRevision) return;
+            payload = archive;
+            savedContext = saved;
+            songs = catalog;
+            songError = catalogError;
+            elements.source.textContent = `Källa: ${archive.data.kar.namn || archive.data.kar.id}. Mål: ${window.GTScoutAuth.getState().karName || saved.karId}.`;
+            elements.karInfo.textContent = JSON.stringify(archive.data.kar, null, 2);
+            elements.selection.hidden = false;
+            render();
+            status("Filen är kontrollerad. Välj poster att importera som nya kopior.");
+        } catch (error) {
+            if (revision !== fileRevision) return;
+            console.error("Kunde inte läsa säkerhetskopian", error);
+            status(`Filen kunde inte läsas: ${error.message || "okänt fel"}`, true);
+        }
+    }
+
+    async function importCopies() {
+        if (busy || !payload || (!pending && !selected.size)) return;
+        busy = true;
+        updateControls();
+        let started = false;
+        try {
+            const saved = backup().context();
+            requireCurrent(savedContext);
+            if (!pending) {
+                const items = prepareCopies(payload, selected);
+                const count = IMPORTABLE.reduce((total, table) => total + items[table].length, 0);
+                const warningCount = warnings().length;
+                if (!window.confirm(`Importera ${count} valda poster som nya kopior till ${window.GTScoutAuth.getState().karName || saved.karId}?\n\n${warningCount ? `Granska de ${warningCount} varningarna på sidan. ` : ""}Befintliga poster ändras inte.`)) {
+                    status("Importen avbröts.");
+                    return;
+                }
+                requireCurrent(saved);
+                pending = { items, operationId: crypto.randomUUID(), count, saved };
+            }
+            requireCurrent(pending.saved);
+            status("Importerar valda kopior...");
+            started = true;
+            const result = await window.GTScoutSyncRetry.withRetry(async () => {
+                const response = await pending.saved.client.rpc("copy_kar_backup_items", {
+                    items: pending.items, operation_id: pending.operationId
+                });
+                if (response.error) {
+                    if (response.error.code === "PGRST202") throw new Error("Importfunktionen saknas i databasen. Kör db/kar-backup-copy.sql.");
+                    throw response.error;
+                }
+                return response.data;
+            }, () => Boolean(pending && current(pending.saved)));
+            requireCurrent(saved);
+            if (!["imported", "already_imported"].includes(result)) throw new Error("Databasen gav ett oväntat svar.");
+            const count = pending.count;
+            pending = null;
+            selected.clear();
+            render();
+            status(`${count} kopior har importerats. Ladda om andra flikar för att se de nya posterna.`);
+        } catch (error) {
+            console.error("Kunde inte bekräfta importen av kopior", error);
+            const advice = started
+                ? " Resultatet kan vara okänt. Försök bekräfta samma import igen; stäng inte fliken innan du kontrollerat resultatet."
+                : "";
+            status(`Importen kunde inte slutföras: ${error.message || "okänt fel"}.${advice}`, true);
+        } finally {
+            busy = false;
+            updateControls();
+        }
+    }
+
+    function init() {
+        const get = id => document.getElementById(`backupViewer${id}`);
+        elements = {
+            access: get("Access"), content: get("Content"), file: get("File"), source: get("Source"), karInfo: get("KarInfo"),
+            selection: get("Selection"), search: get("Search"), selectAll: get("SelectAll"), clear: get("Clear"),
+            count: get("Count"), groups: get("Groups"), warnings: get("Warnings"), warningList: get("WarningList"),
+            import: get("Import"), abandon: get("Abandon"), status: get("Status")
+        };
+        elements.file.addEventListener("change", readFile);
+        elements.search.addEventListener("input", () => { if (payload) render(); });
+        elements.selectAll.addEventListener("click", () => {
+            IMPORTABLE.forEach(table => payload.data.tables[table].forEach((row, index) => selected.add(key(table, index))));
+            render();
+        });
+        elements.clear.addEventListener("click", () => { selected.clear(); render(); });
+        elements.import.addEventListener("click", importCopies);
+        elements.abandon.addEventListener("click", () => {
+            if (!window.confirm("Importens resultat kan vara okänt. Kontrollera kåren innan du påbörjar en ny import. Avbryt det väntande försöket?")) return;
+            pending = null;
+            status("Det väntande försöket avbröts. Kontrollera kåren innan du importerar igen.", true);
+            updateControls();
+        });
+        window.addEventListener("beforeunload", event => {
+            if (pending) { event.preventDefault(); event.returnValue = ""; }
+        });
+        window.GTScoutAuth.onChange(state => {
+            if (state.loading) return;
+            const allowed = state.signedIn && state.role === "admin" && Boolean(state.karId);
+            if (!allowed || (savedContext && !current(savedContext))) {
+                const uncertain = Boolean(pending);
+                clearData();
+                if (uncertain) status("Inloggningen ändrades under importen. Kontrollera kåren innan du försöker igen.", true);
+            }
+            elements.content.hidden = !allowed;
+            elements.access.hidden = allowed;
+            elements.access.textContent = allowed ? "" : "Logga in som administratör med kårtillhörighet för att visa säkerhetskopian.";
+        });
+    }
+
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
+    else init();
+})();
