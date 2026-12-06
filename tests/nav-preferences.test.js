@@ -4,11 +4,23 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true) {
+function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null) {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "nav-preferences.js"), "utf8");
     const values = {
         gtscout_nav_preferences: stored,
         gtscout_nav_lagerbal_added: migrated ? "1" : null
+    };
+    const checkboxes = (dialogTest?.selectedPages || []).map(value => ({ value, checked: true }));
+    let saveHandler;
+    const saveButton = {
+        addEventListener(type, callback) { if (type === "click") saveHandler = callback; },
+        click() { saveHandler?.(); }
+    };
+    const modal = {
+        className: "", id: "", innerHTML: "",
+        setAttribute() {}, addEventListener() {}, remove() {},
+        querySelector: selector => selector === "[data-nav-save]" ? saveButton : { addEventListener() {} },
+        querySelectorAll: () => checkboxes
     };
     const localStorage = {
         getItem: key => values[key] || null,
@@ -17,24 +29,23 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     };
     const context = vm.createContext({
         window: {
-            GTScoutAuth: { getState: () => ({ role }), canReadScouts: () => canReadScouts }
+            GTScoutAuth: { getState: () => ({ role }), canReadScouts: () => canReadScouts },
+            location: { reload: () => dialogTest?.onReload?.(values) }
         },
         document: {
             querySelectorAll: () => [],
-            createElement: () => ({
-                className: "", id: "", innerHTML: "",
-                setAttribute() {}, addEventListener() {},
-                querySelector: () => null, querySelectorAll: () => [],
-                remove() {}, click() {}
-            }),
+            getElementById: () => null,
+            createElement: () => modal,
             body: { append() {} },
-            addEventListener() {}
+            addEventListener() {},
+            removeEventListener() {}
         },
         localStorage,
         console
     });
     vm.runInContext(source, context);
-    return context.window.GTScoutNavPreferences;
+    const nav = context.window.GTScoutNavPreferences;
+    return dialogTest ? { nav, save: () => saveButton.click() } : nav;
 }
 
 // Objekt från vm-kontexten har annan Object-prototyp – serialisera före deepEqual.
@@ -57,7 +68,7 @@ test("default pages for admin", () => {
 
 test("stored pages override defaults", () => {
     const nav = loadNavPreferences(JSON.stringify(["index", "planering"]), "admin");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("admin")), ["index", "marken", "planering"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("admin")), ["index", "planering"]);
 });
 
 test("invalid stored pages fall back to defaults", () => {
@@ -92,8 +103,29 @@ test("empty selection after role filter falls back to defaults", () => {
 });
 
 test("old stored index is migrated to both hem and marken", () => {
+    const nav = loadNavPreferences(JSON.stringify(["index", "aktiviteter"]), "gast", true, false);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "aktiviteter", "lagerbal"]);
+});
+
+test("users can hide Märken while keeping Hem selected", () => {
     const nav = loadNavPreferences(JSON.stringify(["index", "aktiviteter"]), "gast");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "aktiviteter"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter"]);
+});
+
+test("saving menu preferences reloads after persisting the selection", () => {
+    let reloadCount = 0;
+    const selectedPages = ["index", "aktiviteter"];
+    const { nav, save } = loadNavPreferences(null, "gast", true, true, {
+        selectedPages,
+        onReload: values => {
+            reloadCount++;
+            assert.equal(values.gtscout_nav_preferences, JSON.stringify(selectedPages));
+        }
+    });
+    nav.openPreferencesDialog();
+    save();
+    assert.equal(reloadCount, 1);
 });
 
 test("legacy preferences gain Lägerbål once without changing other choices", () => {

@@ -8,6 +8,7 @@
 (function () {
     const STORAGE_KEY = "gtscout_nav_preferences";
     const LAGERBAL_MIGRATION_KEY = "gtscout_nav_lagerbal_added";
+    const MARKEN_MIGRATION_KEY = "gtscout_nav_marken_migrated";
 
     const PAGES = [
         { id: "index", label: "Hem" },
@@ -44,13 +45,15 @@
             const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
             if (!Array.isArray(stored)) return null;
             // Migrera gamla val: "index" betydde Märken före namnbytet till marken.html.
-            // Om "marken" saknas men "index" finns, lägg till "marken" så att Märken inte försvinner.
-            const migrated = stored.includes("index") && !stored.includes("marken")
+            // Endast äldre inställningar utan den senare Lägerbål-migreringen behöver detta.
+            const migrated = !localStorage.getItem(MARKEN_MIGRATION_KEY)
+                && !localStorage.getItem(LAGERBAL_MIGRATION_KEY)
+                && stored.includes("index") && !stored.includes("marken")
                 ? [...new Set(stored.flatMap(id => id === "index" ? ["index", "marken"] : [id]))]
                 : stored;
             const valid = migrated.filter(id => PAGES.some(page => page.id === id));
-            if (valid.length && !localStorage.getItem(LAGERBAL_MIGRATION_KEY)) {
-                if (!valid.includes("lagerbal")) valid.push("lagerbal");
+            if (valid.length && (!localStorage.getItem(LAGERBAL_MIGRATION_KEY) || !localStorage.getItem(MARKEN_MIGRATION_KEY))) {
+                if (!localStorage.getItem(LAGERBAL_MIGRATION_KEY) && !valid.includes("lagerbal")) valid.push("lagerbal");
                 savePages(valid);
             } else if (valid.length && valid.length !== stored.length) {
                 savePages(valid);
@@ -65,6 +68,7 @@
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(pageIds));
             localStorage.setItem(LAGERBAL_MIGRATION_KEY, "1");
+            localStorage.setItem(MARKEN_MIGRATION_KEY, "1");
         } catch (error) {
             console.error("Kunde inte spara navigeringsinställningar", error);
         }
@@ -154,6 +158,7 @@
             savePages(selected);
             applyNavVisibility(role);
             close();
+            window.location.reload();
         });
     }
 

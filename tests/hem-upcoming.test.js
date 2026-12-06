@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const pad = value => String(value).padStart(2, "0");
 
-function loadHome({ withRecurrence = true, stored = {}, visiblePages = [] } = {}) {
+function loadHome({ withRecurrence = true, stored = {}, visiblePages = [], openPreferencesDialog = () => {} } = {}) {
     const elements = new Map();
     const element = id => {
         if (!elements.has(id)) {
@@ -15,7 +15,9 @@ function loadHome({ withRecurrence = true, stored = {}, visiblePages = [] } = {}
                 textContent: "",
                 value: "",
                 classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
-                addEventListener() {},
+                listeners: {},
+                addEventListener(type, callback) { this.listeners[type] = callback; },
+                dispatch(type, event = {}) { this.listeners[type]?.(event); },
                 querySelector: () => null,
                 querySelectorAll: () => []
             });
@@ -28,7 +30,7 @@ function loadHome({ withRecurrence = true, stored = {}, visiblePages = [] } = {}
             addEventListener() {},
             GTScoutYearWheelSync: { init: options => { yearWheelChange = options.onChange; } },
             GTScoutAuth: { getState: () => ({ role: "ledare" }), onChange() {} },
-            GTScoutNavPreferences: { getVisiblePages: () => visiblePages }
+            GTScoutNavPreferences: { getVisiblePages: () => visiblePages, openPreferencesDialog }
         },
         document: {
             getElementById: element,
@@ -49,6 +51,39 @@ test("home module cards place Utvecklingstrappa before Planeringar", () => {
     const { element } = loadHome({ visiblePages: ["utvecklingstrappa", "planering"] });
     const html = element("homeModules").innerHTML;
     assert.ok(html.indexOf("Utvecklingstrappa") < html.indexOf("Planeringar"));
+});
+
+test("the empty home module card opens menu customization", () => {
+    let opened = false;
+    const { element } = loadHome({ openPreferencesDialog: () => { opened = true; } });
+    const modules = element("homeModules");
+    assert.match(modules.innerHTML, /<button\b[^>]*data-home-nav-preferences/);
+    modules.dispatch("click", {
+        target: { closest: selector => selector === "[data-home-nav-preferences]" ? {} : null }
+    });
+    assert.equal(opened, true);
+});
+
+test("the module heading settings button opens menu customization", () => {
+    let opened = false;
+    const { element } = loadHome({ openPreferencesDialog: () => { opened = true; } });
+    element("homeNavSettingsBtn").dispatch("click");
+    assert.equal(opened, true);
+});
+
+test("the Visa menu item opens upcoming settings", () => {
+    const { element } = loadHome();
+    element("homeUpcomingMenuSettingsBtn").dispatch("click");
+    assert.match(element("homeUpcomingLevels").innerHTML, /Antal händelser/);
+});
+
+test("home settings controls are placed with their headings and under Visa", () => {
+    const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
+    const moduleHeading = html.match(/<div class="home-section-heading">\s*<h2 id="homeModulesTitle">[^<]*<\/h2>[\s\S]*?<\/div>/)?.[0] || "";
+    const visaSection = html.match(/<details class="site-menu-section">\s*<summary class="planning-menu-section-label">Visa<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
+    assert.match(moduleHeading, /id="homeNavSettingsBtn"/);
+    assert.match(visaSection, /id="homeUpcomingMenuSettingsBtn"/);
+    assert.match(visaSection, /data-nav-preferences/);
 });
 
 // Den 15:e i månaden ett givet antal månader framåt – alltid ett giltigt datum.

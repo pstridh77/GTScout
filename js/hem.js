@@ -262,7 +262,7 @@
                     <span class="home-module-description">${escapeHtml(module.description)}</span>
                 </div>
             </a>`).join("")
-            : `<p class="home-empty">Inga moduler valda. Anpassa menyn för att välja vilka sidor som ska synas.</p>`;
+            : `<button class="home-empty home-empty--action" type="button" data-home-nav-preferences>Inga moduler valda. Klicka här för att anpassa menyn och välja vilka sidor som ska synas.</button>`;
     }
 
     function renderHeader() {
@@ -333,6 +333,15 @@
     }
 
     document.getElementById("homeUpcomingSettingsBtn").addEventListener("click", openUpcomingSettings);
+    document.getElementById("homeUpcomingMenuSettingsBtn").addEventListener("click", openUpcomingSettings);
+    document.getElementById("homeNavSettingsBtn").addEventListener("click", () => {
+        window.GTScoutNavPreferences.openPreferencesDialog();
+    });
+    document.getElementById("homeModules").addEventListener("click", event => {
+        if (event.target.closest("[data-home-nav-preferences]")) {
+            window.GTScoutNavPreferences.openPreferencesDialog();
+        }
+    });
     document.getElementById("closeHomeUpcomingModal").addEventListener("click", closeUpcomingSettings);
     document.getElementById("homeUpcomingModal").addEventListener("click", event => {
         if (event.target === event.currentTarget) closeUpcomingSettings();
