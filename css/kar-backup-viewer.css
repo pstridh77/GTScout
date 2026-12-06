@@ -1,0 +1,148 @@
+.backup-viewer {
+    max-width: 1000px;
+    margin-left: auto;
+    margin-right: auto;
+    padding: 0 20px;
+}
+
+.backup-viewer [hidden] {
+    display: none !important;
+}
+
+.backup-viewer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin: 14px 0;
+}
+
+.backup-viewer-group {
+    border: 1px solid #d7e1eb;
+    border-radius: 6px;
+    margin: 10px 0;
+    padding: 12px;
+}
+
+.backup-viewer-group > summary {
+    cursor: pointer;
+    font-weight: 700;
+}
+
+.backup-viewer-comparison-intro h2 {
+    font-size: 1.15rem;
+    margin-bottom: 6px;
+}
+
+.backup-viewer-match {
+    font-size: .9rem;
+    font-weight: 600;
+    margin: 6px 0;
+}
+
+.backup-viewer-match-label {
+    display: inline-block;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    padding: 3px 10px;
+}
+
+.backup-viewer-match-label--same {
+    color: #155e32;
+    background: #e6f4ea;
+}
+
+.backup-viewer-match-label--different {
+    color: #794400;
+    background: #fff3da;
+}
+
+.backup-viewer-match-label--missing {
+    color: #174a87;
+    background: #e8f1ff;
+}
+
+.backup-viewer-match-label--uncertain {
+    color: #613681;
+    background: #f3eaff;
+}
+
+.backup-viewer-match-label--error {
+    color: #9c2020;
+    background: #fff0ef;
+}
+
+.backup-viewer-match-label--pending {
+    color: #46525c;
+    background: #f0f3f5;
+}
+
+.backup-viewer-diff {
+    overflow-x: auto;
+}
+
+.backup-viewer-diff table {
+    width: 100%;
+    min-width: 550px;
+    border-collapse: collapse;
+    table-layout: fixed;
+}
+
+.backup-viewer-diff th,
+.backup-viewer-diff td {
+    border: 1px solid #d7e1eb;
+    padding: 8px;
+    text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+
+.backup-viewer-diff pre {
+    margin: 0;
+}
+
+.backup-viewer-row {
+    border-top: 1px solid #e6ebef;
+    padding: 10px 0;
+}
+
+.backup-viewer-row label {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+}
+
+.backup-viewer-row label.backup-viewer-target {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin: 8px 0;
+    overflow-wrap: anywhere;
+}
+
+.backup-viewer-target select {
+    box-sizing: border-box;
+    width: 30rem;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.backup-viewer-row pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    max-height: 24rem;
+    overflow-y: auto;
+    background: #f5f7f8;
+    padding: 10px;
+}
+
+.backup-viewer-warnings {
+    background: #fff7ed;
+    border: 1px solid #e9c79d;
+    border-radius: 6px;
+    padding: 12px 16px;
+}
+
+.backup-viewer-warnings h2 {
+    font-size: 1.05rem;
+    margin: 0;
+}

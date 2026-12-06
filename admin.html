@@ -17,7 +17,7 @@
         <div class="utility-bar"><span class="utility-spacer" aria-hidden="true"></span><nav class="utility-nav" aria-label="Externa länkar"><a href="https://www.scouterna.se/" target="_blank" rel="noreferrer">Scouterna</a><a href="https://www.scoutnet.se/" target="_blank" rel="noreferrer">Scoutnet</a><a href="https://www.scoutshop.se/" target="_blank" rel="noreferrer">Scoutshop</a></nav><div id="authArea" class="auth-area"></div><script>window.GTScoutAuth?.renderPreview();</script></div>
         <div class="header-main">
             <a class="site-brand" href="marken.html" aria-label="Gullbrandstorps scoutkår"><img src="images/icons/GTorp_banner.png" alt="Gullbrandstorps Scoutkår" class="site-brand-banner"></a>
-            <nav class="main-nav" aria-label="Huvudnavigation"><a href="index.html" class="nav-link" data-nav-page="index">Hem</a><a href="marken.html" class="nav-link" data-nav-page="marken">Märken</a><a href="aktiviteter.html" class="nav-link" data-nav-page="aktiviteter">Aktiviteter</a><a href="lagerbal.html" class="nav-link" data-nav-page="lagerbal">Lägerbål</a><a href="kokbok.html" class="nav-link" data-nav-page="kokbok">Recept</a><a href="planering.html" class="nav-link" data-nav-page="planering">Planeringar</a><a href="arrangemang.html" class="nav-link" data-nav-page="arrangemang">Arrangemang</a><a href="arshjul.html" class="nav-link" data-nav-page="arshjul">Årshjul</a><a href="scouter.html" class="nav-link" data-nav-page="scouter" data-scout-navigation>Scouter</a><a href="admin.html" class="nav-link active hidden" data-nav-page="admin" data-admin-panel aria-current="page">Administration</a></nav>
+            <nav class="main-nav" aria-label="Huvudnavigation"><a href="index.html" class="nav-link" data-nav-page="index">Hem</a><a href="marken.html" class="nav-link" data-nav-page="marken">Märken</a><a href="aktiviteter.html" class="nav-link" data-nav-page="aktiviteter">Aktiviteter</a><a href="lagerbal.html" class="nav-link" data-nav-page="lagerbal">Lägerbål</a><a href="kokbok.html" class="nav-link" data-nav-page="kokbok">Recept</a><a href="utvecklingstrappa.html" class="nav-link" data-nav-page="utvecklingstrappa">Utvecklingstrappa</a><a href="planering.html" class="nav-link" data-nav-page="planering">Planeringar</a><a href="arrangemang.html" class="nav-link" data-nav-page="arrangemang">Arrangemang</a><a href="arshjul.html" class="nav-link" data-nav-page="arshjul">Årshjul</a><a href="scouter.html" class="nav-link" data-nav-page="scouter" data-scout-navigation>Scouter</a><a href="admin.html" class="nav-link active hidden" data-nav-page="admin" data-admin-panel aria-current="page">Administration</a></nav>
             <div class="library-header-actions">
                 <div class="planning-actions-menu">
                     <button id="planningActionsBtn" class="header-menu-button" type="button" aria-label="Meny" aria-expanded="false" aria-controls="planningActionsDropdown" title="Meny"><span></span><span></span><span></span></button>
@@ -26,13 +26,18 @@
                             <summary class="planning-menu-section-label">Navigering</summary><a href="index.html" class="site-menu-item" data-nav-page="index" role="menuitem">Hem</a><a href="marken.html" class="site-menu-item" data-nav-page="marken" role="menuitem">Märken</a>
                             <a href="aktiviteter.html" class="site-menu-item" data-nav-page="aktiviteter" role="menuitem">Aktiviteter</a><a href="lagerbal.html" class="site-menu-item" data-nav-page="lagerbal" role="menuitem">Lägerbål</a>
                             <a href="kokbok.html" class="site-menu-item" data-nav-page="kokbok" role="menuitem">Recept</a>
-                            <a href="planering.html" class="site-menu-item" data-nav-page="planering" role="menuitem">Planeringar</a>
+                            <a href="utvecklingstrappa.html" class="site-menu-item" data-nav-page="utvecklingstrappa" role="menuitem">Utvecklingstrappa</a><a href="planering.html" class="site-menu-item" data-nav-page="planering" role="menuitem">Planeringar</a>
                             <a href="arrangemang.html" class="site-menu-item" data-nav-page="arrangemang" role="menuitem">Arrangemang</a>
                             <a href="arshjul.html" class="site-menu-item" data-nav-page="arshjul" role="menuitem">Årshjul</a>
                             <a href="scouter.html" class="site-menu-item" data-nav-page="scouter" role="menuitem" data-scout-navigation>Scouter</a>
                             <a href="admin.html" class="site-menu-item" data-nav-page="admin" role="menuitem" data-admin-panel aria-current="page">Administration</a>
                         </details>
-                        <button class="planning-menu-item" type="button" role="menuitem" data-nav-preferences>Anpassa meny...</button><button class="planning-menu-item" type="button" role="menuitem" data-nav-preferences>Anpassa meny...</button><div class="planning-menu-divider" role="separator"></div>
+                        <div class="planning-menu-divider" role="separator"></div>
+                        <details class="site-menu-section">
+                            <summary class="planning-menu-section-label">Visa</summary>
+                            <button class="planning-menu-item" type="button" role="menuitem" data-nav-preferences>Anpassa meny...</button>
+                        </details>
+                        <div class="planning-menu-divider" role="separator"></div>
                         <div class="site-menu-environment-note database-environment"></div>
                         <div class="site-menu-version-note"></div>
                     </div>
@@ -50,6 +55,18 @@
             </div>
         </section>
         <p id="adminMessage" class="auth-message hidden"></p>
+
+        <section class="admin-section" id="karBackupSection">
+            <h3>Kårens säkerhetskopia</h3>
+            <p class="auth-note">Exportera kårens sparade uppgifter och märkesbilder. Konton och osynkade lokala uppgifter ingår inte. Förvara filen säkert: den innehåller personuppgifter.</p>
+            <p class="auth-note">Import kräver en tom kår och en inloggad kåradministratör. Planeringarna får administratören som ägare och gamla delningslänkar slutar fungera.</p>
+            <button id="karBackupExport" class="btn-secondary" type="button">Exportera kår</button>
+            <label class="modal-field"><span>Välj säkerhetskopia att återställa</span><input id="karBackupFile" type="file" accept=".json,application/json"></label>
+            <button id="karBackupImport" class="btn-primary" type="button" disabled>Granska och återställ</button>
+            <p class="auth-note">Importera utvalda aktiviteter, recept och lägerbålslistor som nya kopior till en befintlig kår.</p>
+            <a href="kar-backup-viewer.html" target="_blank" rel="noopener noreferrer" class="btn-secondary">Öppna backupvisaren i en ny flik</a>
+            <p id="karBackupStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+        </section>
 
         <section class="admin-section">
             <h3>Kårer</h3>
@@ -87,6 +104,8 @@
     </div>
     <footer class="site-footer" aria-label="Sidfot och version"><div class="site-footer-content"><span class="site-footer-title">GTScout</span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-version"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-build"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="database-environment"></span></div></footer>
     <script src="js/sun-times.js"></script>
+    <script src="js/sync-retry.js"></script>
+    <script src="js/kar-backup.js"></script>
     <script src="js/admin.js"></script>
     <script src="js/nav-preferences.js"></script><script src="js/nav-preferences.js"></script><script src="js/version.js"></script>
     <script src="js/nav-preferences.js"></script><script src="js/header-controls.js"></script>

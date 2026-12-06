@@ -8,6 +8,24 @@ const readScript = name => fs.readFileSync(path.join(__dirname, "..", "js", name
 const departments = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"];
 const recipe = { id: "recipe-1", namn: "Pasta och köttfärssås" };
 
+test("notes editor retains imported text exceeding the usual limit", () => {
+    const source = readScript("arrangemang.js");
+    const fields = Object.fromEntries(["Title", "Label", "Text", "Status"].map(name => [
+        `arrangementNotesDialog${name}`, { value: "", focus() {} }
+    ]));
+    const context = vm.createContext({
+        document: { getElementById: id => fields[id] },
+        arrangementNotesModal: { classList: { remove() {} } }
+    });
+    vm.runInContext(source.slice(source.indexOf("function openArrangementNotesDialog("), source.indexOf("function closeArrangementNotesDialog(")), context);
+    const longNotes = "x".repeat(2200);
+    context.openArrangementNotesDialog({ id: "a", title: "Läger", notes: longNotes }, null);
+    assert.equal(fields.arrangementNotesDialogText.value, longNotes);
+    assert.equal(fields.arrangementNotesDialogText.maxLength, 2200);
+    context.openArrangementNotesDialog({ id: "b", title: "Hajk", notes: "Kort" }, null);
+    assert.equal(fields.arrangementNotesDialogText.maxLength, 2000);
+});
+
 function loadCampfirePicker(songs = [], state = "loaded", dialogs = {}) {
     const context = vm.createContext({ window: dialogs, crypto: require("node:crypto").webcrypto });
     vm.runInContext(readScript("songs-catalog.js"), context);

@@ -19,12 +19,12 @@
         { id: "aktiviteter", label: "Aktiviteter", description: "Aktivitetsbank med genomföranden och material.", href: "aktiviteter.html", icon: '<img src="images/marken/leka.png" alt="">' },
         { id: "lagerbal", label: "Lägerbål", description: "Sånger att sjunga tillsammans vid lägerbålet.", href: "lagerbal.html", icon: '<img src="images/marken/elda.png" alt="">' },
         { id: "kokbok", label: "Recept", description: "Kårens kokbok med skalbara recept.", href: "kokbok.html", icon: '<img src="images/marken/matettan.png" alt="">' },
+        { id: "utvecklingstrappa", label: "Utvecklingstrappa", description: "Utvecklingstrappan för scouter.", href: "utvecklingstrappa.html", icon: '<img src="images/marken/budgetera.png" alt="">' },
         { id: "planering", label: "Planeringar", description: "Terminsplaneringar med möten och märken.", href: "planering.html", icon: '<img src="images/marken/karta.png" alt="">' },
         { id: "arrangemang", label: "Arrangemang", description: "Hajker, övernattningar och läger.", href: "arrangemang.html", icon: '<img src="images/marken/bygga_permanent.png" alt="">' },
         { id: "arshjul", label: "Årshjul", description: "Årshjulet med återkommande händelser.", href: "arshjul.html", icon: '<img src="images/marken/hallbarhet.png" alt="">' },
         { id: "scouter", label: "Scouter", description: "Scoutregistret för kåren.", href: "scouter.html", icon: '<img src="images/marken/kottmarket.png" alt="">' },
-        { id: "admin", label: "Administration", description: "Kårer, användare och behörigheter.", href: "admin.html", icon: '<img src="images/marken/superhjalte.png" alt="">' },
-        { id: "utvecklingstrappa", label: "Utvecklingstrappa", description: "Utvecklingstrappan för scouter.", href: "utvecklingstrappa.html", icon: '<img src="images/marken/budgetera.png" alt="">' }
+        { id: "admin", label: "Administration", description: "Kårer, användare och behörigheter.", href: "admin.html", icon: '<img src="images/marken/superhjalte.png" alt="">' }
     ];
 
     let groups = [];
@@ -252,8 +252,9 @@
     function renderModules() {
         const container = document.getElementById("homeModules");
         const role = window.GTScoutAuth?.getState?.().role || "gast";
-        const visible = new Set(window.GTScoutNavPreferences?.getVisiblePages(role) || []);
-        const modules = MODULES.filter(module => visible.has(module.id));
+        const visible = window.GTScoutNavPreferences?.getVisiblePages(role) || [];
+        const moduleById = new Map(MODULES.map(module => [module.id, module]));
+        const modules = visible.map(id => moduleById.get(id)).filter(Boolean);
         container.innerHTML = modules.length
             ? modules.map(module => `<a class="home-module-card" href="${module.href}">
                 <span class="home-module-icon">${module.icon}</span>
@@ -262,7 +263,7 @@
                     <span class="home-module-description">${escapeHtml(module.description)}</span>
                 </div>
             </a>`).join("")
-            : `<p class="home-empty">Inga moduler valda. Anpassa menyn för att välja vilka sidor som ska synas.</p>`;
+            : `<button class="home-empty home-empty--action" type="button" data-home-nav-preferences>Inga moduler valda. Klicka här för att anpassa menyn och välja vilka sidor som ska synas.</button>`;
     }
 
     function renderHeader() {
@@ -333,6 +334,15 @@
     }
 
     document.getElementById("homeUpcomingSettingsBtn").addEventListener("click", openUpcomingSettings);
+    document.getElementById("homeUpcomingMenuSettingsBtn").addEventListener("click", openUpcomingSettings);
+    document.getElementById("homeNavSettingsBtn").addEventListener("click", () => {
+        window.GTScoutNavPreferences.openPreferencesDialog();
+    });
+    document.getElementById("homeModules").addEventListener("click", event => {
+        if (event.target.closest("[data-home-nav-preferences]")) {
+            window.GTScoutNavPreferences.openPreferencesDialog();
+        }
+    });
     document.getElementById("closeHomeUpcomingModal").addEventListener("click", closeUpcomingSettings);
     document.getElementById("homeUpcomingModal").addEventListener("click", event => {
         if (event.target === event.currentTarget) closeUpcomingSettings();

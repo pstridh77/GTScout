@@ -435,7 +435,9 @@ function openArrangementNotesDialog(item, trigger) {
     notesDialogTrigger = trigger;
     document.getElementById("arrangementNotesDialogTitle").textContent = `Anteckningar · ${item.title}`;
     document.getElementById("arrangementNotesDialogLabel").textContent = `Anteckningar för ${item.title}`;
-    document.getElementById("arrangementNotesDialogText").value = item.notes || "";
+    const notesField = document.getElementById("arrangementNotesDialogText");
+    notesField.maxLength = Math.max(2000, (item.notes || "").length);
+    notesField.value = item.notes || "";
     document.getElementById("arrangementNotesDialogStatus").textContent = "";
     arrangementNotesModal.classList.remove("hidden");
     document.getElementById("arrangementNotesDialogText").focus();
