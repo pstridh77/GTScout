@@ -15,18 +15,18 @@
         { id: "aktiviteter", label: "Aktiviteter" },
         { id: "lagerbal", label: "Lägerbål" },
         { id: "kokbok", label: "Recept" },
+        { id: "utvecklingstrappa", label: "Utvecklingstrappa" },
         { id: "planering", label: "Planeringar" },
         { id: "arrangemang", label: "Arrangemang" },
         { id: "arshjul", label: "Årshjul" },
         { id: "scouter", label: "Scouter" },
-        { id: "admin", label: "Administration" },
-        { id: "utvecklingstrappa", label: "Utvecklingstrappa" }
+        { id: "admin", label: "Administration" }
     ];
 
     const DEFAULTS = {
         gast: ["index", "marken", "aktiviteter", "lagerbal", "kokbok"],
-        ledare: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "utvecklingstrappa"],
-        admin: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"]
+        ledare: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"],
+        admin: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]
     };
 
     function getDefaultPages(role) {

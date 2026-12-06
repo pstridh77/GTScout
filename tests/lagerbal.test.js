@@ -545,3 +545,31 @@ test("all pages link to Lägerbål in both navigation menus", () => {
         for (const link of links) assert.match(link, />Lägerbål<\/a>$/, page);
     }
 });
+
+test("all pages link to Utvecklingstrappa before Planeringar in both navigation menus", () => {
+    const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
+        const mainNav = html.match(/<nav class="main-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || "";
+        const menu = html.match(/<summary class="planning-menu-section-label">Navigering<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
+        for (const [name, navigation] of [["main", mainNav], ["menu", menu]]) {
+            const ladderIndex = navigation.indexOf('data-nav-page="utvecklingstrappa"');
+            const planningIndex = navigation.indexOf('data-nav-page="planering"');
+            assert.notEqual(ladderIndex, -1, `${page} ${name}: missing Utvecklingstrappa`);
+            assert.ok(ladderIndex < planningIndex, `${page} ${name}: Utvecklingstrappa must precede Planeringar`);
+        }
+    }
+});
+
+test("all module pages include role-gated Scouter and Administration links", () => {
+    const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
+        const mainNav = html.match(/<nav class="main-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || "";
+        const menu = html.match(/<summary class="planning-menu-section-label">Navigering<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
+        for (const [name, navigation] of [["main", mainNav], ["menu", menu]]) {
+            assert.match(navigation, /<a\b[^>]*data-nav-page="scouter"[^>]*data-scout-navigation[^>]*>Scouter<\/a>/, `${page} ${name}`);
+            assert.match(navigation, /<a\b[^>]*data-nav-page="admin"[^>]*data-admin-panel[^>]*>Administration<\/a>/, `${page} ${name}`);
+        }
+    }
+});

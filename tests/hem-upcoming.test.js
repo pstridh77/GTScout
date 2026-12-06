@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 const pad = value => String(value).padStart(2, "0");
 
-function loadHome({ withRecurrence = true, stored = {} } = {}) {
+function loadHome({ withRecurrence = true, stored = {}, visiblePages = [] } = {}) {
     const elements = new Map();
     const element = id => {
         if (!elements.has(id)) {
@@ -26,7 +26,9 @@ function loadHome({ withRecurrence = true, stored = {} } = {}) {
     const context = vm.createContext({
         window: {
             addEventListener() {},
-            GTScoutYearWheelSync: { init: options => { yearWheelChange = options.onChange; } }
+            GTScoutYearWheelSync: { init: options => { yearWheelChange = options.onChange; } },
+            GTScoutAuth: { getState: () => ({ role: "ledare" }), onChange() {} },
+            GTScoutNavPreferences: { getVisiblePages: () => visiblePages }
         },
         document: {
             getElementById: element,
@@ -42,6 +44,12 @@ function loadHome({ withRecurrence = true, stored = {} } = {}) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "hem.js"), "utf8"), context);
     return { element, showWheels: wheels => yearWheelChange(wheels) };
 }
+
+test("home module cards place Utvecklingstrappa before Planeringar", () => {
+    const { element } = loadHome({ visiblePages: ["utvecklingstrappa", "planering"] });
+    const html = element("homeModules").innerHTML;
+    assert.ok(html.indexOf("Utvecklingstrappa") < html.indexOf("Planeringar"));
+});
 
 // Den 15:e i månaden ett givet antal månader framåt – alltid ett giltigt datum.
 function futureDate(monthsAhead) {

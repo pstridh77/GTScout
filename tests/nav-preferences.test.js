@@ -47,12 +47,12 @@ test("default pages for guest", () => {
 
 test("default pages for leader", () => {
     const nav = loadNavPreferences(null, "ledare");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "utvecklingstrappa"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]);
 });
 
 test("default pages for admin", () => {
     const nav = loadNavPreferences(null, "admin");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("admin")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("admin")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]);
 });
 
 test("stored pages override defaults", () => {
@@ -62,7 +62,7 @@ test("stored pages override defaults", () => {
 
 test("invalid stored pages fall back to defaults", () => {
     const nav = loadNavPreferences(JSON.stringify(["invalid", "pages"]), "ledare");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "utvecklingstrappa"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]);
 });
 
 test("corrupt stored pages fall back to defaults", () => {
@@ -78,7 +78,7 @@ test("stored pages are limited to what the role may see", () => {
 
 test("leader without scout access does not get scouter", () => {
     const nav = loadNavPreferences(null, "ledare", false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "utvecklingstrappa"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul"]);
 });
 
 test("stored scouter is hidden for leader without scout access", () => {
