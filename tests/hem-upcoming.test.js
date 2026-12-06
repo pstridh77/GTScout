@@ -47,10 +47,10 @@ function loadHome({ withRecurrence = true, stored = {}, visiblePages = [], openP
     return { element, showWheels: wheels => yearWheelChange(wheels) };
 }
 
-test("home module cards place Utvecklingstrappa before Planeringar", () => {
-    const { element } = loadHome({ visiblePages: ["utvecklingstrappa", "planering"] });
+test("home module cards follow saved navigation order", () => {
+    const { element } = loadHome({ visiblePages: ["planering", "utvecklingstrappa"] });
     const html = element("homeModules").innerHTML;
-    assert.ok(html.indexOf("Utvecklingstrappa") < html.indexOf("Planeringar"));
+    assert.ok(html.indexOf("Planeringar") < html.indexOf("Utvecklingstrappa"));
 });
 
 test("the empty home module card opens menu customization", () => {

@@ -4,13 +4,70 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null) {
+function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null, savedOrder = null, navLinks = []) {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "nav-preferences.js"), "utf8");
     const values = {
         gtscout_nav_preferences: stored,
+        gtscout_nav_order: savedOrder,
         gtscout_nav_lagerbal_added: migrated ? "1" : null
     };
     const checkboxes = (dialogTest?.selectedPages || []).map(value => ({ value, checked: true }));
+    const rowOrder = dialogTest?.orderedPages || ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"];
+    const list = {
+        children: [],
+        listeners: {},
+        addEventListener(type, callback) { this.listeners[type] = callback; },
+        querySelectorAll(selector) { return selector === "[data-nav-item]" ? this.children : []; },
+        appendChild(item) {
+            const currentIndex = this.children.indexOf(item);
+            if (currentIndex >= 0) this.children.splice(currentIndex, 1);
+            this.children.push(item);
+        },
+        insertBefore(item, reference) {
+            const currentIndex = this.children.indexOf(item);
+            if (currentIndex >= 0) this.children.splice(currentIndex, 1);
+            const referenceIndex = this.children.indexOf(reference);
+            this.children.splice(referenceIndex < 0 ? this.children.length : referenceIndex, 0, item);
+        }
+    };
+    const makeRow = id => {
+        const row = {
+            dataset: { navItem: id },
+            classList: { add() {}, remove() {} },
+            offsetHeight: 40,
+            getBoundingClientRect: () => ({ top: 0 }),
+            querySelector(selector) {
+                if (selector === "[data-nav-move='up']") return buttons.up;
+                if (selector === "[data-nav-move='down']") return buttons.down;
+                if (selector === "[data-nav-move=\"up\"]") return buttons.up;
+                if (selector === "[data-nav-move=\"down\"]") return buttons.down;
+                return null;
+            }
+        };
+        const makeButton = direction => {
+            const button = {
+                disabled: false,
+                focus() {},
+                dataset: { navMove: direction },
+                closest(selector) {
+                    if (selector === "[data-nav-move]") return button;
+                    if (selector === "[data-nav-item]") return row;
+                    return null;
+                }
+            };
+            return button;
+        };
+        const buttons = { up: makeButton("up"), down: makeButton("down") };
+        row.previousElementSibling = null;
+        Object.defineProperties(row, {
+            previousElementSibling: { get: () => list.children[list.children.indexOf(row) - 1] || null },
+            nextElementSibling: { get: () => list.children[list.children.indexOf(row) + 1] || null },
+            nextSibling: { get: () => list.children[list.children.indexOf(row) + 1] || null }
+        });
+        row.buttons = buttons;
+        return row;
+    };
+    list.children = rowOrder.map(makeRow);
     let saveHandler;
     const saveButton = {
         addEventListener(type, callback) { if (type === "click") saveHandler = callback; },
@@ -19,8 +76,8 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     const modal = {
         className: "", id: "", innerHTML: "",
         setAttribute() {}, addEventListener() {}, remove() {},
-        querySelector: selector => selector === "[data-nav-save]" ? saveButton : { addEventListener() {} },
-        querySelectorAll: () => checkboxes
+        querySelector: selector => selector === "[data-nav-save]" ? saveButton : selector === ".nav-preferences-list" ? list : { addEventListener() {} },
+        querySelectorAll: selector => selector === "input[type='checkbox']:checked" ? checkboxes.filter(checkbox => checkbox.checked) : checkboxes
     };
     const localStorage = {
         getItem: key => values[key] || null,
@@ -33,7 +90,7 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
             location: { reload: () => dialogTest?.onReload?.(values) }
         },
         document: {
-            querySelectorAll: () => [],
+            querySelectorAll: () => navLinks,
             getElementById: () => null,
             createElement: () => modal,
             body: { append() {} },
@@ -45,7 +102,17 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     });
     vm.runInContext(source, context);
     const nav = context.window.GTScoutNavPreferences;
-    return dialogTest ? { nav, save: () => saveButton.click() } : nav;
+    return dialogTest ? {
+        nav,
+        save: () => saveButton.click(),
+        modal,
+        list,
+        values,
+        moveUp(id) {
+            const row = list.children.find(item => item.dataset.navItem === id);
+            list.listeners.click({ target: row.buttons.up });
+        }
+    } : nav;
 }
 
 // Objekt från vm-kontexten har annan Object-prototyp – serialisera före deepEqual.
@@ -71,6 +138,65 @@ test("stored pages override defaults", () => {
     assert.deepEqual(roundTrip(nav.getVisiblePages("admin")), ["index", "planering"]);
 });
 
+test("stored page order is used for visible pages", () => {
+    const nav = loadNavPreferences(
+        JSON.stringify(["index", "marken", "planering"]),
+        "admin",
+        true,
+        true,
+        null,
+        JSON.stringify(["planering", "index", "marken"])
+    );
+    assert.deepEqual(roundTrip(nav.getVisiblePages("admin")), ["index", "planering", "marken"]);
+});
+
+test("Hem stays visible and first regardless of saved visibility and order", () => {
+    const nav = loadNavPreferences(
+        JSON.stringify(["planering", "marken"]),
+        "admin",
+        true,
+        true,
+        null,
+        JSON.stringify(["planering", "marken", "index"])
+    );
+    assert.deepEqual(roundTrip(nav.getVisiblePages("admin")), ["index", "planering", "marken"]);
+});
+
+test("applying preferences reorders each navigation link group", () => {
+    const parent = {
+        children: [],
+        appendChild(link) {
+            const index = this.children.indexOf(link);
+            if (index >= 0) this.children.splice(index, 1);
+            this.children.push(link);
+        }
+    };
+    const links = ["index", "marken", "planering"].map(id => {
+        const classes = new Set();
+        return {
+            dataset: { navPage: id },
+            parentElement: parent,
+            classList: {
+                add: name => classes.add(name),
+                remove: name => classes.delete(name),
+                contains: name => classes.has(name)
+            }
+        };
+    });
+    parent.children = [...links];
+    const nav = loadNavPreferences(
+        JSON.stringify(["index", "marken", "planering"]),
+        "admin",
+        true,
+        true,
+        null,
+        JSON.stringify(["planering", "index", "marken"]),
+        links
+    );
+    nav.applyNavVisibility("admin");
+    assert.deepEqual(parent.children.map(link => link.dataset.navPage), ["index", "planering", "marken"]);
+});
+
 test("invalid stored pages fall back to defaults", () => {
     const nav = loadNavPreferences(JSON.stringify(["invalid", "pages"]), "ledare");
     assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]);
@@ -94,7 +220,7 @@ test("leader without scout access does not get scouter", () => {
 
 test("stored scouter is hidden for leader without scout access", () => {
     const nav = loadNavPreferences(JSON.stringify(["marken", "scouter"]), "ledare", false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["marken"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken"]);
 });
 
 test("empty selection after role filter falls back to defaults", () => {
@@ -115,12 +241,12 @@ test("users can hide Märken while keeping Hem selected", () => {
 
 test("saving menu preferences reloads after persisting the selection", () => {
     let reloadCount = 0;
-    const selectedPages = ["index", "aktiviteter"];
+    const selectedPages = ["aktiviteter"];
     const { nav, save } = loadNavPreferences(null, "gast", true, true, {
         selectedPages,
         onReload: values => {
             reloadCount++;
-            assert.equal(values.gtscout_nav_preferences, JSON.stringify(selectedPages));
+            assert.equal(values.gtscout_nav_preferences, JSON.stringify(["index", ...selectedPages]));
         }
     });
     nav.openPreferencesDialog();
@@ -128,13 +254,28 @@ test("saving menu preferences reloads after persisting the selection", () => {
     assert.equal(reloadCount, 1);
 });
 
+test("menu rows can be moved accessibly and the new order is saved", () => {
+    const { nav, save, moveUp, list, modal, values } = loadNavPreferences(null, "gast", true, true, {
+        selectedPages: ["aktiviteter"]
+    });
+    nav.openPreferencesDialog();
+    assert.match(modal.innerHTML, /data-nav-drag-handle/);
+    assert.match(modal.innerHTML, /data-nav-move="up"/);
+    assert.doesNotMatch(modal.innerHTML, /data-nav-item="index"|type="checkbox" value="index"/);
+    moveUp("aktiviteter");
+    assert.equal(list.children[0].dataset.navItem, "aktiviteter");
+    save();
+    const savedOrder = JSON.parse(values.gtscout_nav_order);
+    assert.deepEqual(savedOrder.slice(0, 5), ["index", "aktiviteter", "marken", "lagerbal", "kokbok"]);
+});
+
 test("legacy preferences gain Lägerbål once without changing other choices", () => {
     const nav = loadNavPreferences(JSON.stringify(["marken", "planering"]), "ledare", true, false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["marken", "lagerbal", "planering"]);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["marken", "lagerbal"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "lagerbal", "planering"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "lagerbal"]);
 });
 
 test("users can hide Lägerbål after migration", () => {
     const nav = loadNavPreferences(JSON.stringify(["marken", "planering"]), "ledare");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["marken", "planering"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "planering"]);
 });

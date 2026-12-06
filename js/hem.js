@@ -252,8 +252,9 @@
     function renderModules() {
         const container = document.getElementById("homeModules");
         const role = window.GTScoutAuth?.getState?.().role || "gast";
-        const visible = new Set(window.GTScoutNavPreferences?.getVisiblePages(role) || []);
-        const modules = MODULES.filter(module => visible.has(module.id));
+        const visible = window.GTScoutNavPreferences?.getVisiblePages(role) || [];
+        const moduleById = new Map(MODULES.map(module => [module.id, module]));
+        const modules = visible.map(id => moduleById.get(id)).filter(Boolean);
         container.innerHTML = modules.length
             ? modules.map(module => `<a class="home-module-card" href="${module.href}">
                 <span class="home-module-icon">${module.icon}</span>

@@ -7,6 +7,7 @@
  */
 (function () {
     const STORAGE_KEY = "gtscout_nav_preferences";
+    const ORDER_KEY = "gtscout_nav_order";
     const LAGERBAL_MIGRATION_KEY = "gtscout_nav_lagerbal_added";
     const MARKEN_MIGRATION_KEY = "gtscout_nav_marken_migrated";
 
@@ -74,18 +75,61 @@
         }
     }
 
+    function getPageOrder() {
+        try {
+            const stored = JSON.parse(localStorage.getItem(ORDER_KEY));
+            if (!Array.isArray(stored)) return PAGES.map(page => page.id);
+            const valid = stored.filter(id => id !== "index" && PAGES.some(page => page.id === id));
+            return ["index", ...new Set([...valid, ...PAGES.map(page => page.id).filter(id => id !== "index")])];
+        } catch {
+            return PAGES.map(page => page.id);
+        }
+    }
+
+    function savePageOrder(pageIds, allowedPages) {
+        const allowed = new Set(allowedPages);
+        const order = getPageOrder();
+        const reordered = pageIds.filter(id => allowed.has(id));
+        let nextIndex = 0;
+        const merged = order.map(id => allowed.has(id) ? reordered[nextIndex++] : id);
+        try {
+            localStorage.setItem(ORDER_KEY, JSON.stringify(merged));
+        } catch (error) {
+            console.error("Kunde inte spara navigeringsordning", error);
+        }
+    }
+
     // Sparade val gäller bara inom det som rollen får se – en utloggad admin
     // blir gäst och ser bara gästsidor även om fler sidor sparats.
     function getVisiblePages(role) {
         const allowed = getAllowedPages(role);
         const stored = getStoredPages();
-        if (!stored) return allowed;
-        const visible = allowed.filter(id => stored.includes(id));
-        return visible.length ? visible : allowed;
+        const selected = new Set(stored || allowed);
+        const allowedSet = new Set(allowed);
+        const order = getPageOrder();
+        const visible = order.filter(id => id !== "index" && allowedSet.has(id) && selected.has(id));
+        if (visible.length || stored?.includes("index")) return ["index", ...visible];
+        return order.filter(id => allowedSet.has(id));
+    }
+
+    function applyNavOrder() {
+        const positions = new Map(getPageOrder().map((id, index) => [id, index]));
+        const groups = new Map();
+        document.querySelectorAll("[data-nav-page]").forEach(link => {
+            const parent = link.parentElement;
+            if (!parent) return;
+            if (!groups.has(parent)) groups.set(parent, []);
+            groups.get(parent).push(link);
+        });
+        groups.forEach((links, parent) => {
+            links.sort((left, right) => positions.get(left.dataset.navPage) - positions.get(right.dataset.navPage));
+            links.forEach(link => parent.appendChild(link));
+        });
     }
 
     function applyNavVisibility(role) {
         const visible = new Set(getVisiblePages(role));
+        applyNavOrder();
         document.querySelectorAll("[data-nav-page]").forEach(link => {
             const pageId = link.dataset.navPage;
             const isVisible = visible.has(pageId);
@@ -107,7 +151,12 @@
 
         const role = window.GTScoutAuth?.getState?.().role || "gast";
         const allowed = getAllowedPages(role);
+        const configurable = allowed.filter(id => id !== "index");
         const visible = new Set(getVisiblePages(role));
+        const pageById = new Map(PAGES.map(page => [page.id, page]));
+        const orderedPages = getPageOrder()
+            .filter(id => configurable.includes(id))
+            .map(id => pageById.get(id));
         const modal = document.createElement("div");
         modal.id = "navPreferencesModal";
         modal.className = "modal";
@@ -118,13 +167,20 @@
             <div class="modal-content">
                 <button class="close-popup" type="button" aria-label="Stäng">&times;</button>
                 <h2 id="navPreferencesTitle">Anpassa meny</h2>
-                <p class="modal-field-hint">Välj vilka sidor som ska synas i menyn. Ändringen sparas i den här webbläsaren.</p>
-                <div class="nav-preferences-list">
-                    ${PAGES.filter(page => allowed.includes(page.id)).map(page => `
-                        <label class="nav-preferences-item">
-                            <input type="checkbox" value="${page.id}" ${visible.has(page.id) ? "checked" : ""}>
-                            <span>${page.label}</span>
-                        </label>
+                <p class="modal-field-hint">Hem visas alltid först. Välj vilka övriga sidor som ska synas och ändra ordningen. Ändringen sparas i den här webbläsaren.</p>
+                <div class="nav-preferences-list" role="list" aria-label="Ordna sidor i menyn">
+                    ${orderedPages.map((page, index) => `
+                        <div class="nav-preferences-item" data-nav-item="${page.id}" role="listitem">
+                            <button class="nav-preferences-drag-handle" type="button" draggable="true" data-nav-drag-handle aria-label="Dra för att flytta ${page.label}" title="Dra för att ändra ordning">⠿</button>
+                            <label class="nav-preferences-choice">
+                                <input type="checkbox" value="${page.id}" ${visible.has(page.id) ? "checked" : ""}>
+                                <span>${page.label}</span>
+                            </label>
+                            <span class="nav-preferences-move-controls">
+                                <button class="nav-preferences-move" type="button" data-nav-move="up" aria-label="Flytta ${page.label} upp" ${index === 0 ? "disabled" : ""}>↑</button>
+                                <button class="nav-preferences-move" type="button" data-nav-move="down" aria-label="Flytta ${page.label} ned" ${index === orderedPages.length - 1 ? "disabled" : ""}>↓</button>
+                            </span>
+                        </div>
                     `).join("")}
                 </div>
                 <div class="modal-actions">
@@ -148,14 +204,68 @@
         modal.addEventListener("click", event => {
             if (event.target === modal) close();
         });
+        const list = modal.querySelector(".nav-preferences-list");
+        const updateMoveButtons = () => {
+            const items = [...list.querySelectorAll("[data-nav-item]")];
+            items.forEach((item, index) => {
+                const up = item.querySelector("[data-nav-move='up']");
+                const down = item.querySelector("[data-nav-move='down']");
+                if (up) up.disabled = index === 0;
+                if (down) down.disabled = index === items.length - 1;
+            });
+        };
+        list.addEventListener("click", event => {
+            const button = event.target.closest("[data-nav-move]");
+            if (!button) return;
+            const item = button.closest("[data-nav-item]");
+            const sibling = button.dataset.navMove === "up" ? item.previousElementSibling : item.nextElementSibling;
+            if (!sibling) return;
+            if (button.dataset.navMove === "up") list.insertBefore(item, sibling);
+            else list.insertBefore(sibling, item);
+            updateMoveButtons();
+            item.querySelector(`[data-nav-move="${button.dataset.navMove}"]`)?.focus();
+        });
+        let draggedItem = null;
+        list.addEventListener("dragstart", event => {
+            const handle = event.target.closest("[data-nav-drag-handle]");
+            if (!handle) return;
+            draggedItem = handle.closest("[data-nav-item]");
+            if (!draggedItem) return;
+            draggedItem.classList.add("is-dragging");
+            if (event.dataTransfer) {
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", draggedItem.dataset.navItem);
+            }
+        });
+        list.addEventListener("dragover", event => {
+            const target = event.target.closest("[data-nav-item]");
+            if (!draggedItem || !target || target === draggedItem) return;
+            event.preventDefault();
+            const insertAfter = event.clientY > target.getBoundingClientRect().top + target.offsetHeight / 2;
+            list.insertBefore(draggedItem, insertAfter ? target.nextSibling : target);
+            updateMoveButtons();
+        });
+        list.addEventListener("dragend", () => {
+            draggedItem?.classList.remove("is-dragging");
+            draggedItem = null;
+            updateMoveButtons();
+        });
+        updateMoveButtons();
         modal.querySelector("[data-nav-reset]").addEventListener("click", () => {
             modal.querySelectorAll("input[type='checkbox']").forEach(checkbox => {
                 checkbox.checked = true;
             });
+            const defaultPositions = new Map(PAGES.map((page, index) => [page.id, index]));
+            [...list.querySelectorAll("[data-nav-item]")]
+                .sort((left, right) => defaultPositions.get(left.dataset.navItem) - defaultPositions.get(right.dataset.navItem))
+                .forEach(item => list.appendChild(item));
+            updateMoveButtons();
         });
         modal.querySelector("[data-nav-save]").addEventListener("click", () => {
-            const selected = [...modal.querySelectorAll("input[type='checkbox']:checked")].map(checkbox => checkbox.value);
+            const selected = ["index", ...[...modal.querySelectorAll("input[type='checkbox']:checked")].map(checkbox => checkbox.value)];
+            const order = [...list.querySelectorAll("[data-nav-item]")].map(item => item.dataset.navItem);
             savePages(selected);
+            savePageOrder(order, configurable);
             applyNavVisibility(role);
             close();
             window.location.reload();

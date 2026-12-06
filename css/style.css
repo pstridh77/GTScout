@@ -6232,9 +6232,18 @@ select:focus {
 .modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
 
 .nav-preferences-list { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
-.nav-preferences-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #d0d7de; border-radius: 8px; cursor: pointer; }
+.nav-preferences-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid #d0d7de; border-radius: 8px; }
 .nav-preferences-item:hover { background: #f6f8fa; }
-.nav-preferences-item input { margin: 0; }
+.nav-preferences-item.is-dragging { opacity: 0.5; }
+.nav-preferences-choice { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; cursor: pointer; }
+.nav-preferences-choice input { margin: 0; }
+.nav-preferences-drag-handle,
+.nav-preferences-move { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #31516b; font: inherit; cursor: pointer; }
+.nav-preferences-drag-handle { cursor: grab; touch-action: none; }
+.nav-preferences-drag-handle:active { cursor: grabbing; }
+.nav-preferences-move:disabled { opacity: 0.35; cursor: default; }
+.nav-preferences-drag-handle:focus-visible,
+.nav-preferences-move:focus-visible { outline: 2px solid #286d60; outline-offset: 2px; }
 
 /* ── Startsidan (Hem) ────────────────────────────────────────────────────── */
 .home-page { margin: 34px 20px 54px; }
