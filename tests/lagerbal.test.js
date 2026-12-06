@@ -573,3 +573,13 @@ test("all module pages include role-gated Scouter and Administration links", () 
         }
     }
 });
+
+test("all module menus have one menu customization item under Visa", () => {
+    const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
+        const visa = html.match(/<details\b[^>]*>\s*<summary class="planning-menu-section-label">Visa<\/summary>[\s\S]*?<\/details>/)?.[0] || "";
+        assert.equal((html.match(/data-nav-preferences/g) || []).length, 1, page);
+        assert.equal((visa.match(/data-nav-preferences/g) || []).length, 1, `${page}: Visa section`);
+    }
+});
