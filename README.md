@@ -16,6 +16,10 @@ Projektet innehåller:
 
 Utvecklas med HTML, CSS och JavaScript.
 
+## Navigering
+
+Under **Visa → Anpassa meny** väljer du vilka sidor som visas på Hem och i flikarna och vilken ordning de har. Bortvalda sidor som du har behörighet till finns fortfarande i hamburgermenyn under **Övriga sidor**, som är ihopfälld från början. Att besöka en sådan sida ändrar inte valet. Inställningen sparas i webbläsaren.
+
 ## Märken
 
 Märkesbiblioteket visar hela katalogen med sökning och filter. Under **Visa** finns **Målgruppsvy** för att gruppera märkena. Standardplaneringarnas märken visas i **Funktioner → Utvecklingstrappa**, inte som ett separat val i märkesbiblioteket.

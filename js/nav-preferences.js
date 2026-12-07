@@ -127,15 +127,50 @@
         });
     }
 
+    function applyMenuVisibility(visible, allowed) {
+        const positions = new Map(getPageOrder().map((id, index) => [id, index]));
+        document.querySelectorAll(".site-menu-dropdown, .planning-actions-dropdown").forEach(menu => {
+            const navigation = menu.querySelector(".site-menu-section");
+            if (!navigation || !navigation.querySelector("[data-nav-page]")) return;
+
+            let otherPages = navigation.querySelector(".site-menu-other-pages");
+            if (!otherPages) {
+                otherPages = document.createElement("details");
+                otherPages.className = "site-menu-other-pages";
+                const summary = document.createElement("summary");
+                summary.className = "planning-menu-section-label";
+                summary.textContent = "Övriga sidor";
+                otherPages.appendChild(summary);
+                navigation.appendChild(otherPages);
+            }
+
+            const links = [...navigation.querySelectorAll("[data-nav-page]")];
+            links.sort((left, right) => positions.get(left.dataset.navPage) - positions.get(right.dataset.navPage));
+            let hasOtherPages = false;
+            links.forEach(link => {
+                const isAllowed = allowed.has(link.dataset.navPage);
+                const isSelected = visible.has(link.dataset.navPage);
+                link.classList.toggle("hidden", !isAllowed);
+                delete link.dataset.navHiddenByPreferences;
+                if (isAllowed && isSelected) {
+                    navigation.insertBefore(link, otherPages);
+                } else {
+                    otherPages.appendChild(link);
+                    if (isAllowed) hasOtherPages = true;
+                }
+            });
+            otherPages.classList.toggle("hidden", !hasOtherPages);
+        });
+    }
+
     function applyNavVisibility(role) {
         const visible = new Set(getVisiblePages(role));
+        const allowed = new Set(getAllowedPages(role));
         applyNavOrder();
-        document.querySelectorAll("[data-nav-page]").forEach(link => {
+        document.querySelectorAll(".main-nav [data-nav-page]").forEach(link => {
             const pageId = link.dataset.navPage;
             const isVisible = visible.has(pageId);
-            // Dölj bara om sidan inte är aktiv (användaren står på den)
-            // och ta aldrig bort hidden på sidor som är dolda av rollbaserade skäl
-            if (!isVisible && !link.classList.contains("active")) {
+            if (!isVisible) {
                 link.classList.add("hidden");
                 link.dataset.navHiddenByPreferences = "true";
             } else if (isVisible && link.dataset.navHiddenByPreferences === "true") {
@@ -143,6 +178,7 @@
                 delete link.dataset.navHiddenByPreferences;
             }
         });
+        applyMenuVisibility(visible, allowed);
     }
 
     function openPreferencesDialog() {
@@ -167,7 +203,7 @@
             <div class="modal-content">
                 <button class="close-popup" type="button" aria-label="Stäng">&times;</button>
                 <h2 id="navPreferencesTitle">Anpassa meny</h2>
-                <p class="modal-field-hint">Hem visas alltid först. Välj vilka övriga sidor som ska synas och ändra ordningen. Ändringen sparas i den här webbläsaren.</p>
+                <p class="modal-field-hint">Hem visas alltid först. Välj vilka övriga sidor som ska synas på Hem och i flikarna och ändra ordningen. Bortvalda sidor finns under Övriga sidor i menyn. Ändringen sparas i den här webbläsaren.</p>
                 <div class="nav-preferences-list" role="list" aria-label="Ordna sidor i menyn">
                     ${orderedPages.map((page, index) => `
                         <div class="nav-preferences-item" data-nav-item="${page.id}" role="listitem">
