@@ -1,5 +1,5 @@
 /**
- * Startsidan "Hem" – översikt med nästa kommande händelser och genvägar
+ * Startsidan – översikt med nästa kommande händelser och genvägar
  * till de moduler användaren har valt att se i menyn.
  */
 (function () {

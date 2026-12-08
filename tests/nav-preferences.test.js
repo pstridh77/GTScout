@@ -11,7 +11,9 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
         gtscout_nav_order: savedOrder,
         gtscout_nav_lagerbal_added: migrated ? "1" : null
     };
-    const checkboxes = (dialogTest?.selectedPages || []).map(value => ({ value, checked: true }));
+    const selectedPages = new Set(dialogTest?.selectedPages || []);
+    const checkboxes = ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]
+        .map(value => ({ value, checked: selectedPages.has(value) }));
     const rowOrder = dialogTest?.orderedPages || ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"];
     const list = {
         children: [],
@@ -73,10 +75,15 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
         addEventListener(type, callback) { if (type === "click") saveHandler = callback; },
         click() { saveHandler?.(); }
     };
+    let resetHandler;
+    const resetButton = {
+        addEventListener(type, callback) { if (type === "click") resetHandler = callback; },
+        click() { resetHandler?.(); }
+    };
     const modal = {
         className: "", id: "", innerHTML: "",
         setAttribute() {}, addEventListener() {}, remove() {},
-        querySelector: selector => selector === "[data-nav-save]" ? saveButton : selector === ".nav-preferences-list" ? list : { addEventListener() {} },
+        querySelector: selector => selector === "[data-nav-save]" ? saveButton : selector === "[data-nav-reset]" ? resetButton : selector === ".nav-preferences-list" ? list : { addEventListener() {} },
         querySelectorAll: selector => selector === "input[type='checkbox']:checked" ? checkboxes.filter(checkbox => checkbox.checked) : checkboxes
     };
     const localStorage = {
@@ -110,6 +117,8 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     return dialogTest ? {
         nav,
         save: () => saveButton.click(),
+        reset: () => resetButton.click(),
+        checkboxes,
         modal,
         list,
         values,
@@ -169,19 +178,19 @@ function makeMenu(ids) {
     };
 }
 
-test("default pages for guest", () => {
+test("default pages for guest show the primary navigation", () => {
     const nav = loadNavPreferences(null, "gast");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("gast")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("gast")), ["index", "aktiviteter", "marken", "lagerbal"]);
 });
 
-test("default pages for leader", () => {
+test("default pages for leader show the primary navigation", () => {
     const nav = loadNavPreferences(null, "ledare");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("ledare")), ["index", "planering", "aktiviteter", "marken"]);
 });
 
-test("default pages for admin", () => {
+test("default pages for admin show the primary navigation", () => {
     const nav = loadNavPreferences(null, "admin");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("admin")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("admin")), ["index", "planering", "aktiviteter", "marken"]);
 });
 
 test("stored pages override defaults", () => {
@@ -201,7 +210,7 @@ test("stored page order is used for visible pages", () => {
     assert.deepEqual(roundTrip(nav.getVisiblePages("admin")), ["index", "planering", "marken"]);
 });
 
-test("Hem stays visible and first regardless of saved visibility and order", () => {
+test("Start stays visible and first regardless of saved visibility and order", () => {
     const nav = loadNavPreferences(
         JSON.stringify(["planering", "marken"]),
         "admin",
@@ -248,7 +257,7 @@ test("applying preferences reorders each navigation link group", () => {
     assert.deepEqual(parent.children.map(link => link.dataset.navPage), ["index", "planering", "marken"]);
 });
 
-test("unselected allowed pages move into the collapsed menu without appearing as tabs", () => {
+test("menu groups show every allowed page independently of the visible tabs", () => {
     const menu = makeMenu(["index", "marken", "aktiviteter", "planering", "scouter", "admin"]);
     const tab = makeMenuElement("a", "marken", ["active"]);
     const nav = loadNavPreferences(
@@ -263,48 +272,66 @@ test("unselected allowed pages move into the collapsed menu without appearing as
     );
     nav.applyNavVisibility("ledare");
 
-    const other = menu.navigation.querySelector(".site-menu-other-pages");
-    assert.ok(other);
-    assert.notEqual(other.open, true);
-    assert.equal(other.classList.contains("hidden"), false);
-    assert.deepEqual(menu.navigation.children.filter(child => child.dataset.navPage).map(link => link.dataset.navPage), ["index", "aktiviteter"]);
-    assert.deepEqual(other.querySelectorAll("[data-nav-page]").filter(link => !link.classList.contains("hidden")).map(link => link.dataset.navPage), ["planering", "marken"]);
-    assert.equal(other.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "scouter").classList.contains("hidden"), true);
-    assert.equal(other.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "admin").classList.contains("hidden"), true);
+    assert.equal(menu.navigation.querySelector(".site-menu-other-pages"), null);
+    assert.deepEqual(menu.navigation.children.filter(child => child.dataset.navPage).map(link => link.dataset.navPage), ["index"]);
+    const planning = menu.navigation.children.find(child => child.dataset.navCategory === "planning");
+    assert.deepEqual(planning.querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["planering"]);
+    const materials = menu.navigation.children.find(child => child.dataset.navCategory === "materials");
+    assert.deepEqual(materials.querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["marken", "aktiviteter"]);
+    const scouts = menu.navigation.children.find(child => child.dataset.navCategory === "scouts");
+    assert.equal(scouts.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "scouter").classList.contains("hidden"), true);
+    const admin = menu.navigation.children.find(child => child.dataset.navCategory === "admin");
+    assert.equal(admin.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "admin").classList.contains("hidden"), true);
     assert.equal(tab.classList.contains("hidden"), true);
     assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "aktiviteter"]);
 
     nav.applyNavVisibility("gast");
-    assert.deepEqual(other.querySelectorAll("[data-nav-page]").filter(link => !link.classList.contains("hidden")).map(link => link.dataset.navPage), ["marken"]);
-    assert.equal(menu.navigation.querySelectorAll(".site-menu-other-pages").length, 1);
+    assert.equal(planning.classList.contains("hidden"), true);
+    assert.deepEqual(materials.querySelectorAll("[data-nav-page]").filter(link => !link.classList.contains("hidden")).map(link => link.dataset.navPage), ["marken", "aktiviteter"]);
 });
 
-test("the other pages section is hidden when no permitted pages are unselected", () => {
+test("selected pages are grouped by planning, scout materials, and role", () => {
+    const menu = makeMenu(["index", "planering", "arrangemang", "arshjul", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "scouter", "admin"]);
+    const selected = ["index", "planering", "arrangemang", "arshjul", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "scouter", "admin"];
+    const nav = loadNavPreferences(JSON.stringify(selected), "admin", true, true, null, null, [], [menu]);
+    nav.applyNavVisibility("admin");
+
+    const categories = new Map(menu.navigation.children.filter(child => child.dataset.navCategory).map(group => [group.dataset.navCategory, group]));
+    assert.deepEqual(categories.get("planning").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["planering", "arrangemang", "arshjul"]);
+    assert.deepEqual(categories.get("materials").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["aktiviteter", "marken", "lagerbal", "kokbok", "utvecklingstrappa"]);
+    assert.deepEqual(categories.get("scouts").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["scouter"]);
+    assert.deepEqual(categories.get("admin").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["admin"]);
+});
+
+test("menu categories hide pages the role cannot access", () => {
     const menu = makeMenu(["index", "marken", "aktiviteter", "lagerbal", "kokbok", "admin"]);
     const nav = loadNavPreferences(null, "gast", true, true, null, null, [], [menu]);
     nav.applyNavVisibility("gast");
-    assert.equal(menu.navigation.querySelector(".site-menu-other-pages").classList.contains("hidden"), true);
+    assert.equal(menu.navigation.querySelector(".site-menu-other-pages"), null);
+    assert.equal(menu.navigation.children.find(child => child.dataset.navCategory === "materials").classList.contains("hidden"), false);
+    assert.equal(menu.navigation.children.find(child => child.dataset.navCategory === "planning").classList.contains("hidden"), true);
+    assert.equal(menu.navigation.children.find(child => child.dataset.navCategory === "admin").classList.contains("hidden"), true);
 });
 
 test("invalid stored pages fall back to defaults", () => {
     const nav = loadNavPreferences(JSON.stringify(["invalid", "pages"]), "ledare");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "aktiviteter", "marken"]);
 });
 
 test("corrupt stored pages fall back to defaults", () => {
     const nav = loadNavPreferences("not json", "gast");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter", "marken", "lagerbal"]);
 });
 
 test("stored pages are limited to what the role may see", () => {
     const allPages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
     const nav = loadNavPreferences(JSON.stringify(allPages), "gast");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter", "marken", "lagerbal", "kokbok"]);
 });
 
 test("leader without scout access does not get scouter", () => {
     const nav = loadNavPreferences(null, "ledare", false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "aktiviteter", "marken"]);
 });
 
 test("stored scouter is hidden for leader without scout access", () => {
@@ -314,15 +341,15 @@ test("stored scouter is hidden for leader without scout access", () => {
 
 test("empty selection after role filter falls back to defaults", () => {
     const nav = loadNavPreferences(JSON.stringify(["planering"]), "gast");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "aktiviteter", "lagerbal", "kokbok"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter", "marken", "lagerbal"]);
 });
 
-test("old stored index is migrated to both hem and marken", () => {
+test("old stored index is migrated to both Start and Märken", () => {
     const nav = loadNavPreferences(JSON.stringify(["index", "aktiviteter"]), "gast", true, false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "aktiviteter", "lagerbal"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter", "marken", "lagerbal"]);
 });
 
-test("users can hide Märken while keeping Hem selected", () => {
+test("users can hide Märken while keeping Start selected", () => {
     const nav = loadNavPreferences(JSON.stringify(["index", "aktiviteter"]), "gast");
     assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter"]);
     assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter"]);
@@ -343,6 +370,15 @@ test("saving menu preferences reloads after persisting the selection", () => {
     assert.equal(reloadCount, 1);
 });
 
+test("resetting menu preferences restores the compact role defaults", () => {
+    const { nav, reset, checkboxes } = loadNavPreferences(null, "ledare", true, true, {
+        selectedPages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]
+    });
+    nav.openPreferencesDialog();
+    reset();
+    assert.deepEqual(checkboxes.filter(checkbox => checkbox.checked).map(checkbox => checkbox.value).sort(), ["aktiviteter", "marken", "planering"]);
+});
+
 test("menu rows can be moved accessibly and the new order is saved", () => {
     const { nav, save, moveUp, list, modal, values } = loadNavPreferences(null, "gast", true, true, {
         selectedPages: ["aktiviteter"]
@@ -355,16 +391,16 @@ test("menu rows can be moved accessibly and the new order is saved", () => {
     assert.equal(list.children[0].dataset.navItem, "aktiviteter");
     save();
     const savedOrder = JSON.parse(values.gtscout_nav_order);
-    assert.deepEqual(savedOrder.slice(0, 5), ["index", "aktiviteter", "marken", "lagerbal", "kokbok"]);
+    assert.deepEqual(savedOrder.filter(id => ["index", "aktiviteter", "marken", "lagerbal", "kokbok"].includes(id)), ["index", "aktiviteter", "marken", "lagerbal", "kokbok"]);
 });
 
 test("legacy preferences gain Lägerbål once without changing other choices", () => {
     const nav = loadNavPreferences(JSON.stringify(["marken", "planering"]), "ledare", true, false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "lagerbal", "planering"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "marken", "lagerbal"]);
     assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "marken", "lagerbal"]);
 });
 
 test("users can hide Lägerbål after migration", () => {
     const nav = loadNavPreferences(JSON.stringify(["marken", "planering"]), "ledare");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "marken", "planering"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "marken"]);
 });

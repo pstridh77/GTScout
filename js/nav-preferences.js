@@ -12,20 +12,31 @@
     const MARKEN_MIGRATION_KEY = "gtscout_nav_marken_migrated";
 
     const PAGES = [
-        { id: "index", label: "Hem" },
-        { id: "marken", label: "Märken" },
+        { id: "index", label: "Start" },
+        { id: "planering", label: "Planeringar" },
         { id: "aktiviteter", label: "Aktiviteter" },
+        { id: "marken", label: "Märken" },
+        { id: "arrangemang", label: "Arrangemang" },
+        { id: "arshjul", label: "Årshjul" },
         { id: "lagerbal", label: "Lägerbål" },
         { id: "kokbok", label: "Recept" },
         { id: "utvecklingstrappa", label: "Utvecklingstrappa" },
-        { id: "planering", label: "Planeringar" },
-        { id: "arrangemang", label: "Arrangemang" },
-        { id: "arshjul", label: "Årshjul" },
         { id: "scouter", label: "Scouter" },
         { id: "admin", label: "Administration" }
     ];
+    const MENU_GROUPS = [
+        { id: "planning", label: "Planering", pages: ["planering", "arrangemang", "arshjul"] },
+        { id: "materials", label: "Scoutmaterial", pages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa"] },
+        { id: "scouts", label: "Kår", pages: ["scouter"] },
+        { id: "admin", label: "Administration", pages: ["admin"] }
+    ];
 
     const DEFAULTS = {
+        gast: ["index", "aktiviteter", "marken", "lagerbal"],
+        ledare: ["index", "planering", "aktiviteter", "marken"],
+        admin: ["index", "planering", "aktiviteter", "marken"]
+    };
+    const ROLE_PAGES = {
         gast: ["index", "marken", "aktiviteter", "lagerbal", "kokbok"],
         ledare: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"],
         admin: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]
@@ -38,7 +49,7 @@
     // Rollens tak – sidor som rollen maximalt får se. Scouter kräver dessutom scoutbehörighet.
     function getAllowedPages(role) {
         const canAccessScouts = Boolean(window.GTScoutAuth?.canReadScouts?.());
-        return getDefaultPages(role).filter(id => id !== "scouter" || canAccessScouts);
+        return (ROLE_PAGES[role] || ROLE_PAGES.gast).filter(id => id !== "scouter" || canAccessScouts);
     }
 
     function getStoredPages() {
@@ -104,12 +115,12 @@
     function getVisiblePages(role) {
         const allowed = getAllowedPages(role);
         const stored = getStoredPages();
-        const selected = new Set(stored || allowed);
+        const selected = new Set(stored || getDefaultPages(role));
         const allowedSet = new Set(allowed);
         const order = getPageOrder();
         const visible = order.filter(id => id !== "index" && allowedSet.has(id) && selected.has(id));
         if (visible.length || stored?.includes("index")) return ["index", ...visible];
-        return order.filter(id => allowedSet.has(id));
+        return getDefaultPages(role).filter(id => allowedSet.has(id));
     }
 
     function applyNavOrder() {
@@ -127,39 +138,48 @@
         });
     }
 
-    function applyMenuVisibility(visible, allowed) {
+    function applyMenuVisibility(allowed) {
         const positions = new Map(getPageOrder().map((id, index) => [id, index]));
         document.querySelectorAll(".site-menu-dropdown, .planning-actions-dropdown").forEach(menu => {
             const navigation = menu.querySelector(".site-menu-section");
             if (!navigation || !navigation.querySelector("[data-nav-page]")) return;
 
-            let otherPages = navigation.querySelector(".site-menu-other-pages");
-            if (!otherPages) {
-                otherPages = document.createElement("details");
-                otherPages.className = "site-menu-other-pages";
-                const summary = document.createElement("summary");
-                summary.className = "planning-menu-section-label";
-                summary.textContent = "Övriga sidor";
-                otherPages.appendChild(summary);
-                navigation.appendChild(otherPages);
-            }
+            const groups = MENU_GROUPS.map(definition => {
+                let group = [...navigation.children].find(child => child.dataset.navCategory === definition.id);
+                if (!group) {
+                    group = document.createElement("details");
+                    group.className = "site-menu-category";
+                    group.dataset.navCategory = definition.id;
+                    group.open = true;
+                    const summary = document.createElement("summary");
+                    summary.className = "planning-menu-section-label";
+                    summary.textContent = definition.label;
+                    group.appendChild(summary);
+                    navigation.appendChild(group);
+                }
+                return { ...definition, element: group };
+            });
+            const pageGroups = new Map(groups.flatMap(group => group.pages.map(id => [id, group.element])));
 
             const links = [...navigation.querySelectorAll("[data-nav-page]")];
             links.sort((left, right) => positions.get(left.dataset.navPage) - positions.get(right.dataset.navPage));
-            let hasOtherPages = false;
+            const allowedByGroup = new Map(groups.map(group => [group.id, false]));
             links.forEach(link => {
                 const isAllowed = allowed.has(link.dataset.navPage);
-                const isSelected = visible.has(link.dataset.navPage);
                 link.classList.toggle("hidden", !isAllowed);
                 delete link.dataset.navHiddenByPreferences;
-                if (isAllowed && isSelected) {
-                    navigation.insertBefore(link, otherPages);
+                if (link.dataset.navPage === "index") {
+                    navigation.insertBefore(link, groups[0].element);
                 } else {
-                    otherPages.appendChild(link);
-                    if (isAllowed) hasOtherPages = true;
+                    const group = groups.find(item => item.pages.includes(link.dataset.navPage));
+                    const target = pageGroups.get(link.dataset.navPage);
+                    if (target) {
+                        target.appendChild(link);
+                        if (isAllowed) allowedByGroup.set(group.id, true);
+                    }
                 }
             });
-            otherPages.classList.toggle("hidden", !hasOtherPages);
+            groups.forEach(group => group.element.classList.toggle("hidden", !allowedByGroup.get(group.id)));
         });
     }
 
@@ -178,7 +198,7 @@
                 delete link.dataset.navHiddenByPreferences;
             }
         });
-        applyMenuVisibility(visible, allowed);
+        applyMenuVisibility(allowed);
     }
 
     function openPreferencesDialog() {
@@ -203,7 +223,7 @@
             <div class="modal-content">
                 <button class="close-popup" type="button" aria-label="Stäng">&times;</button>
                 <h2 id="navPreferencesTitle">Anpassa meny</h2>
-                <p class="modal-field-hint">Hem visas alltid först. Välj vilka övriga sidor som ska synas på Hem och i flikarna och ändra ordningen. Bortvalda sidor finns under Övriga sidor i menyn. Ändringen sparas i den här webbläsaren.</p>
+                <p class="modal-field-hint">Start visas alltid först. Välj vilka sidor som ska visas som genvägar på Start och i flikarna och ändra ordningen. Alla sidor du har behörighet till finns under Meny. Ändringen sparas i den här webbläsaren.</p>
                 <div class="nav-preferences-list" role="list" aria-label="Ordna sidor i menyn">
                     ${orderedPages.map((page, index) => `
                         <div class="nav-preferences-item" data-nav-item="${page.id}" role="listitem">
@@ -288,8 +308,9 @@
         });
         updateMoveButtons();
         modal.querySelector("[data-nav-reset]").addEventListener("click", () => {
+            const defaults = new Set(getDefaultPages(role));
             modal.querySelectorAll("input[type='checkbox']").forEach(checkbox => {
-                checkbox.checked = true;
+                checkbox.checked = defaults.has(checkbox.value);
             });
             const defaultPositions = new Map(PAGES.map((page, index) => [page.id, index]));
             [...list.querySelectorAll("[data-nav-item]")]

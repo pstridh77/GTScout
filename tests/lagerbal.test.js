@@ -551,7 +551,7 @@ test("all pages link to Utvecklingstrappa before Planeringar in both navigation 
     for (const page of pages) {
         const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
         const mainNav = html.match(/<nav class="main-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || "";
-        const menu = html.match(/<summary class="planning-menu-section-label">Navigering<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
+        const menu = html.match(/<summary class="planning-menu-section-label">Sidor<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
         for (const [name, navigation] of [["main", mainNav], ["menu", menu]]) {
             const ladderIndex = navigation.indexOf('data-nav-page="utvecklingstrappa"');
             const planningIndex = navigation.indexOf('data-nav-page="planering"');
@@ -566,7 +566,7 @@ test("all module pages include role-gated Scouter and Administration links", () 
     for (const page of pages) {
         const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
         const mainNav = html.match(/<nav class="main-nav"[^>]*>([\s\S]*?)<\/nav>/)?.[1] || "";
-        const menu = html.match(/<summary class="planning-menu-section-label">Navigering<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
+        const menu = html.match(/<summary class="planning-menu-section-label">Sidor<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
         for (const [name, navigation] of [["main", mainNav], ["menu", menu]]) {
             assert.match(navigation, /<a\b[^>]*data-nav-page="scouter"[^>]*data-scout-navigation[^>]*>Scouter<\/a>/, `${page} ${name}`);
             assert.match(navigation, /<a\b[^>]*data-nav-page="admin"[^>]*data-admin-panel[^>]*>Administration<\/a>/, `${page} ${name}`);
@@ -574,7 +574,7 @@ test("all module pages include role-gated Scouter and Administration links", () 
     }
 });
 
-test("only Hem has a menu customization item under Visa", () => {
+test("only Start has a menu customization item under Visa", () => {
     const home = fs.readFileSync(path.join(root, "index.html"), "utf8");
     const visa = home.match(/<details\b[^>]*>\s*<summary class="planning-menu-section-label">Visa<\/summary>[\s\S]*?<\/details>/)?.[0] || "";
     assert.equal((home.match(/data-nav-preferences/g) || []).length, 1);

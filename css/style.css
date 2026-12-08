@@ -4692,7 +4692,7 @@ select:focus {
 }
 
 .site-menu-section > .planning-menu-section-label,
-.site-menu-other-pages > .planning-menu-section-label {
+.site-menu-category > .planning-menu-section-label {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -4701,12 +4701,12 @@ select:focus {
 }
 
 .site-menu-section > .planning-menu-section-label::-webkit-details-marker,
-.site-menu-other-pages > .planning-menu-section-label::-webkit-details-marker {
+.site-menu-category > .planning-menu-section-label::-webkit-details-marker {
     display: none;
 }
 
 .site-menu-section > .planning-menu-section-label::after,
-.site-menu-other-pages > .planning-menu-section-label::after {
+.site-menu-category > .planning-menu-section-label::after {
     width: 7px;
     height: 7px;
     border-right: 1.5px solid currentColor;
@@ -4717,13 +4717,8 @@ select:focus {
 }
 
 .site-menu-section[open] > .planning-menu-section-label::after,
-.site-menu-other-pages[open] > .planning-menu-section-label::after {
+.site-menu-category[open] > .planning-menu-section-label::after {
     transform: rotate(45deg) translate(-2px, -2px);
-}
-
-.site-menu-other-pages .site-menu-item {
-    color: #536b7d;
-    font-weight: 500;
 }
 
 .site-menu-item[aria-current="page"] {
@@ -6260,7 +6255,7 @@ select:focus {
 .nav-preferences-drag-handle:focus-visible,
 .nav-preferences-move:focus-visible { outline: 2px solid #286d60; outline-offset: 2px; }
 
-/* ── Startsidan (Hem) ────────────────────────────────────────────────────── */
+/* ── Startsidan ─────────────────────────────────────────────────────────── */
 .home-page { margin: 34px 20px 54px; }
 .home-section { margin-top: 28px; }
 .home-section h2 { margin: 0 0 12px; font-size: 1.15rem; color: #153c4a; }
