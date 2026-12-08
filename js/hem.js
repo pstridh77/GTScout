@@ -263,7 +263,7 @@
                     <span class="home-module-description">${escapeHtml(module.description)}</span>
                 </div>
             </a>`).join("")
-            : `<button class="home-empty home-empty--action" type="button" data-home-nav-preferences>Inga moduler valda. Klicka här för att anpassa menyn och välja vilka sidor som ska synas.</button>`;
+            : `<button class="home-empty home-empty--action" type="button" data-home-nav-preferences>Inga genvägar valda. Klicka här för att anpassa Start.</button>`;
     }
 
     function renderHeader() {
@@ -275,14 +275,12 @@
             : "Du är inte inloggad – data sparas bara i den här webbläsaren.";
     }
 
-    function openUpcomingSettings() {
-        const modal = document.getElementById("homeUpcomingModal");
-        const list = document.getElementById("homeUpcomingLevels");
+    function renderUpcomingSettings(container) {
         const available = getAvailableLevels();
         const selected = new Set(getSelectedLevels());
         const selectedTypes = new Set(getSelectedTypes());
         const selectedWheels = new Set(getSelectedWheels());
-        list.innerHTML = `
+        container.innerHTML = `
             <div class="home-upcoming-settings-section">
                 <label class="modal-field">
                     <span>Antal händelser</span>
@@ -309,23 +307,48 @@
                 </div>
             </div>
         `;
-        // Gråa ut undersektioner när typen är bortvald
         const updateSectionState = () => {
-            const meetingsChecked = list.querySelector('input[data-type="meetings"]')?.checked;
-            const yearwheelChecked = list.querySelector('input[data-type="yearwheel"]')?.checked;
-            list.querySelector('[data-section="meetings"] .home-upcoming-settings-children')?.classList.toggle("home-upcoming-settings-children--disabled", !meetingsChecked);
-            list.querySelector('[data-section="yearwheel"] .home-upcoming-settings-children')?.classList.toggle("home-upcoming-settings-children--disabled", !yearwheelChecked);
+            const meetingsChecked = container.querySelector('input[data-type="meetings"]')?.checked;
+            const yearwheelChecked = container.querySelector('input[data-type="yearwheel"]')?.checked;
+            container.querySelector('[data-section="meetings"] .home-upcoming-settings-children')?.classList.toggle("home-upcoming-settings-children--disabled", !meetingsChecked);
+            container.querySelector('[data-section="yearwheel"] .home-upcoming-settings-children')?.classList.toggle("home-upcoming-settings-children--disabled", !yearwheelChecked);
         };
-        list.querySelectorAll('input[data-type]').forEach(checkbox => {
+        container.querySelectorAll('input[data-type]').forEach(checkbox => {
             checkbox.addEventListener("change", updateSectionState);
         });
         updateSectionState();
-        modal.classList.remove("hidden");
     }
 
-    function closeUpcomingSettings() {
-        document.getElementById("homeUpcomingModal").classList.add("hidden");
+    function resetUpcomingSettings(modal) {
+        const container = modal.querySelector("[data-home-upcoming-settings]");
+        container.querySelectorAll('input[type="checkbox"]').forEach(checkbox => {
+            checkbox.checked = true;
+        });
+        const count = modal.querySelector("#homeUpcomingCount");
+        if (count) count.value = "4";
+        const meetingsChecked = container.querySelector('input[data-type="meetings"]')?.checked;
+        const yearwheelChecked = container.querySelector('input[data-type="yearwheel"]')?.checked;
+        container.querySelector('[data-section="meetings"] .home-upcoming-settings-children')?.classList.toggle("home-upcoming-settings-children--disabled", !meetingsChecked);
+        container.querySelector('[data-section="yearwheel"] .home-upcoming-settings-children')?.classList.toggle("home-upcoming-settings-children--disabled", !yearwheelChecked);
     }
+
+    function saveUpcomingSettings(modal) {
+        const container = modal.querySelector("[data-home-upcoming-settings]");
+        const selectedLevels = [...container.querySelectorAll("input[data-level]:checked")].map(checkbox => checkbox.value);
+        const selectedTypes = [...container.querySelectorAll("input[data-type]:checked")].map(checkbox => checkbox.value);
+        const selectedWheels = [...container.querySelectorAll("input[data-wheel]:checked")].map(checkbox => checkbox.value);
+        const count = Number(modal.querySelector("#homeUpcomingCount").value);
+        saveLevels(selectedLevels);
+        saveTypes(selectedTypes);
+        saveWheels(selectedWheels);
+        if (Number.isSafeInteger(count) && count >= 1 && count <= 20) saveCount(count);
+    }
+
+    window.GTScoutHomeSettings = {
+        renderUpcomingSettings,
+        resetUpcomingSettings,
+        saveUpcomingSettings
+    };
 
     function renderAll() {
         renderHeader();
@@ -333,40 +356,15 @@
         renderModules();
     }
 
-    document.getElementById("homeUpcomingSettingsBtn").addEventListener("click", openUpcomingSettings);
-    document.getElementById("homeUpcomingMenuSettingsBtn").addEventListener("click", openUpcomingSettings);
+    document.getElementById("homeUpcomingSettingsBtn").addEventListener("click", () => {
+        window.GTScoutNavPreferences.openPreferencesDialog("upcoming");
+    });
     document.getElementById("homeNavSettingsBtn").addEventListener("click", () => {
-        window.GTScoutNavPreferences.openPreferencesDialog();
+        window.GTScoutNavPreferences.openPreferencesDialog("pages");
     });
     document.getElementById("homeModules").addEventListener("click", event => {
         if (event.target.closest("[data-home-nav-preferences]")) {
-            window.GTScoutNavPreferences.openPreferencesDialog();
-        }
-    });
-    document.getElementById("closeHomeUpcomingModal").addEventListener("click", closeUpcomingSettings);
-    document.getElementById("homeUpcomingModal").addEventListener("click", event => {
-        if (event.target === event.currentTarget) closeUpcomingSettings();
-    });
-    document.getElementById("resetHomeUpcomingBtn").addEventListener("click", () => {
-        document.querySelectorAll("#homeUpcomingLevels input[type='checkbox']").forEach(checkbox => {
-            checkbox.checked = true;
-        });
-    });
-    document.getElementById("saveHomeUpcomingBtn").addEventListener("click", () => {
-        const selectedLevels = [...document.querySelectorAll("#homeUpcomingLevels input[data-level]:checked")].map(checkbox => checkbox.value);
-        const selectedTypes = [...document.querySelectorAll("#homeUpcomingLevels input[data-type]:checked")].map(checkbox => checkbox.value);
-        const selectedWheels = [...document.querySelectorAll("#homeUpcomingLevels input[data-wheel]:checked")].map(checkbox => checkbox.value);
-        const count = Number(document.getElementById("homeUpcomingCount").value);
-        saveLevels(selectedLevels);
-        saveTypes(selectedTypes);
-        saveWheels(selectedWheels);
-        if (Number.isSafeInteger(count) && count >= 1 && count <= 20) saveCount(count);
-        closeUpcomingSettings();
-        renderUpcoming();
-    });
-    document.addEventListener("keydown", event => {
-        if (event.key === "Escape" && !document.getElementById("homeUpcomingModal").classList.contains("hidden")) {
-            closeUpcomingSettings();
+            window.GTScoutNavPreferences.openPreferencesDialog("pages");
         }
     });
 

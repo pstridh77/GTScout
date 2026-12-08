@@ -19,7 +19,12 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
         children: [],
         listeners: {},
         addEventListener(type, callback) { this.listeners[type] = callback; },
-        querySelectorAll(selector) { return selector === "[data-nav-item]" ? this.children : []; },
+        querySelectorAll(selector) {
+            if (selector === "[data-nav-item]") return this.children;
+            if (selector === "input[type='checkbox']") return checkboxes;
+            if (selector === "input[type='checkbox']:checked") return checkboxes.filter(checkbox => checkbox.checked);
+            return [];
+        },
         appendChild(item) {
             const currentIndex = this.children.indexOf(item);
             if (currentIndex >= 0) this.children.splice(currentIndex, 1);
@@ -83,7 +88,7 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     const modal = {
         className: "", id: "", innerHTML: "",
         setAttribute() {}, addEventListener() {}, remove() {},
-        querySelector: selector => selector === "[data-nav-save]" ? saveButton : selector === "[data-nav-reset]" ? resetButton : selector === ".nav-preferences-list" ? list : { addEventListener() {} },
+        querySelector: selector => selector === "[data-nav-save]" ? saveButton : selector === "[data-nav-reset]" ? resetButton : selector === ".nav-preferences-list" ? list : selector === "[data-home-upcoming-settings]" ? {} : { addEventListener() {} },
         querySelectorAll: selector => selector === "input[type='checkbox']:checked" ? checkboxes.filter(checkbox => checkbox.checked) : checkboxes
     };
     const localStorage = {
@@ -94,6 +99,11 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     const context = vm.createContext({
         window: {
             GTScoutAuth: { getState: () => ({ role }), canReadScouts: () => canReadScouts },
+            GTScoutHomeSettings: {
+                renderUpcomingSettings: container => dialogTest?.onHomeRender?.(container),
+                resetUpcomingSettings: modal => dialogTest?.onHomeReset?.(modal),
+                saveUpcomingSettings: modal => dialogTest?.onHomeSave?.(modal)
+            },
             location: { reload: () => dialogTest?.onReload?.(values) }
         },
         document: {
@@ -357,9 +367,11 @@ test("users can hide Märken while keeping Start selected", () => {
 
 test("saving menu preferences reloads after persisting the selection", () => {
     let reloadCount = 0;
+    let homeSaveCount = 0;
     const selectedPages = ["aktiviteter"];
     const { nav, save } = loadNavPreferences(null, "gast", true, true, {
         selectedPages,
+        onHomeSave: () => { homeSaveCount++; },
         onReload: values => {
             reloadCount++;
             assert.equal(values.gtscout_nav_preferences, JSON.stringify(["index", ...selectedPages]));
@@ -368,15 +380,33 @@ test("saving menu preferences reloads after persisting the selection", () => {
     nav.openPreferencesDialog();
     save();
     assert.equal(reloadCount, 1);
+    assert.equal(homeSaveCount, 1);
+});
+
+test("the Start settings dialog includes both settings sections", () => {
+    let rendered = false;
+    const { nav, modal } = loadNavPreferences(null, "ledare", true, true, {
+        onHomeRender: () => { rendered = true; }
+    });
+    nav.openPreferencesDialog("upcoming");
+    assert.equal(rendered, true);
+    assert.match(modal.innerHTML, /Anpassa Start…/);
+    assert.match(modal.innerHTML, /id="homeSettingsPages"/);
+    assert.match(modal.innerHTML, /id="homeSettingsUpcoming"/);
+    assert.match(modal.innerHTML, /data-home-upcoming-settings/);
+    assert.match(modal.innerHTML, /data-nav-cancel/);
 });
 
 test("resetting menu preferences restores the compact role defaults", () => {
+    let homeResetCount = 0;
     const { nav, reset, checkboxes } = loadNavPreferences(null, "ledare", true, true, {
-        selectedPages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"]
+        selectedPages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"],
+        onHomeReset: () => { homeResetCount++; }
     });
     nav.openPreferencesDialog();
     reset();
     assert.deepEqual(checkboxes.filter(checkbox => checkbox.checked).map(checkbox => checkbox.value).sort(), ["aktiviteter", "marken", "planering"]);
+    assert.equal(homeResetCount, 1);
 });
 
 test("menu rows can be moved accessibly and the new order is saved", () => {

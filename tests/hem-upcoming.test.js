@@ -37,14 +37,18 @@ function loadHome({ withRecurrence = true, stored = {}, visiblePages = [], openP
             querySelectorAll: () => [],
             addEventListener() {}
         },
-        localStorage: { getItem: key => (key in stored ? stored[key] : null), setItem() {}, removeItem() {} },
+        localStorage: {
+            getItem: key => (key in stored ? stored[key] : null),
+            setItem: (key, value) => { stored[key] = value; },
+            removeItem: key => { delete stored[key]; }
+        },
         console
     });
     if (withRecurrence) {
         vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "arshjul-recurrence.js"), "utf8"), context);
     }
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "hem.js"), "utf8"), context);
-    return { element, showWheels: wheels => yearWheelChange(wheels) };
+    return { element, homeSettings: context.window.GTScoutHomeSettings, stored, showWheels: wheels => yearWheelChange(wheels) };
 }
 
 test("home module cards follow saved navigation order", () => {
@@ -53,7 +57,7 @@ test("home module cards follow saved navigation order", () => {
     assert.ok(html.indexOf("Planeringar") < html.indexOf("Utvecklingstrappa"));
 });
 
-test("the empty home module card opens menu customization", () => {
+test("the empty home module card opens Start settings", () => {
     let opened = false;
     const { element } = loadHome({ openPreferencesDialog: () => { opened = true; } });
     const modules = element("homeModules");
@@ -64,26 +68,87 @@ test("the empty home module card opens menu customization", () => {
     assert.equal(opened, true);
 });
 
-test("the module heading settings button opens menu customization", () => {
-    let opened = false;
-    const { element } = loadHome({ openPreferencesDialog: () => { opened = true; } });
+test("the module heading settings button opens Start settings at its section", () => {
+    let openedSection = null;
+    const { element } = loadHome({ openPreferencesDialog: section => { openedSection = section; } });
     element("homeNavSettingsBtn").dispatch("click");
-    assert.equal(opened, true);
+    assert.equal(openedSection, "pages");
 });
 
-test("the Visa menu item opens upcoming settings", () => {
-    const { element } = loadHome();
-    element("homeUpcomingMenuSettingsBtn").dispatch("click");
-    assert.match(element("homeUpcomingLevels").innerHTML, /Antal händelser/);
+test("the upcoming heading settings button opens Start settings at Kommande", () => {
+    let openedSection = null;
+    const { element } = loadHome({ openPreferencesDialog: section => { openedSection = section; } });
+    element("homeUpcomingSettingsBtn").dispatch("click");
+    assert.equal(openedSection, "upcoming");
 });
 
-test("home settings controls are placed with their headings and under Visa", () => {
+test("the shared upcoming section includes count and event filters", () => {
+    const { element, homeSettings } = loadHome();
+    homeSettings.renderUpcomingSettings(element("upcomingSettings"));
+    assert.match(element("upcomingSettings").innerHTML, /Antal händelser/);
+    assert.match(element("upcomingSettings").innerHTML, /Möten/);
+    assert.match(element("upcomingSettings").innerHTML, /Arrangemang/);
+    assert.match(element("upcomingSettings").innerHTML, /Årshjul/);
+});
+
+test("the shared reset and save actions handle upcoming filters and count", () => {
+    const { homeSettings, stored } = loadHome();
+    const inputs = [
+        { value: "meetings", checked: false, dataset: { type: "meetings" } },
+        { value: "arrangements", checked: false, dataset: { type: "arrangements" } },
+        { value: "yearwheel", checked: false, dataset: { type: "yearwheel" } },
+        { value: "Upptäckare", checked: false, dataset: { level: "Upptäckare" } },
+        { value: "wheel-1", checked: false, dataset: { wheel: "wheel-1" } }
+    ];
+    const makeChildren = () => ({ classList: { toggle() {} } });
+    const meetingChildren = makeChildren();
+    const wheelChildren = makeChildren();
+    const container = {
+        querySelectorAll(selector) {
+            if (selector === 'input[type="checkbox"]') return inputs;
+            if (selector === "input[data-level]:checked") return inputs.filter(input => input.dataset.level && input.checked);
+            if (selector === "input[data-type]:checked") return inputs.filter(input => input.dataset.type && input.checked);
+            if (selector === "input[data-wheel]:checked") return inputs.filter(input => input.dataset.wheel && input.checked);
+            return [];
+        },
+        querySelector(selector) {
+            if (selector === 'input[data-type="meetings"]') return inputs[0];
+            if (selector === 'input[data-type="yearwheel"]') return inputs[2];
+            if (selector.includes('data-section="meetings"')) return meetingChildren;
+            if (selector.includes('data-section="yearwheel"')) return wheelChildren;
+            return null;
+        }
+    };
+    const count = { value: "8" };
+    const modal = {
+        querySelector: selector => selector === "[data-home-upcoming-settings]" ? container : selector === "#homeUpcomingCount" ? count : null
+    };
+
+    homeSettings.resetUpcomingSettings(modal);
+    assert.ok(inputs.every(input => input.checked));
+    assert.equal(count.value, "4");
+
+    inputs.find(input => input.value === "arrangements").checked = false;
+    inputs.find(input => input.value === "Upptäckare").checked = false;
+    count.value = "7";
+    homeSettings.saveUpcomingSettings(modal);
+    assert.equal(stored.gtscout_home_upcoming_types, JSON.stringify(["meetings", "yearwheel"]));
+    assert.equal(stored.gtscout_home_upcoming_levels, JSON.stringify([]));
+    assert.equal(stored.gtscout_home_upcoming_wheels, JSON.stringify(["wheel-1"]));
+    assert.equal(stored.gtscout_home_upcoming_count, "7");
+});
+
+test("both home section buttons and the single Visa action open the shared settings", () => {
     const html = fs.readFileSync(path.join(__dirname, "..", "index.html"), "utf8");
     const moduleHeading = html.match(/<div class="home-section-heading">\s*<h2 id="homeModulesTitle">[^<]*<\/h2>[\s\S]*?<\/div>/)?.[0] || "";
+    const upcomingHeading = html.match(/<div class="home-section-heading">\s*<h2 id="homeUpcomingTitle">[^<]*<\/h2>[\s\S]*?<\/div>/)?.[0] || "";
     const visaSection = html.match(/<details class="site-menu-section">\s*<summary class="planning-menu-section-label">Visa<\/summary>([\s\S]*?)<\/details>/)?.[1] || "";
     assert.match(moduleHeading, /id="homeNavSettingsBtn"/);
-    assert.match(visaSection, /id="homeUpcomingMenuSettingsBtn"/);
+    assert.match(upcomingHeading, /id="homeUpcomingSettingsBtn"/);
     assert.match(visaSection, /data-nav-preferences/);
+    assert.match(visaSection, /Anpassa Start…/);
+    assert.equal((visaSection.match(/data-nav-preferences/g) || []).length, 1);
+    assert.doesNotMatch(html, /homeUpcomingMenuSettingsBtn|homeUpcomingModal/);
 });
 
 // Den 15:e i månaden ett givet antal månader framåt – alltid ett giltigt datum.
