@@ -182,10 +182,12 @@ function makeMenu(ids) {
     const navigation = makeMenuElement("details");
     navigation.appendChild(makeMenuElement("summary"));
     ids.forEach(id => navigation.appendChild(makeMenuElement("a", id)));
-    return {
-        navigation,
-        querySelector: selector => selector === ".site-menu-section" ? navigation : null
-    };
+    const menu = makeMenuElement("menu");
+    menu.navigation = navigation;
+    menu.appendChild(navigation);
+    const querySelector = menu.querySelector.bind(menu);
+    menu.querySelector = selector => selector === ".site-menu-section" ? navigation : querySelector(selector);
+    return menu;
 }
 
 test("default pages for guest show the primary navigation", () => {
@@ -283,7 +285,10 @@ test("menu groups show every allowed page independently of the visible tabs", ()
     nav.applyNavVisibility("ledare");
 
     assert.equal(menu.navigation.querySelector(".site-menu-other-pages"), null);
-    assert.deepEqual(menu.navigation.children.filter(child => child.dataset.navPage).map(link => link.dataset.navPage), ["index"]);
+    assert.deepEqual(menu.children.filter(child => child.dataset.navPage).map(link => link.dataset.navPage), ["index"]);
+    assert.equal(menu.children[0].dataset.navPage, "index");
+    assert.equal(menu.children[1], menu.navigation);
+    assert.equal(menu.children[0].classList.contains("hidden"), false);
     const planning = menu.navigation.children.find(child => child.dataset.navCategory === "planning");
     assert.equal(Boolean(planning.open), false);
     assert.deepEqual(planning.querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["planering"]);

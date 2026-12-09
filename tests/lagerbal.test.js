@@ -546,6 +546,18 @@ test("all pages link to Lägerbål in both navigation menus", () => {
     }
 });
 
+test("Start is always outside the collapsible page section", () => {
+    const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
+    for (const page of pages) {
+        const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
+        const start = html.indexOf('class="site-menu-item" data-nav-page="index"');
+        const section = html.indexOf('<details class="site-menu-section">');
+        assert.ok(start >= 0 && start < section, `${page}: Start must precede the collapsible section`);
+        const sectionEnd = html.indexOf("</details>", section);
+        assert.doesNotMatch(html.slice(section, sectionEnd), /data-nav-page="index"/, page);
+    }
+});
+
 test("all pages link to Utvecklingstrappa before Planeringar in both navigation menus", () => {
     const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
     for (const page of pages) {

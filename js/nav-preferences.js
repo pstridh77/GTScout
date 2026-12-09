@@ -160,7 +160,7 @@
             });
             const pageGroups = new Map(groups.flatMap(group => group.pages.map(id => [id, group.element])));
 
-            const links = [...navigation.querySelectorAll("[data-nav-page]")];
+            const links = [...menu.querySelectorAll("[data-nav-page]")];
             links.sort((left, right) => positions.get(left.dataset.navPage) - positions.get(right.dataset.navPage));
             const allowedByGroup = new Map(groups.map(group => [group.id, false]));
             links.forEach(link => {
@@ -168,7 +168,7 @@
                 link.classList.toggle("hidden", !isAllowed);
                 delete link.dataset.navHiddenByPreferences;
                 if (link.dataset.navPage === "index") {
-                    navigation.insertBefore(link, groups[0].element);
+                    menu.insertBefore(link, navigation);
                 } else {
                     const group = groups.find(item => item.pages.includes(link.dataset.navPage));
                     const target = pageGroups.get(link.dataset.navPage);
