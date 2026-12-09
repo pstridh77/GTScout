@@ -150,7 +150,6 @@
                     group = document.createElement("details");
                     group.className = "site-menu-category";
                     group.dataset.navCategory = definition.id;
-                    group.open = true;
                     const summary = document.createElement("summary");
                     summary.className = "planning-menu-section-label";
                     summary.textContent = definition.label;

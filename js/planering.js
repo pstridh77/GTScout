@@ -4286,27 +4286,10 @@ const planningActionsDropdown = document.getElementById("planningActionsDropdown
 const togglePlanningActivitiesBtn = document.getElementById("togglePlanningActivitiesBtn");
 const togglePlanningMeetingsBtn = document.getElementById("togglePlanningMeetingsBtn");
 const toggleArchivedPlanningsBtn = document.getElementById("toggleArchivedPlanningsBtn");
-function keepPlanningMenuSectionsExpandedOnDesktop() {
-    if (!planningActionsDropdown) return;
-    const shouldExpand = window.matchMedia("(min-width: 901px)").matches;
-    planningActionsDropdown.querySelectorAll(".site-menu-section:not(.site-menu-section--collapsed)").forEach(section => {
-        if (shouldExpand) section.open = true;
-    });
-}
-
-keepPlanningMenuSectionsExpandedOnDesktop();
 window.addEventListener("resize", () => {
-    keepPlanningMenuSectionsExpandedOnDesktop();
     updatePlanningStickyOffset();
 });
 requestAnimationFrame(updatePlanningStickyOffset);
-planningActionsDropdown?.querySelectorAll(".site-menu-section:not(.site-menu-section--collapsed)").forEach(section => {
-    section.addEventListener("toggle", () => {
-        if (window.matchMedia("(min-width: 901px)").matches && !section.open) {
-            section.open = true;
-        }
-    });
-});
 
 function updatePlanningStickyOffset() {
     const siteHeader = document.querySelector(".site-header");

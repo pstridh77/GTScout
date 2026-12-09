@@ -90,13 +90,4 @@
         }
     });
 
-    const sections = [...menu.querySelectorAll(".site-menu-section")];
-    function expandDesktopSections() {
-        if (window.matchMedia("(min-width: 901px)").matches) {
-            sections.forEach(section => { section.open = true; });
-        }
-    }
-    sections.forEach(section => section.addEventListener("toggle", expandDesktopSections));
-    window.addEventListener("resize", expandDesktopSections);
-    expandDesktopSections();
 })();
