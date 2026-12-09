@@ -18,7 +18,7 @@ Utvecklas med HTML, CSS och JavaScript.
 
 ## Navigering
 
-På Hem väljer du under **Visa → Anpassa Hem** vilka sidor som visas på Hem och i flikarna och vilken ordning de har. Bortvalda sidor som du har behörighet till finns fortfarande i hamburgermenyn under **Övriga sidor**, som är ihopfälld från början. Att besöka en sådan sida ändrar inte valet. Inställningen sparas i webbläsaren.
+På Hem väljer du under **Visa → Anpassa Hem** vilka sidor som visas på Hem och i flikarna och vilken ordning de har. Bortvalda sidor som du har behörighet till finns fortfarande i hamburgermenyn under **Navigering**, som alltid är utfälld. Att besöka en sådan sida ändrar inte valet. Inställningen sparas i webbläsaren.
 
 ## Märken
 

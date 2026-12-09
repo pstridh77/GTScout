@@ -169,6 +169,7 @@ function makeMenuElement(tag, id, classes = []) {
         querySelectorAll(selector) {
             const descendants = this.children.flatMap(child => [child, ...child.querySelectorAll("*")]);
             if (selector === "*") return descendants;
+            if (selector === "summary") return descendants.filter(child => child.tag === "summary");
             if (selector === "[data-nav-page]") return descendants.filter(child => child.dataset.navPage);
             if (selector === ".site-menu-other-pages") return descendants.filter(child => child.className === "site-menu-other-pages");
             return [];
@@ -285,6 +286,8 @@ test("menu groups show every allowed page independently of the visible tabs", ()
     nav.applyNavVisibility("ledare");
 
     assert.equal(menu.navigation.querySelector(".site-menu-other-pages"), null);
+    assert.equal(menu.navigation.open, true);
+    assert.equal(menu.navigation.children[0].textContent, "Navigering");
     assert.deepEqual(menu.children.filter(child => child.dataset.navPage).map(link => link.dataset.navPage), ["index"]);
     assert.equal(menu.children[0].dataset.navPage, "index");
     assert.equal(menu.children[1], menu.navigation);

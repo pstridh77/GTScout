@@ -143,6 +143,9 @@
         document.querySelectorAll(".site-menu-dropdown, .planning-actions-dropdown").forEach(menu => {
             const navigation = menu.querySelector(".site-menu-section");
             if (!navigation || !navigation.querySelector("[data-nav-page]")) return;
+            navigation.open = true;
+            const navigationLabel = navigation.querySelector("summary");
+            if (navigationLabel) navigationLabel.textContent = "Navigering";
 
             const groups = MENU_GROUPS.map(definition => {
                 let group = [...navigation.children].find(child => child.dataset.navCategory === definition.id);
