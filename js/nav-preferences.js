@@ -21,25 +21,27 @@
         { id: "lagerbal", label: "Lägerbål" },
         { id: "kokbok", label: "Recept" },
         { id: "utvecklingstrappa", label: "Utvecklingstrappa" },
+        { id: "ledardokument", label: "Ledardokument" },
         { id: "scouter", label: "Scouter" },
         { id: "admin", label: "Administration" }
     ];
     const MENU_GROUPS = [
         { id: "planning", label: "Planering", pages: ["planering", "arrangemang", "arshjul"] },
         { id: "materials", label: "Scoutmaterial", pages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa"] },
+        { id: "leader-support", label: "Ledarstöd", pages: ["ledardokument"] },
         { id: "scouts", label: "Kår", pages: ["scouter"] },
         { id: "admin", label: "Administration", pages: ["admin"] }
     ];
 
     const DEFAULTS = {
         gast: ["index", "aktiviteter", "marken", "lagerbal"],
-        ledare: ["index", "planering", "aktiviteter", "marken"],
-        admin: ["index", "planering", "aktiviteter", "marken"]
+        ledare: ["index", "planering", "aktiviteter", "marken", "ledardokument"],
+        admin: ["index", "planering", "aktiviteter", "marken", "ledardokument"]
     };
     const ROLE_PAGES = {
         gast: ["index", "marken", "aktiviteter", "lagerbal", "kokbok"],
-        ledare: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter"],
-        admin: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]
+        ledare: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "ledardokument"],
+        admin: ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "ledardokument", "admin"]
     };
 
     function getDefaultPages(role) {
@@ -188,6 +190,7 @@
     function applyNavVisibility(role) {
         const visible = new Set(getVisiblePages(role));
         const allowed = new Set(getAllowedPages(role));
+        ensureLeaderDocumentsNavigation();
         applyNavOrder();
         document.querySelectorAll(".main-nav [data-nav-page]").forEach(link => {
             const pageId = link.dataset.navPage;
@@ -201,6 +204,33 @@
             }
         });
         applyMenuVisibility(allowed);
+    }
+
+    function ensureLeaderDocumentsNavigation() {
+        const isCurrentPage = (window.location?.pathname || "").endsWith("/ledardokument.html");
+        document.querySelectorAll(".main-nav").forEach(nav => {
+            if (nav.querySelector("[data-nav-page='ledardokument']")) return;
+            const link = document.createElement("a");
+            link.href = "ledardokument.html";
+            link.className = isCurrentPage ? "nav-link active" : "nav-link";
+            link.dataset.navPage = "ledardokument";
+            link.textContent = "Ledardokument";
+            if (isCurrentPage) link.ariaCurrent = "page";
+            nav.appendChild(link);
+        });
+
+        document.querySelectorAll(".site-menu-dropdown, .planning-actions-dropdown").forEach(menu => {
+            const section = menu.querySelector(".site-menu-section");
+            if (!section || section.querySelector("[data-nav-page='ledardokument']")) return;
+            const link = document.createElement("a");
+            link.href = "ledardokument.html";
+            link.className = isCurrentPage ? "site-menu-item active" : "site-menu-item";
+            link.dataset.navPage = "ledardokument";
+            link.role = "menuitem";
+            link.textContent = "Ledardokument";
+            if (isCurrentPage) link.ariaCurrent = "page";
+            section.appendChild(link);
+        });
     }
 
     function openPreferencesDialog(section = "pages") {

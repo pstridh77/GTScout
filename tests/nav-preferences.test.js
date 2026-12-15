@@ -12,9 +12,9 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
         gtscout_nav_lagerbal_added: migrated ? "1" : null
     };
     const selectedPages = new Set(dialogTest?.selectedPages || []);
-    const checkboxes = ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"]
+    const checkboxes = ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "ledardokument", "admin"]
         .map(value => ({ value, checked: selectedPages.has(value) }));
-    const rowOrder = dialogTest?.orderedPages || ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "admin"];
+    const rowOrder = dialogTest?.orderedPages || ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa", "planering", "arrangemang", "arshjul", "scouter", "ledardokument", "admin"];
     const list = {
         children: [],
         listeners: {},
@@ -196,14 +196,14 @@ test("default pages for guest show the primary navigation", () => {
     assert.deepEqual(roundTrip(nav.getDefaultPages("gast")), ["index", "aktiviteter", "marken", "lagerbal"]);
 });
 
-test("default pages for leader show the primary navigation", () => {
+test("default pages for leader include the leader document library", () => {
     const nav = loadNavPreferences(null, "ledare");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("ledare")), ["index", "planering", "aktiviteter", "marken"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("ledare")), ["index", "planering", "aktiviteter", "marken", "ledardokument"]);
 });
 
-test("default pages for admin show the primary navigation", () => {
+test("default pages for admin include the leader document library", () => {
     const nav = loadNavPreferences(null, "admin");
-    assert.deepEqual(roundTrip(nav.getDefaultPages("admin")), ["index", "planering", "aktiviteter", "marken"]);
+    assert.deepEqual(roundTrip(nav.getDefaultPages("admin")), ["index", "planering", "aktiviteter", "marken", "ledardokument"]);
 });
 
 test("stored pages override defaults", () => {
@@ -301,6 +301,8 @@ test("menu groups show every allowed page independently of the visible tabs", ()
     assert.equal(scouts.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "scouter").classList.contains("hidden"), true);
     const admin = menu.navigation.children.find(child => child.dataset.navCategory === "admin");
     assert.equal(admin.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "admin").classList.contains("hidden"), true);
+    const leaderSupport = menu.navigation.children.find(child => child.dataset.navCategory === "leader-support");
+    assert.equal(leaderSupport.querySelectorAll("[data-nav-page]").find(link => link.dataset.navPage === "ledardokument").classList.contains("hidden"), false);
     assert.equal(tab.classList.contains("hidden"), true);
     assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "aktiviteter"]);
 
@@ -320,6 +322,7 @@ test("selected pages are grouped by planning, scout materials, and role", () => 
     assert.deepEqual(categories.get("planning").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["planering", "arrangemang", "arshjul"]);
     assert.deepEqual(categories.get("materials").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["aktiviteter", "marken", "lagerbal", "kokbok", "utvecklingstrappa"]);
     assert.deepEqual(categories.get("scouts").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["scouter"]);
+    assert.deepEqual(categories.get("leader-support").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["ledardokument"]);
     assert.deepEqual(categories.get("admin").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["admin"]);
 });
 
@@ -335,7 +338,7 @@ test("menu categories hide pages the role cannot access", () => {
 
 test("invalid stored pages fall back to defaults", () => {
     const nav = loadNavPreferences(JSON.stringify(["invalid", "pages"]), "ledare");
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "aktiviteter", "marken"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "aktiviteter", "marken", "ledardokument"]);
 });
 
 test("corrupt stored pages fall back to defaults", () => {
@@ -344,14 +347,14 @@ test("corrupt stored pages fall back to defaults", () => {
 });
 
 test("stored pages are limited to what the role may see", () => {
-    const allPages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
+    const allPages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "ledardokument", "admin", "utvecklingstrappa"];
     const nav = loadNavPreferences(JSON.stringify(allPages), "gast");
     assert.deepEqual(roundTrip(nav.getVisiblePages("gast")), ["index", "aktiviteter", "marken", "lagerbal", "kokbok"]);
 });
 
 test("leader without scout access does not get scouter", () => {
     const nav = loadNavPreferences(null, "ledare", false);
-    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "aktiviteter", "marken"]);
+    assert.deepEqual(roundTrip(nav.getVisiblePages("ledare")), ["index", "planering", "aktiviteter", "marken", "ledardokument"]);
 });
 
 test("stored scouter is hidden for leader without scout access", () => {
@@ -415,7 +418,7 @@ test("resetting menu preferences restores the compact role defaults", () => {
     });
     nav.openPreferencesDialog();
     reset();
-    assert.deepEqual(checkboxes.filter(checkbox => checkbox.checked).map(checkbox => checkbox.value).sort(), ["aktiviteter", "marken", "planering"]);
+    assert.deepEqual(checkboxes.filter(checkbox => checkbox.checked).map(checkbox => checkbox.value).sort(), ["aktiviteter", "ledardokument", "marken", "planering"]);
     assert.equal(homeResetCount, 1);
 });
 

@@ -9,6 +9,7 @@ Projektet innehåller:
 - Filtrering
 - Progression
 - Ledarstöd
+- Ledardokument
 - Aktivitetsbibliotek
 - Lägerbål med sånger
 - Terminsplanering
@@ -52,11 +53,17 @@ Kör regressionstesterna med Node.js: `node --test tests/auth-sync.test.js`. Tes
 
 Dialogerna och deras val testas med `node --test tests/local-changes-dialog.test.js tests/auth-sync.test.js tests/arshjul-sync.test.js tests/kokbok-sync.test.js`.
 
+## Ledardokument
+
+**Ledardokument** är en kårspecifik bokhylla med länkar till välkomstbrev, Ledar Guide, kårhandbok, Säker scout, krisplan och kårhandbokens bilagor. Endast inloggade ledare och administratörer i den egna kåren kan läsa länkarna. Kårens administratör hanterar dem under **Administration → Ledardokument**. Själva filerna ligger kvar i Teams, så Teams-behörigheten måste också begränsas till rätt personer.
+
+Kör [db/leader-documents.sql](db/leader-documents.sql) efter [db/schema.sql](db/schema.sql) i varje Supabase-miljö. Row Level Security skyddar länkarna per kår; sidans meny och inloggningskontroll är inte den enda åtkomstspärren.
+
 ## Kårens säkerhetskopia
 
 En inloggad administratör med kårtillhörighet kan under **Administration → Kårens säkerhetskopia** exportera kårens databasuppgifter och uppladdade märkesbilder till en JSON-fil. Backupen innehåller bland annat scouter och privata planeringar: filen är inte krypterad och ska förvaras säkert. Kontrollera att nedladdningen verkligen har slutförts. Saknas en märkesbild avbryts exporten.
 
-Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
+Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/leader-documents.sql](db/leader-documents.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
 
 För återställning skapar en systemadministratör först en kår och ett administratörskonto i den nya miljön. Logga in som den kåradministratören, välj backupfilen och granska sammanställningen. Målkåren måste vara tom. Kårens befintliga namn, ort och koordinater behålls; uppgifterna i backupen visas som källa men ersätter dem inte. Den importerande administratören blir ägare till planeringarna; tidigare skapare och registrerare återställs inte. Delningstoken tas bort, så nya delningslänkar måste skapas.
 
