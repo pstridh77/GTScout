@@ -57,6 +57,13 @@ test("home module cards follow saved navigation order", () => {
     assert.ok(html.indexOf("Planeringar") < html.indexOf("Utvecklingstrappa"));
 });
 
+test("the leader document page appears as a Start shortcut when selected", () => {
+    const { element } = loadHome({ visiblePages: ["ledardokument"] });
+    const html = element("homeModules").innerHTML;
+    assert.match(html, /href="ledardokument\.html"/);
+    assert.match(html, /Ledardokument/);
+});
+
 test("the empty home module card opens Start settings", () => {
     let opened = false;
     const { element } = loadHome({ openPreferencesDialog: () => { opened = true; } });
