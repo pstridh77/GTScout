@@ -34,19 +34,24 @@
     <main id="leaderDocumentsAccess" class="leader-documents-access hidden" aria-live="polite">
         <div class="leader-documents-access-card">
             <span class="leader-documents-lock" aria-hidden="true">✦</span>
-            <h1>Ledarnas bokhylla</h1>
+            <h1>Ledardokument</h1>
             <p id="leaderDocumentsAccessMessage">Kontrollerar behörighet …</p>
             <button id="leaderDocumentsLogin" class="btn-primary hidden" type="button">Logga in</button>
         </div>
     </main>
 
     <main id="leaderDocumentsPage" class="leader-documents-page hidden">
-        <section class="leader-documents-intro">
-            <p class="page-kicker">Gullbrandstorps scoutkår · Ledarstöd</p>
-            <h1>Ledarnas bokhylla</h1>
-            <p>Välkommen in. Här finns breven, handböckerna och stödet för våra ledare.</p>
-            <div class="leader-documents-shelf-label"><span aria-hidden="true"></span><span>Kårens dokument</span><span aria-hidden="true"></span></div>
+        <section class="page-hero leader-documents-intro" aria-labelledby="leaderDocumentsTitle">
+            <div>
+                <p class="page-kicker">Ledarstöd</p>
+                <h1 id="leaderDocumentsTitle">Ledardokument</h1>
+                <p>Brev, handböcker och viktigt stöd för ledare i kåren.</p>
+            </div>
+            <div class="leader-documents-hero-art" aria-hidden="true">
+                <svg viewBox="0 0 64 64"><path d="M32 17c-7-5-15-6-24-3v31c9-3 17-2 24 3 7-5 15-6 24-3V14c-9-3-17-2-24 3Zm0 0v31M14 22c5-1 10 0 14 2m22-2c-5-1-10 0-14 2" /></svg>
+            </div>
         </section>
+        <div class="leader-documents-shelf-label"><span aria-hidden="true"></span><span>Kårens dokument</span><span aria-hidden="true"></span></div>
         <p id="leaderDocumentsStatus" class="leader-documents-status hidden" role="status" aria-live="polite"></p>
         <section id="leaderDocumentsBooks" class="leader-documents-books" aria-label="Kårens dokument"></section>
         <section id="leaderDocumentsAppendicesSection" class="leader-documents-appendices hidden" aria-labelledby="leaderDocumentsAppendicesTitle">

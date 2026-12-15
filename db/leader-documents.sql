@@ -13,6 +13,9 @@ create table if not exists public.leader_documents (
     updated_at timestamptz not null default now()
 );
 
+alter table public.leader_documents
+    add column if not exists cover_path text;
+
 create unique index if not exists leader_documents_one_primary_per_kar
     on public.leader_documents (kar_id, kind)
     where kind <> 'appendix';
@@ -75,5 +78,84 @@ create policy "leader_documents_delete_kar_admin" on public.leader_documents
         or (
             public.current_user_role() = 'admin'
             and kar_id = public.current_user_kar_id()
+        )
+    );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+    'leader-document-covers',
+    'leader-document-covers',
+    false,
+    5242880,
+    array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+set public = false,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "leader_document_covers_select_kar_leader" on storage.objects;
+create policy "leader_document_covers_select_kar_leader" on storage.objects
+    for select to authenticated
+    using (
+        bucket_id = 'leader-document-covers'
+        and (
+            public.current_user_is_system_admin()
+            or (
+                public.current_user_is_leader()
+                and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+            )
+        )
+    );
+
+drop policy if exists "leader_document_covers_insert_kar_admin" on storage.objects;
+create policy "leader_document_covers_insert_kar_admin" on storage.objects
+    for insert to authenticated
+    with check (
+        bucket_id = 'leader-document-covers'
+        and (
+            public.current_user_is_system_admin()
+            or (
+                public.current_user_role() = 'admin'
+                and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+            )
+        )
+    );
+
+drop policy if exists "leader_document_covers_update_kar_admin" on storage.objects;
+create policy "leader_document_covers_update_kar_admin" on storage.objects
+    for update to authenticated
+    using (
+        bucket_id = 'leader-document-covers'
+        and (
+            public.current_user_is_system_admin()
+            or (
+                public.current_user_role() = 'admin'
+                and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+            )
+        )
+    )
+    with check (
+        bucket_id = 'leader-document-covers'
+        and (
+            public.current_user_is_system_admin()
+            or (
+                public.current_user_role() = 'admin'
+                and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+            )
+        )
+    );
+
+drop policy if exists "leader_document_covers_delete_kar_admin" on storage.objects;
+create policy "leader_document_covers_delete_kar_admin" on storage.objects
+    for delete to authenticated
+    using (
+        bucket_id = 'leader-document-covers'
+        and (
+            public.current_user_is_system_admin()
+            or (
+                public.current_user_role() = 'admin'
+                and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+            )
         )
     );

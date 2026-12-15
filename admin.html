@@ -96,6 +96,19 @@
                     <span>Kort beskrivning <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
                     <input id="leaderDocumentDescription" type="text" maxlength="240" placeholder="Kort hjälptext">
                 </label>
+                <label class="modal-field">
+                    <span>Omslagsbild <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
+                    <input id="leaderDocumentCover" type="file" accept="image/jpeg,image/png,image/webp">
+                    <small class="modal-field-hint">JPEG, PNG eller WebP · högst 5 MB</small>
+                </label>
+                <div id="leaderDocumentCoverPreview" class="leader-document-cover-preview hidden">
+                    <img id="leaderDocumentCoverPreviewImage" alt="Förhandsvisning av omslagsbild">
+                    <span id="leaderDocumentCoverPreviewName"></span>
+                </div>
+                <label class="leader-document-cover-remove hidden" id="leaderDocumentCoverRemoveField">
+                    <input id="leaderDocumentCoverRemove" type="checkbox">
+                    <span>Ta bort befintlig omslagsbild</span>
+                </label>
                 <div class="leader-document-admin-actions">
                     <button id="leaderDocumentSubmit" class="btn-primary" type="submit">Lägg till länk</button>
                     <button id="leaderDocumentCancel" class="btn-secondary hidden" type="button">Avbryt redigering</button>

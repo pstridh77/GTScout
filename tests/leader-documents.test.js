@@ -4,7 +4,10 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function createPage(records = []) {
+function createPage(records = [], signCover = async path => ({
+    data: { signedUrl: `https://storage.example.test/${path}?token=temporary` },
+    error: null
+})) {
     const elements = new Map();
     const ids = [
         "leaderDocumentsPage",
@@ -53,6 +56,12 @@ function createPage(records = []) {
         from(table) {
             assert.equal(table, "leader_documents");
             return { select: () => query };
+        },
+        storage: {
+            from(bucket) {
+                assert.equal(bucket, "leader-document-covers");
+                return { createSignedUrl: signCover };
+            }
         }
     };
     const context = vm.createContext({
@@ -104,4 +113,37 @@ test("leaders load only their own kår's links and see the book shelf", async ()
     assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Välkomstbrev/);
     assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Länk läggs till av admin/);
     assert.match(page.elements.get("leaderDocumentsAppendices").innerHTML, /Resepolicy/);
+});
+
+test("leaders see a private signed cover image on its document card", async () => {
+    const page = createPage([
+        {
+            id: "welcome-1",
+            kind: "welcome",
+            title: "Välkomstbrev",
+            description: "",
+            url: "https://teams.example.test/welcome",
+            cover_path: "kar-1/welcome-1/cover.jpg"
+        }
+    ]);
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /leader-book-art--image/);
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /https:\/\/storage\.example\.test\/kar-1\/welcome-1\/cover\.jpg\?token=temporary/);
+});
+
+test("document links remain available when signing a cover image fails", async () => {
+    const page = createPage([
+        {
+            id: "welcome-1",
+            kind: "welcome",
+            title: "Välkomstbrev",
+            description: "",
+            url: "https://teams.example.test/welcome",
+            cover_path: "kar-1/welcome-1/cover.jpg"
+        }
+    ], async () => ({ data: null, error: new Error("storage unavailable") }));
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Välkomstbrev/);
+    assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /leader-book-art--image/);
+    assert.match(page.elements.get("leaderDocumentsStatus").textContent, /omslagsbilder kunde inte hämtas/);
 });

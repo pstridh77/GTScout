@@ -1,4 +1,5 @@
 (function () {
+    const COVER_BUCKET = "leader-document-covers";
     const DOCUMENT_TYPES = [
         { kind: "welcome", title: "Välkomstbrev", className: "welcome", subtitle: "Ett varmt välkommen till ledarlaget." },
         { kind: "guide", title: "Ledar Guide", className: "guide", subtitle: "Bra att ha nära till hands i ledarvardagen." },
@@ -25,14 +26,22 @@
         }
     }
 
+    function bookArt(type, entry) {
+        const coverUrl = entry?.coverUrl ? safeUrl(entry.coverUrl) : "";
+        if (coverUrl) {
+            return `<span class="leader-book-art leader-book-art--image" aria-hidden="true"><img class="leader-book-cover" src="${escapeHtml(coverUrl)}" alt=""></span>`;
+        }
+        return `<span class="leader-book-art" aria-hidden="true">
+            <span class="leader-book-art-mark">${type.className === "safety" ? "✦" : "✧"}</span>
+            <span class="leader-book-art-rule"></span>
+        </span>`;
+    }
+
     function documentCard(type, entry) {
         const title = entry?.kind === "appendix" ? entry.title : type.title;
         const description = entry?.description || type.subtitle;
         const content = `
-            <span class="leader-book-art" aria-hidden="true">
-                <span class="leader-book-art-mark">${type.className === "safety" ? "✦" : "✧"}</span>
-                <span class="leader-book-art-rule"></span>
-            </span>
+            ${bookArt(type, entry)}
             <span class="leader-book-copy">
                 <span class="leader-book-eyebrow">${entry?.kind === "appendix" ? "Bilaga" : "Kårens ledarstöd"}</span>
                 <span class="leader-book-title">${escapeHtml(title)}</span>
@@ -56,12 +65,37 @@
         section.classList.toggle("hidden", appendices.length === 0);
         document.getElementById("leaderDocumentsAppendices").innerHTML = appendices.map(record => {
             const url = safeUrl(record.url);
+            const coverUrl = record.coverUrl ? safeUrl(record.coverUrl) : "";
             const title = escapeHtml(record.title);
             const description = record.description ? `<span>${escapeHtml(record.description)}</span>` : "";
+            const icon = coverUrl
+                ? `<span class="leader-document-appendix-icon leader-document-appendix-icon--image" aria-hidden="true"><img src="${escapeHtml(coverUrl)}" alt=""></span>`
+                : '<span class="leader-document-appendix-icon" aria-hidden="true">✧</span>';
             return url
-                ? `<a class="leader-document-appendix" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer"><span class="leader-document-appendix-icon" aria-hidden="true">✧</span><span class="leader-document-appendix-copy"><strong>${title}</strong>${description}</span><span class="leader-document-appendix-open" aria-hidden="true">↗</span></a>`
+                ? `<a class="leader-document-appendix" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${icon}<span class="leader-document-appendix-copy"><strong>${title}</strong>${description}</span><span class="leader-document-appendix-open" aria-hidden="true">↗</span></a>`
                 : "";
         }).join("");
+    }
+
+    async function addCoverUrls(client, records) {
+        let failed = false;
+        const coveredRecords = await Promise.all(records.map(async record => {
+            if (!record.cover_path) return record;
+            try {
+                const { data, error } = await client.storage
+                    .from(COVER_BUCKET)
+                    .createSignedUrl(record.cover_path, 300);
+                if (error || !data?.signedUrl) {
+                    failed = true;
+                    return { ...record, coverUrl: "" };
+                }
+                return { ...record, coverUrl: data.signedUrl };
+            } catch {
+                failed = true;
+                return { ...record, coverUrl: "" };
+            }
+        }));
+        return { records: coveredRecords, failed };
     }
 
     function showAccess(message, showLogin) {
@@ -106,14 +140,16 @@
         try {
             const { data, error } = await client
                 .from("leader_documents")
-                .select("id, kar_id, kind, title, description, url, sort_order")
+                .select("id, kar_id, kind, title, description, url, sort_order, cover_path")
                 .eq("kar_id", state.karId)
                 .order("sort_order")
                 .order("title");
             if (error) throw error;
             if (currentRevision !== revision) return;
-            render(data || []);
-            setStatus("");
+            const coverResult = await addCoverUrls(client, data || []);
+            if (currentRevision !== revision) return;
+            render(coverResult.records);
+            setStatus(coverResult.failed ? "Dokumentlänkarna visas, men en eller flera omslagsbilder kunde inte hämtas." : "");
         } catch (error) {
             if (currentRevision !== revision) return;
             setStatus(`Kunde inte hämta dokumentlänkar: ${error.message || "okänt fel"}`, true);

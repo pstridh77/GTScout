@@ -55,9 +55,9 @@ Dialogerna och deras val testas med `node --test tests/local-changes-dialog.test
 
 ## Ledardokument
 
-**Ledardokument** är en kårspecifik bokhylla med länkar till välkomstbrev, Ledar Guide, kårhandbok, Säker scout, krisplan och kårhandbokens bilagor. Endast inloggade ledare och administratörer i den egna kåren kan läsa länkarna. Kårens administratör hanterar dem under **Administration → Ledardokument**. Själva filerna ligger kvar i Teams, så Teams-behörigheten måste också begränsas till rätt personer.
+**Ledardokument** är en kårspecifik bokhylla med länkar till välkomstbrev, Ledar Guide, kårhandbok, Säker scout, krisplan och kårhandbokens bilagor. Endast inloggade ledare och administratörer i den egna kåren kan läsa länkarna. Kårens administratör hanterar dem under **Administration → Ledardokument** och kan valfritt ladda upp en omslagsbild (JPEG, PNG eller WebP, högst 5 MB). Omslagsbilderna lagras i en privat Supabase Storage-bucket och visas med tidsbegränsade länkar. Själva dokumenten ligger kvar i Teams, så Teams-behörigheten måste också begränsas till rätt personer.
 
-Kör [db/leader-documents.sql](db/leader-documents.sql) efter [db/schema.sql](db/schema.sql) i varje Supabase-miljö. Row Level Security skyddar länkarna per kår; sidans meny och inloggningskontroll är inte den enda åtkomstspärren.
+Kör eller kör om [db/leader-documents.sql](db/leader-documents.sql) efter [db/schema.sql](db/schema.sql) i varje Supabase-miljö. Skriptet uppdaterar dokumenttabellen, skapar den privata lagringsbucketen och sätter åtkomstregler för länkar och omslagsbilder. Row Level Security skyddar dem per kår; sidans meny och inloggningskontroll är inte den enda åtkomstspärren.
 
 ## Kårens säkerhetskopia
 

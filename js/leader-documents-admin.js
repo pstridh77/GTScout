@@ -1,4 +1,11 @@
 (function () {
+    const COVER_BUCKET = "leader-document-covers";
+    const MAX_COVER_SIZE = 5 * 1024 * 1024;
+    const COVER_TYPES = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp"
+    };
     const TYPE_LABELS = {
         welcome: "Välkomstbrev",
         guide: "Ledar Guide",
@@ -21,6 +28,8 @@
     let records = [];
     let editingId = "";
     let editingKarId = "";
+    let coverPreviewRevision = 0;
+    let localCoverPreviewUrl = "";
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient?.() || null;
@@ -44,6 +53,69 @@
 
     function titleFor(record) {
         return record.kind === "appendix" ? record.title : PRIMARY_TITLES[record.kind] || record.title;
+    }
+
+    function clearLocalCoverPreview() {
+        if (localCoverPreviewUrl) URL.revokeObjectURL(localCoverPreviewUrl);
+        localCoverPreviewUrl = "";
+    }
+
+    function showCoverPreview(url, name) {
+        document.getElementById("leaderDocumentCoverPreviewImage").src = url;
+        document.getElementById("leaderDocumentCoverPreviewName").textContent = name || "";
+        document.getElementById("leaderDocumentCoverPreview").classList.remove("hidden");
+    }
+
+    function hideCoverPreview() {
+        document.getElementById("leaderDocumentCoverPreview").classList.add("hidden");
+    }
+
+    async function loadExistingCoverPreview(record) {
+        const revision = ++coverPreviewRevision;
+        const removeField = document.getElementById("leaderDocumentCoverRemoveField");
+        removeField.classList.toggle("hidden", !record.cover_path);
+        if (!record.cover_path) {
+            hideCoverPreview();
+            return;
+        }
+
+        status("Hämtar befintlig omslagsbild …");
+        try {
+            const { data, error } = await client().storage
+                .from(COVER_BUCKET)
+                .createSignedUrl(record.cover_path, 300);
+            if (error) throw error;
+            if (revision !== coverPreviewRevision || editingId !== record.id) return;
+            if (!data?.signedUrl) throw new Error("Ingen tillfällig bildlänk kunde skapas.");
+            showCoverPreview(data.signedUrl, "Befintlig omslagsbild");
+            status("");
+        } catch (error) {
+            if (revision !== coverPreviewRevision || editingId !== record.id) return;
+            hideCoverPreview();
+            status(`Kunde inte visa befintlig omslagsbild: ${error.message || "okänt fel"}`, true);
+        }
+    }
+
+    function onCoverChange() {
+        const file = document.getElementById("leaderDocumentCover").files[0];
+        if (!file) return;
+        coverPreviewRevision++;
+        clearLocalCoverPreview();
+        localCoverPreviewUrl = URL.createObjectURL(file);
+        document.getElementById("leaderDocumentCoverRemove").checked = false;
+        document.getElementById("leaderDocumentCoverRemoveField").classList.add("hidden");
+        showCoverPreview(localCoverPreviewUrl, file.name);
+    }
+
+    function onCoverRemoveChange() {
+        const remove = document.getElementById("leaderDocumentCoverRemove").checked;
+        coverPreviewRevision++;
+        if (remove) {
+            hideCoverPreview();
+            return;
+        }
+        const record = records.find(item => item.id === editingId);
+        if (record?.cover_path) loadExistingCoverPreview(record);
     }
 
     function renderRecords() {
@@ -79,7 +151,7 @@
         try {
             const { data, error } = await client()
                 .from("leader_documents")
-                .select("id, kar_id, kind, title, description, url, sort_order")
+                .select("id, kar_id, kind, title, description, url, sort_order, cover_path")
                 .eq("kar_id", karId)
                 .order("sort_order")
                 .order("title");
@@ -127,8 +199,14 @@
     }
 
     function resetForm() {
+        coverPreviewRevision++;
+        clearLocalCoverPreview();
         const form = document.getElementById("leaderDocumentForm");
         form.reset();
+        document.getElementById("leaderDocumentCoverPreviewImage").removeAttribute("src");
+        document.getElementById("leaderDocumentCoverPreviewName").textContent = "";
+        hideCoverPreview();
+        document.getElementById("leaderDocumentCoverRemoveField").classList.add("hidden");
         document.getElementById("leaderDocumentId").value = "";
         document.getElementById("leaderDocumentSubmit").textContent = "Lägg till länk";
         document.getElementById("leaderDocumentCancel").classList.add("hidden");
@@ -140,6 +218,7 @@
     function editRecord(id) {
         const record = records.find(item => item.id === id);
         if (!record) return;
+        resetForm();
         editingId = record.id;
         editingKarId = record.kar_id;
         document.getElementById("leaderDocumentId").value = record.id;
@@ -150,6 +229,7 @@
         document.getElementById("leaderDocumentSubmit").textContent = "Spara ändringar";
         document.getElementById("leaderDocumentCancel").classList.remove("hidden");
         updateKindOptions();
+        loadExistingCoverPreview(record);
         document.getElementById("leaderDocumentForm").scrollIntoView({ behavior: "smooth", block: "center" });
     }
 
@@ -166,6 +246,24 @@
             && auth()?.getRole?.() === "admin"
             && selectedKarId() === karId
             && (profile?.kar_id === karId || (!profile?.kar_id && profile?.role === "admin"));
+    }
+
+    async function uploadCover(db, path, file, userId, karId) {
+        await window.GTScoutSyncRetry.withRetry(async () => {
+            const { error } = await db.storage.from(COVER_BUCKET).upload(path, file, {
+                cacheControl: "300",
+                contentType: file.type,
+                upsert: true
+            });
+            if (error) throw error;
+        }, () => retryGuard(userId, karId));
+    }
+
+    async function removeCover(db, path, userId, karId) {
+        await window.GTScoutSyncRetry.withRetry(async () => {
+            const { error } = await db.storage.from(COVER_BUCKET).remove([path]);
+            if (error) throw error;
+        }, () => retryGuard(userId, karId));
     }
 
     async function onSubmit(event) {
@@ -200,32 +298,83 @@
             return;
         }
 
+        const coverInput = document.getElementById("leaderDocumentCover");
+        const coverFile = coverInput.files[0] || null;
+        const removeExistingCover = document.getElementById("leaderDocumentCoverRemove").checked;
+        const editingRecord = records.find(record => record.id === editingId);
+        const oldCoverPath = editingRecord?.cover_path || null;
+        if (coverFile && !Object.prototype.hasOwnProperty.call(COVER_TYPES, coverFile.type)) {
+            status("Omslagsbilden måste vara JPEG, PNG eller WebP.", true);
+            return;
+        }
+        if (coverFile && coverFile.size > MAX_COVER_SIZE) {
+            status("Omslagsbilden får vara högst 5 MB.", true);
+            return;
+        }
+        if (coverFile && removeExistingCover) {
+            status("Välj antingen en ny omslagsbild eller att ta bort den befintliga.", true);
+            return;
+        }
+
         const userId = auth()?.getUser?.()?.id;
         const wasEditing = Boolean(editingId);
+        const documentId = editingId || crypto.randomUUID();
+        const coverPath = coverFile
+            ? `${karId}/${documentId}/${crypto.randomUUID()}.${COVER_TYPES[coverFile.type]}`
+            : (removeExistingCover ? null : oldCoverPath);
         const payload = {
-            id: editingId || crypto.randomUUID(),
+            id: documentId,
             kar_id: karId,
             kind,
             title,
             description: document.getElementById("leaderDocumentDescription").value.trim() || null,
             url: url.href,
-            sort_order: kind === "appendix" ? records.filter(item => item.kind === "appendix").length : 0
+            sort_order: kind === "appendix" ? records.filter(item => item.kind === "appendix").length : 0,
+            cover_path: coverPath
         };
         const submit = document.getElementById("leaderDocumentSubmit");
         submit.disabled = true;
         status(editingId ? "Sparar ändringar …" : "Lägger till länk …");
+        let uploadedCoverPath = "";
+        let saved = false;
         try {
+            if (coverFile) {
+                uploadedCoverPath = coverPath;
+                await uploadCover(db, coverPath, coverFile, userId, karId);
+            }
             await window.GTScoutSyncRetry.withRetry(async () => {
                 const result = editingId
                     ? await db.from("leader_documents").update(payload).eq("id", editingId).eq("kar_id", karId)
                     : await db.from("leader_documents").upsert(payload, { onConflict: "id" });
                 if (result.error) throw result.error;
             }, () => retryGuard(userId, karId));
+            saved = true;
+            let cleanupError = null;
+            if (oldCoverPath && oldCoverPath !== coverPath) {
+                try {
+                    await removeCover(db, oldCoverPath, userId, karId);
+                } catch (error) {
+                    cleanupError = error;
+                }
+            }
             resetForm();
             const loaded = await loadRecords();
-            if (loaded) status(wasEditing ? "Länken uppdaterades." : "Länken lades till.");
+            if (loaded) {
+                const message = wasEditing ? "Länken uppdaterades." : "Länken lades till.";
+                status(cleanupError
+                    ? `${message} Den gamla omslagsbilden kunde inte rensas: ${cleanupError.message || "okänt fel"}`
+                    : message, Boolean(cleanupError));
+            }
         } catch (error) {
-            status(`Kunde inte spara länken: ${error.message || "okänt fel"}`, true);
+            let cleanupMessage = "";
+            if (uploadedCoverPath && !saved) {
+                try {
+                    await removeCover(db, uploadedCoverPath, userId, karId);
+                } catch (cleanupError) {
+                    cleanupMessage = ` Omslagsbilden kunde inte rensas efter felet: ${cleanupError.message || "okänt fel"}.`;
+                }
+            }
+            status(`Kunde inte spara länken: ${error.message || "okänt fel"}.${cleanupMessage}`, true);
         } finally {
             submit.disabled = false;
         }
@@ -242,13 +391,24 @@
         const userId = auth()?.getUser?.()?.id;
         status("Tar bort länk …");
         try {
+            const db = client();
             await window.GTScoutSyncRetry.withRetry(async () => {
-                const { error } = await client().from("leader_documents").delete().eq("id", id).eq("kar_id", record.kar_id);
+                const { error } = await db.from("leader_documents").delete().eq("id", id).eq("kar_id", record.kar_id);
                 if (error) throw error;
             }, () => retryGuard(userId, record.kar_id));
+            let cleanupError = null;
+            if (record.cover_path) {
+                try {
+                    await removeCover(db, record.cover_path, userId, record.kar_id);
+                } catch (error) {
+                    cleanupError = error;
+                }
+            }
             if (editingId === id) resetForm();
             const loaded = await loadRecords();
-            if (loaded) status("Länken togs bort.");
+            if (loaded) status(cleanupError
+                ? `Länken togs bort, men omslagsbilden kunde inte rensas: ${cleanupError.message || "okänt fel"}`
+                : "Länken togs bort.", Boolean(cleanupError));
         } catch (error) {
             status(`Kunde inte ta bort länken: ${error.message || "okänt fel"}`, true);
         }
@@ -301,6 +461,8 @@
         pageInitialized = true;
         document.getElementById("leaderDocumentForm").addEventListener("submit", onSubmit);
         document.getElementById("leaderDocumentKind").addEventListener("change", updateTitleField);
+        document.getElementById("leaderDocumentCover").addEventListener("change", onCoverChange);
+        document.getElementById("leaderDocumentCoverRemove").addEventListener("change", onCoverRemoveChange);
         document.getElementById("leaderDocumentKar").addEventListener("change", () => {
             resetForm();
             loadRecords();
