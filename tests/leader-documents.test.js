@@ -147,3 +147,9 @@ test("document links remain available when signing a cover image fails", async (
     assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /leader-book-art--image/);
     assert.match(page.elements.get("leaderDocumentsStatus").textContent, /omslagsbilder kunde inte hämtas/);
 });
+
+test("the leader documents page includes the admin tab and menu item", () => {
+    const html = fs.readFileSync(path.join(__dirname, "..", "ledardokument.html"), "utf8");
+    assert.match(html, /href="admin\.html" class="nav-link hidden" data-nav-page="admin" data-admin-panel>Administration/);
+    assert.match(html, /href="admin\.html" class="site-menu-item" data-nav-page="admin" role="menuitem" data-admin-panel>Administration/);
+});
