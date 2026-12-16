@@ -1,13 +1,5 @@
 (function () {
     const COVER_BUCKET = "leader-document-covers";
-    const DOCUMENT_TYPES = [
-        { kind: "welcome", title: "Välkomstbrev", className: "welcome", subtitle: "Ett varmt välkommen till ledarlaget." },
-        { kind: "guide", title: "Ledar Guide", className: "guide", subtitle: "Bra att ha nära till hands i ledarvardagen." },
-        { kind: "handbook", title: "Kårhandbok", className: "handbook", subtitle: "Så gör vi i vår kår." },
-        { kind: "safety", title: "Säker scout", className: "safety", subtitle: "Trygghet och omtanke i verksamheten." },
-        { kind: "crisis", title: "Krisplan", className: "crisis", subtitle: "Stöd och vägledning när det oväntade händer." }
-    ];
-
     let revision = 0;
     let activeKarId = null;
     const collapsedGroups = new Set();
@@ -62,27 +54,13 @@
         return `<article class="leader-book leader-book--${type.className} leader-book--unavailable" aria-disabled="true">${content}</article>`;
     }
 
-    function render(records) {
-        const byKind = new Map(records.filter(record => record.kind !== "appendix").map(record => [record.kind, record]));
+    function render(records, order) {
         const books = document.getElementById("leaderDocumentsBooks");
-        const groups = new Map();
-        function addCard(groupName, card) {
-            if (!groups.has(groupName)) groups.set(groupName, []);
-            groups.get(groupName).push(card);
-        }
-        DOCUMENT_TYPES.forEach(type => {
-            const record = byKind.get(type.kind);
-            addCard(record?.group_name?.trim() || "Kårens dokument", documentCard(type, record));
-        });
-        records.filter(record => record.kind === "appendix").forEach(record => {
-            addCard(record.group_name?.trim() || "Bilagor & småskrifter",
-                documentCard({ className: "handbook", subtitle: "" }, record));
-        });
-        books.innerHTML = [...groups]
-            .sort(([left], [right]) => left === "Kårens dokument" ? -1 : right === "Kårens dokument" ? 1 : left.localeCompare(right, "sv"))
-            .map(([name, cards]) => `<details class="recipe-meal-group" data-document-group="${escapeHtml(name)}"${collapsedGroups.has(name) ? "" : " open"}>
-                <summary class="recipe-meal-summary"><strong>${escapeHtml(name)}</strong><span>${cards.length} st.</span></summary>
-                <div class="leader-documents-books">${cards.join("")}</div>
+        const groups = window.GTScoutLeaderDocumentOrder.build(records, order);
+        books.innerHTML = groups
+            .map(({ name, items }) => `<details class="recipe-meal-group" data-document-group="${escapeHtml(name)}"${collapsedGroups.has(name) ? "" : " open"}>
+                <summary class="recipe-meal-summary"><strong>${escapeHtml(name)}</strong><span>${items.length} st.</span></summary>
+                <div class="leader-documents-books">${items.map(item => documentCard(item.type, item.record)).join("")}</div>
             </details>`).join("");
         updateCollapseAll();
     }
@@ -176,22 +154,25 @@
         document.getElementById("leaderDocumentsPage").classList.remove("hidden");
         setStatus("Hämtar kårens dokument …");
         try {
-            const { data, error } = await client
-                .from("leader_documents")
-                .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
-                .eq("kar_id", state.karId)
-                .order("sort_order")
-                .order("title");
-            if (error) throw error;
+            const [documentsResult, orderResult] = await Promise.all([
+                client.from("leader_documents")
+                    .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
+                    .eq("kar_id", state.karId).order("sort_order").order("title"),
+                client.from("leader_document_order")
+                    .select("revision, groups, documents").eq("kar_id", state.karId).maybeSingle()
+            ]);
+            if (documentsResult.error) throw documentsResult.error;
+            if (orderResult.error) throw orderResult.error;
+            const order = window.GTScoutLeaderDocumentOrder.parse(orderResult.data);
             if (currentRevision !== revision) return;
-            const coverResult = await addCoverUrls(client, data || []);
+            const coverResult = await addCoverUrls(client, documentsResult.data || []);
             if (currentRevision !== revision) return;
-            render(coverResult.records);
+            render(coverResult.records, order);
             setStatus(coverResult.failed ? "Dokumentlänkarna visas, men en eller flera omslagsbilder kunde inte hämtas." : "");
         } catch (error) {
             if (currentRevision !== revision) return;
             setStatus(`Kunde inte hämta dokumentlänkar: ${error.message || "okänt fel"}`, true);
-            render([]);
+            render([], window.GTScoutLeaderDocumentOrder.parse(null));
         }
     }
 

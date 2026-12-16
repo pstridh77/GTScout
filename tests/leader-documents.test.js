@@ -7,7 +7,7 @@ const vm = require("node:vm");
 function createPage(records = [], signCover = async path => ({
     data: { signedUrl: `https://storage.example.test/${path}?token=temporary` },
     error: null
-})) {
+}), order = null) {
     const elements = new Map();
     const listeners = new Map();
     const ids = [
@@ -59,6 +59,13 @@ function createPage(records = [], signCover = async path => ({
     };
     const client = {
         from(table) {
+            if (table === "leader_document_order") {
+                return { select: () => ({ eq: (column, value) => {
+                    assert.equal(column, "kar_id");
+                    assert.equal(value, "kar-1");
+                    return { maybeSingle: async () => ({ data: order, error: null }) };
+                } }) };
+            }
             assert.equal(table, "leader_documents");
             return { select: () => query };
         },
@@ -84,6 +91,7 @@ function createPage(records = [], signCover = async path => ({
             addEventListener() {}
         }
     });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents-order.js"), "utf8"), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents.js"), "utf8"), context);
     return { elements, listeners, onChange: state => onChange(state), get queryKarId() { return queryKarId; }, get queryCount() { return queryCount; } };
 }
@@ -124,7 +132,7 @@ test("leaders load only their own kår's links and see the book shelf", async ()
 test("documents and appendices can share a named group and group names are escaped", async () => {
     const page = createPage([
         { kind: "welcome", title: "Välkomstbrev", group_name: ' Ledare & "stöd" ', url: "https://teams.example.test/welcome" },
-        { kind: "appendix", title: "Resepolicy", group_name: 'Ledare & "stöd"', url: "https://teams.example.test/travel" }
+        { id: "appendix-1", kind: "appendix", title: "Resepolicy", group_name: 'Ledare & "stöd"', url: "https://teams.example.test/travel" }
     ]);
     await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
     const html = page.elements.get("leaderDocumentsBooks").innerHTML;
@@ -134,6 +142,20 @@ test("documents and appendices can share a named group and group names are escap
     assert.match(group[0], /Resepolicy/);
     assert.match(group[0], /2 st\./);
     assert.match(html, /data-document-group="Kårens dokument"/);
+});
+
+test("saved order controls groups, linked documents and empty document slots", async () => {
+    const records = [
+        { id: "welcome-1", kind: "welcome", group_name: "Ledare", url: "https://teams.example.test/welcome" },
+        { id: "appendix-1", kind: "appendix", title: "Resepolicy", group_name: "Ledare", url: "https://teams.example.test/travel" }
+    ];
+    const order = { revision: "rev", groups: ["Ledare", "Kårens dokument"], documents: ["appendix:appendix-1", "welcome", "crisis", "guide"] };
+    const page = createPage(records, undefined, order);
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    assert.ok(html.indexOf('data-document-group="Ledare"') < html.indexOf('data-document-group="Kårens dokument"'));
+    assert.ok(html.indexOf("Resepolicy") < html.indexOf("Välkomstbrev"));
+    assert.ok(html.indexOf("Krisplan") < html.indexOf("Ledar Guide"));
 });
 
 test("group collapse state survives a refresh and collapse-all toggles groups", async () => {

@@ -84,6 +84,41 @@ create policy "leader_documents_delete_kar_admin" on public.leader_documents
         )
     );
 
+create table if not exists public.leader_document_order (
+    kar_id uuid primary key references public.kar(id) on delete cascade,
+    revision uuid not null,
+    groups jsonb not null check (jsonb_typeof(groups) = 'array'),
+    documents jsonb not null check (jsonb_typeof(documents) = 'array')
+);
+
+alter table public.leader_document_order enable row level security;
+revoke all on public.leader_document_order from anon;
+grant select, insert, update on public.leader_document_order to authenticated;
+
+drop policy if exists "leader_document_order_select_kar_leader" on public.leader_document_order;
+create policy "leader_document_order_select_kar_leader" on public.leader_document_order
+    for select to authenticated using (
+        public.current_user_is_system_admin()
+        or (public.current_user_is_leader() and kar_id = public.current_user_kar_id())
+    );
+
+drop policy if exists "leader_document_order_insert_kar_admin" on public.leader_document_order;
+create policy "leader_document_order_insert_kar_admin" on public.leader_document_order
+    for insert to authenticated with check (
+        public.current_user_is_system_admin()
+        or (public.current_user_role() = 'admin' and kar_id = public.current_user_kar_id())
+    );
+
+drop policy if exists "leader_document_order_update_kar_admin" on public.leader_document_order;
+create policy "leader_document_order_update_kar_admin" on public.leader_document_order
+    for update to authenticated using (
+        public.current_user_is_system_admin()
+        or (public.current_user_role() = 'admin' and kar_id = public.current_user_kar_id())
+    ) with check (
+        public.current_user_is_system_admin()
+        or (public.current_user_role() = 'admin' and kar_id = public.current_user_kar_id())
+    );
+
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values (
     'leader-document-covers',

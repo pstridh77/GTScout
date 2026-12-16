@@ -26,6 +26,9 @@
     let loadRevision = 0;
     let currentState = null;
     let records = [];
+    let order = window.GTScoutLeaderDocumentOrder.parse(null);
+    let orderBusy = false;
+    let orderReady = false;
     let editingId = "";
     let editingKarId = "";
     let coverPreviewRevision = 0;
@@ -127,26 +130,48 @@
         document.getElementById("leaderDocumentGroups").innerHTML = [...groupNames]
             .sort((left, right) => left.localeCompare(right, "sv"))
             .map(name => `<option value="${escapeHtml(name)}"></option>`).join("");
-        if (!records.length) {
-            list.innerHTML = '<p class="auth-note">Inga dokumentlänkar har lagts till för den här kåren ännu.</p>';
+        if (!orderReady) {
+            list.innerHTML = '<p class="auth-note">Dokumentens sortering är inte tillgänglig.</p>';
             return;
         }
-        list.innerHTML = records.map(record => `
-            <div class="admin-row leader-document-admin-row">
+        const groups = window.GTScoutLeaderDocumentOrder.build(records, order);
+        function arrow(action, direction, name, key, disabled) {
+            const label = `Flytta ${name} ${direction === -1 ? "uppåt" : "nedåt"}`;
+            return `<button class="year-wheel-ring-order-button" type="button" data-document-action="${action}" data-group="${escapeHtml(key.group)}" data-key="${escapeHtml(key.item || "")}" data-direction="${direction}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${disabled || orderBusy ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${direction === -1 ? "m6 14 6-6 6 6" : "m6 10 6 6 6-6"}"/></svg></button>`;
+        }
+        list.innerHTML = groups.map((group, groupIndex) => `
+            <section class="leader-document-admin-group">
+                <div class="leader-document-admin-group-heading">
+                    <strong>${escapeHtml(group.name)}</strong>
+                    <div class="admin-row-actions">
+                        ${arrow("move-group", -1, `gruppen ${group.name}`, { group: group.name }, groupIndex === 0)}
+                        ${arrow("move-group", 1, `gruppen ${group.name}`, { group: group.name }, groupIndex === groups.length - 1)}
+                    </div>
+                </div>
+                ${group.items.map((item, index) => {
+                    const record = item.record;
+                    const title = record ? titleFor(record) : item.type.title;
+                    return `<div class="admin-row leader-document-admin-row">
                 <div class="leader-document-admin-copy">
-                    <strong>${escapeHtml(titleFor(record))}</strong>
-                    <small>${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.group_name?.trim() || (record.kind === "appendix" ? "Bilagor & småskrifter" : "Kårens dokument"))} · ${escapeHtml(record.url)}</small>
+                    <strong>${escapeHtml(title)}</strong>
+                    <small>${record ? `${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.url)}` : "Länk läggs till av admin"}</small>
                 </div>
                 <div class="admin-row-actions">
-                    <button class="btn-secondary" type="button" data-document-action="edit" data-document-id="${escapeHtml(record.id)}">Redigera</button>
-                    <button class="btn-secondary" type="button" data-document-action="delete" data-document-id="${escapeHtml(record.id)}">Ta bort</button>
+                    ${arrow("move-document", -1, title, { group: group.name, item: item.key }, index === 0)}
+                    ${arrow("move-document", 1, title, { group: group.name, item: item.key }, index === group.items.length - 1)}
+                    ${record ? `<button class="btn-secondary" type="button" data-document-action="edit" data-document-id="${escapeHtml(record.id)}">Redigera</button>
+                    <button class="btn-secondary" type="button" data-document-action="delete" data-document-id="${escapeHtml(record.id)}">Ta bort</button>` : ""}
                 </div>
-            </div>`).join("");
+            </div>`;
+                }).join("")}
+            </section>`).join("");
     }
 
     async function loadRecords() {
         const revision = ++loadRevision;
         const karId = selectedKarId();
+        orderReady = false;
+        renderRecords();
         if (!karId) {
             records = [];
             renderRecords();
@@ -156,15 +181,20 @@
 
         status("Hämtar dokumentlänkar …");
         try {
-            const { data, error } = await client()
-                .from("leader_documents")
-                .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
-                .eq("kar_id", karId)
-                .order("sort_order")
-                .order("title");
-            if (error) throw error;
+            const [documentsResult, orderResult] = await Promise.all([
+                client().from("leader_documents")
+                    .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
+                    .eq("kar_id", karId).order("sort_order").order("title"),
+                client().from("leader_document_order")
+                    .select("revision, groups, documents").eq("kar_id", karId).maybeSingle()
+            ]);
+            if (documentsResult.error) throw documentsResult.error;
+            if (orderResult.error) throw orderResult.error;
+            const loadedOrder = window.GTScoutLeaderDocumentOrder.parse(orderResult.data);
             if (revision !== loadRevision) return;
-            records = data || [];
+            records = documentsResult.data || [];
+            order = loadedOrder;
+            orderReady = true;
             renderRecords();
             status("");
             updateKindOptions();
@@ -172,6 +202,7 @@
         } catch (error) {
             if (revision !== loadRevision) return;
             records = [];
+            order = window.GTScoutLeaderDocumentOrder.parse(null);
             renderRecords();
             status(`Kunde inte hämta dokumentlänkar: ${error.message || "okänt fel"}`, true);
             return false;
@@ -256,6 +287,78 @@
             && (profile?.kar_id === karId || (!profile?.kar_id && profile?.role === "admin"));
     }
 
+    async function moveItem(action, groupName, key, direction) {
+        const karId = selectedKarId();
+        if (orderBusy) return;
+        if (!orderReady || !client() || !isWriteAllowed(karId)) {
+            status("Sorteringen är inte tillgänglig eller du saknar behörighet att ändra den.", true);
+            return;
+        }
+        const layout = window.GTScoutLeaderDocumentOrder.build(records, order);
+        const groupIndex = layout.findIndex(group => group.name === groupName);
+        if (groupIndex < 0 || ![-1, 1].includes(direction)) return;
+        const items = action === "move-group" ? layout : layout[groupIndex].items;
+        const index = action === "move-group" ? groupIndex : items.findIndex(item => item.key === key);
+        const nextIndex = index + direction;
+        if (index < 0 || nextIndex < 0 || nextIndex >= items.length) return;
+        [items[index], items[nextIndex]] = [items[nextIndex], items[index]];
+
+        const db = client();
+        const userId = auth()?.getUser?.()?.id;
+        const payload = {
+            kar_id: karId,
+            revision: crypto.randomUUID(),
+            groups: layout.map(group => group.name),
+            documents: layout.flatMap(group => group.items.map(item => item.key))
+        };
+        const expectedRevision = order.revision;
+        const activeButton = document.activeElement;
+        const restoreFocus = activeButton?.dataset.documentAction === action
+            && activeButton.dataset.group === groupName
+            && (action === "move-group" || activeButton.dataset.key === key);
+        orderBusy = true;
+        renderRecords();
+        status("Sparar sorteringsordningen …");
+        try {
+            await window.GTScoutSyncRetry.withRetry(async () => {
+                if (expectedRevision === null) {
+                    const result = await db.from("leader_document_order").insert(payload);
+                    if (!result.error) return;
+                    if (result.error.code !== "23505") throw result.error;
+                } else {
+                    const result = await db.from("leader_document_order").update(payload)
+                        .eq("kar_id", karId).eq("revision", expectedRevision).select("revision").maybeSingle();
+                    if (result.error) throw result.error;
+                    if (result.data) return;
+                }
+                const current = await db.from("leader_document_order")
+                    .select("revision").eq("kar_id", karId).maybeSingle();
+                if (current.error) throw current.error;
+                if (current.data?.revision === payload.revision) return;
+                const error = new Error("Sorteringsordningen har ändrats av någon annan. Ladda om sidan och försök igen.");
+                error.code = "ORDER_CONFLICT";
+                throw error;
+            }, () => retryGuard(userId, karId));
+            if (!retryGuard(userId, karId)) return;
+            order = window.GTScoutLeaderDocumentOrder.parse(payload);
+            status("Sorteringsordningen sparades.");
+        } catch (error) {
+            if (!retryGuard(userId, karId)) return;
+            status(`Kunde inte spara sorteringsordningen: ${error.message || "okänt fel"}`, true);
+        } finally {
+            orderBusy = false;
+            if (currentState?.role === "admin") {
+                renderRecords();
+                if (restoreFocus && retryGuard(userId, karId) && document.activeElement === document.body) {
+                    const buttons = [...document.getElementById("leaderDocumentAdminList").querySelectorAll("[data-document-action]")]
+                        .filter(button => button.dataset.documentAction === action && button.dataset.group === groupName
+                            && (action === "move-group" || button.dataset.key === key) && !button.disabled);
+                    (buttons.find(button => Number(button.dataset.direction) === direction) || buttons[0])?.focus();
+                }
+            }
+        }
+    }
+
     async function uploadCover(db, path, file, userId, karId) {
         await window.GTScoutSyncRetry.withRetry(async () => {
             const { error } = await db.storage.from(COVER_BUCKET).upload(path, file, {
@@ -338,7 +441,7 @@
             description: document.getElementById("leaderDocumentDescription").value.trim() || null,
             group_name: document.getElementById("leaderDocumentGroup").value.trim() || null,
             url: url.href,
-            sort_order: kind === "appendix" ? records.filter(item => item.kind === "appendix").length : 0,
+            sort_order: editingRecord?.sort_order ?? (kind === "appendix" ? records.filter(item => item.kind === "appendix").length : 0),
             cover_path: coverPath
         };
         const submit = document.getElementById("leaderDocumentSubmit");
@@ -430,7 +533,14 @@
         if (!section) return;
         const isAdmin = !state.loading && state.role === "admin";
         section.classList.toggle("hidden", !isAdmin);
-        if (!isAdmin) return;
+        if (!isAdmin) {
+            orderReady = false;
+            records = [];
+            order = window.GTScoutLeaderDocumentOrder.parse(null);
+            return;
+        }
+        orderReady = false;
+        renderRecords();
 
         const db = client();
         if (!db) {
@@ -482,6 +592,9 @@
             if (!button) return;
             if (button.dataset.documentAction === "edit") editRecord(button.dataset.documentId);
             if (button.dataset.documentAction === "delete") deleteRecord(button.dataset.documentId);
+            if (button.dataset.documentAction === "move-group" || button.dataset.documentAction === "move-document") {
+                return moveItem(button.dataset.documentAction, button.dataset.group, button.dataset.key, Number(button.dataset.direction));
+            }
         });
         auth()?.onChange?.(syncVisibility);
     }

@@ -7136,6 +7136,10 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 .leader-document-cover-remove { display: flex; align-items: center; gap: 8px; color: #52636a; font-size: .9rem; }
 .leader-document-cover-remove input { width: auto; margin: 0; }
 .leader-document-admin-row { grid-template-columns: minmax(0, 1fr) auto; }
+.leader-document-admin-group { display: grid; gap: 8px; min-width: 0; }
+.leader-document-admin-group-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; color: #003660; }
+.leader-document-admin-group-heading strong { min-width: 0; overflow-wrap: anywhere; }
+.leader-document-admin-row .admin-row-actions { min-width: 0; flex-wrap: wrap; }
 .leader-document-admin-copy { display: grid; min-width: 0; gap: 4px; }
 .leader-document-admin-copy small { overflow-wrap: anywhere; color: #64748b; }
 @media (max-width: 640px) {

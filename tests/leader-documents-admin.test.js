@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function createAdmin() {
+function createAdmin({ loseFirstOrderWrite = false } = {}) {
     const elements = new Map();
     const listeners = new Map();
     const ids = [
@@ -73,6 +73,8 @@ function createAdmin() {
 
     let rows = [];
     let savedPayload = null;
+    let orderRow = null;
+    let orderWrites = 0;
     let uuid = 0;
     const uploads = [];
     const removals = [];
@@ -90,6 +92,39 @@ function createAdmin() {
                     select() {
                         return { order: () => Promise.resolve({ data: [{ id: "kar-1", namn: "Exempelkåren" }], error: null }) };
                     }
+                };
+            }
+            if (table === "leader_document_order") {
+                return {
+                    select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: orderRow, error: null }) }) }),
+                    insert: async payload => {
+                        orderWrites++;
+                        if (orderRow) return { error: { code: "23505" } };
+                        orderRow = payload;
+                        if (loseFirstOrderWrite) {
+                            loseFirstOrderWrite = false;
+                            throw new TypeError("Failed to fetch");
+                        }
+                        return { error: null };
+                    },
+                    update: payload => ({
+                        eq: () => ({
+                            eq: (column, expected) => ({
+                                select: () => ({
+                                    maybeSingle: async () => {
+                                        orderWrites++;
+                                        if (orderRow?.revision !== expected) return { data: null, error: null };
+                                        orderRow = payload;
+                                        if (loseFirstOrderWrite) {
+                                            loseFirstOrderWrite = false;
+                                            throw new TypeError("Failed to fetch");
+                                        }
+                                        return { data: { revision: payload.revision }, error: null };
+                                    }
+                                })
+                            })
+                        })
+                    })
                 };
             }
             assert.equal(table, "leader_documents");
@@ -138,7 +173,12 @@ function createAdmin() {
             GTScoutSyncRetry: {
                 async withRetry(operation, guard) {
                     if (!guard()) throw new Error("write guard rejected");
-                    return operation();
+                    try {
+                        return await operation();
+                    } catch (error) {
+                        if (error.message !== "Failed to fetch" || !guard()) throw error;
+                        return operation();
+                    }
                 }
             },
             confirm: () => true
@@ -149,6 +189,7 @@ function createAdmin() {
             addEventListener() {}
         }
     });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents-order.js"), "utf8"), context);
     vm.runInContext(
         fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents-admin.js"), "utf8"),
         context
@@ -158,9 +199,13 @@ function createAdmin() {
         uploads,
         removals,
         get savedPayload() { return savedPayload; },
+        get orderRow() { return orderRow; },
+        get orderWrites() { return orderWrites; },
         setRows: value => { rows = value; },
+        setOrder: value => { orderRow = value; },
         onChange: state => onChange(state),
         edit: id => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: "edit", documentId: id } }) } }),
+        move: (action, group, key, direction) => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: action, group, key, direction: String(direction) } }) } }),
         submit: event => listeners.get("leaderDocumentForm:submit")(event)
     };
 }
@@ -178,6 +223,46 @@ test("admin uploads a private cover and saves its path with the document", async
     assert.equal(admin.uploads[0].options.contentType, "image/png");
     assert.equal(admin.savedPayload.cover_path, admin.uploads[0].objectPath);
     assert.equal(admin.elements.get("leaderDocumentAdminStatus").textContent, "Länken lades till.");
+});
+
+test("admin can reorder groups and move an empty document slot", async () => {
+    const admin = createAdmin();
+    admin.setRows([{ id: "a1", kar_id: "kar-1", kind: "appendix", title: "Policy", url: "https://teams.example.test/policy" }]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    await admin.move("move-group", "Bilagor & småskrifter", "", -1);
+    assert.deepEqual(Array.from(admin.orderRow.groups), ["Bilagor & småskrifter", "Kårens dokument"]);
+    await admin.move("move-document", "Kårens dokument", "crisis", -1);
+    assert.ok(admin.orderRow.documents.indexOf("crisis") < admin.orderRow.documents.indexOf("safety"));
+    assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /sparades/);
+});
+
+test("concurrent sorting changes are not overwritten", async () => {
+    const admin = createAdmin();
+    admin.setOrder({ revision: "old", groups: [], documents: [] });
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.setOrder({ revision: "new", groups: ["other"], documents: [] });
+    await admin.move("move-document", "Kårens dokument", "guide", -1);
+    assert.equal(admin.orderRow.revision, "new");
+    assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /ändrats av någon annan/);
+});
+
+test("retry after a lost response does not move a document twice", async () => {
+    const admin = createAdmin({ loseFirstOrderWrite: true });
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    await admin.move("move-document", "Kårens dokument", "handbook", -1);
+    assert.deepEqual(Array.from(admin.orderRow.documents), ["welcome", "handbook", "guide", "safety", "crisis"]);
+    assert.equal(admin.orderWrites, 2);
+    assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /sparades/);
+});
+
+test("retry after a lost update response recognizes the saved revision", async () => {
+    const admin = createAdmin({ loseFirstOrderWrite: true });
+    admin.setOrder({ revision: "old", groups: [], documents: [] });
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    await admin.move("move-document", "Kårens dokument", "handbook", -1);
+    assert.deepEqual(Array.from(admin.orderRow.documents), ["welcome", "handbook", "guide", "safety", "crisis"]);
+    assert.equal(admin.orderWrites, 2);
+    assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /sparades/);
 });
 
 test("admin can assign a group and see existing group suggestions", async () => {
