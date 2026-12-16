@@ -62,6 +62,7 @@ test("the leader document page appears as a Start shortcut when selected", () =>
     const html = element("homeModules").innerHTML;
     assert.match(html, /href="ledardokument\.html"/);
     assert.match(html, /Ledardokument/);
+    assert.match(html, /src="images\/marken\/overlevnad\.png"/);
 });
 
 test("the empty home module card opens Start settings", () => {
