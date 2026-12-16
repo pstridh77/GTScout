@@ -16,6 +16,9 @@ create table if not exists public.leader_documents (
 alter table public.leader_documents
     add column if not exists cover_path text;
 
+alter table public.leader_documents
+    add column if not exists group_name text check (group_name is null or length(trim(group_name)) between 1 and 80);
+
 create unique index if not exists leader_documents_one_primary_per_kar
     on public.leader_documents (kar_id, kind)
     where kind <> 'appendix';

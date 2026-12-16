@@ -93,6 +93,12 @@
                     <input id="leaderDocumentUrl" type="url" required placeholder="https://...">
                 </label>
                 <label class="modal-field">
+                    <span>Grupp <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
+                    <input id="leaderDocumentGroup" type="text" maxlength="80" list="leaderDocumentGroups" placeholder="Välj eller skriv ett gruppnamn">
+                    <datalist id="leaderDocumentGroups"></datalist>
+                    <small class="modal-field-hint">Lämna tomt för standardgruppen.</small>
+                </label>
+                <label class="modal-field">
                     <span>Kort beskrivning <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
                     <input id="leaderDocumentDescription" type="text" maxlength="240" placeholder="Kort hjälptext">
                 </label>

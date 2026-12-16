@@ -9,6 +9,8 @@
     ];
 
     let revision = 0;
+    let activeKarId = null;
+    const collapsedGroups = new Set();
     const auth = () => window.GTScoutAuth;
 
     function escapeHtml(value) {
@@ -30,6 +32,11 @@
         const coverUrl = entry?.coverUrl ? safeUrl(entry.coverUrl) : "";
         if (coverUrl) {
             return `<span class="leader-book-art leader-book-art--image" aria-hidden="true"><img class="leader-book-cover" src="${escapeHtml(coverUrl)}" alt=""></span>`;
+        }
+        if (type.className === "welcome") {
+            return `<span class="leader-book-art leader-book-art--welcome" aria-hidden="true">
+                <svg viewBox="0 0 64 48"><rect x="4" y="5" width="56" height="38" rx="4"></rect><path d="m6 8 26 21L58 8M6 41l18-16m34 16L40 25"></path></svg>
+            </span>`;
         }
         return `<span class="leader-book-art" aria-hidden="true">
             <span class="leader-book-art-mark">${type.className === "safety" ? "✦" : "✧"}</span>
@@ -58,23 +65,48 @@
     function render(records) {
         const byKind = new Map(records.filter(record => record.kind !== "appendix").map(record => [record.kind, record]));
         const books = document.getElementById("leaderDocumentsBooks");
-        books.innerHTML = DOCUMENT_TYPES.map(type => documentCard(type, byKind.get(type.kind))).join("");
+        const groups = new Map();
+        function addCard(groupName, card) {
+            if (!groups.has(groupName)) groups.set(groupName, []);
+            groups.get(groupName).push(card);
+        }
+        DOCUMENT_TYPES.forEach(type => {
+            const record = byKind.get(type.kind);
+            addCard(record?.group_name?.trim() || "Kårens dokument", documentCard(type, record));
+        });
+        records.filter(record => record.kind === "appendix").forEach(record => {
+            addCard(record.group_name?.trim() || "Bilagor & småskrifter",
+                documentCard({ className: "handbook", subtitle: "" }, record));
+        });
+        books.innerHTML = [...groups]
+            .sort(([left], [right]) => left === "Kårens dokument" ? -1 : right === "Kårens dokument" ? 1 : left.localeCompare(right, "sv"))
+            .map(([name, cards]) => `<details class="recipe-meal-group" data-document-group="${escapeHtml(name)}"${collapsedGroups.has(name) ? "" : " open"}>
+                <summary class="recipe-meal-summary"><strong>${escapeHtml(name)}</strong><span>${cards.length} st.</span></summary>
+                <div class="leader-documents-books">${cards.join("")}</div>
+            </details>`).join("");
+        updateCollapseAll();
+    }
 
-        const appendices = records.filter(record => record.kind === "appendix");
-        const section = document.getElementById("leaderDocumentsAppendicesSection");
-        section.classList.toggle("hidden", appendices.length === 0);
-        document.getElementById("leaderDocumentsAppendices").innerHTML = appendices.map(record => {
-            const url = safeUrl(record.url);
-            const coverUrl = record.coverUrl ? safeUrl(record.coverUrl) : "";
-            const title = escapeHtml(record.title);
-            const description = record.description ? `<span>${escapeHtml(record.description)}</span>` : "";
-            const icon = coverUrl
-                ? `<span class="leader-document-appendix-icon leader-document-appendix-icon--image" aria-hidden="true"><img src="${escapeHtml(coverUrl)}" alt=""></span>`
-                : '<span class="leader-document-appendix-icon" aria-hidden="true">✧</span>';
-            return url
-                ? `<a class="leader-document-appendix" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${icon}<span class="leader-document-appendix-copy"><strong>${title}</strong>${description}</span><span class="leader-document-appendix-open" aria-hidden="true">↗</span></a>`
-                : "";
-        }).join("");
+    function updateCollapseAll() {
+        const groups = [...document.getElementById("leaderDocumentsBooks").querySelectorAll("[data-document-group]")];
+        const allCollapsed = groups.length > 0 && groups.every(group => !group.open);
+        ["leaderDocumentsCollapseAll", "leaderDocumentsCollapseAllMenu"].forEach(id => {
+            const button = document.getElementById(id);
+            button.disabled = groups.length === 0;
+            button.setAttribute("aria-expanded", String(!allCollapsed));
+            button.textContent = allCollapsed ? "Visa alla dokumentgrupper" : "Fäll ihop alla dokumentgrupper";
+        });
+    }
+
+    function toggleAllGroups() {
+        const groups = [...document.getElementById("leaderDocumentsBooks").querySelectorAll("[data-document-group]")];
+        const collapse = groups.some(group => group.open);
+        groups.forEach(group => {
+            group.open = !collapse;
+            if (collapse) collapsedGroups.add(group.dataset.documentGroup);
+            else collapsedGroups.delete(group.dataset.documentGroup);
+        });
+        updateCollapseAll();
     }
 
     async function addCoverUrls(client, records) {
@@ -100,6 +132,7 @@
 
     function showAccess(message, showLogin) {
         document.getElementById("leaderDocumentsPage").classList.add("hidden");
+        document.getElementById("leaderDocumentsCollapseAllMenu").disabled = true;
         const access = document.getElementById("leaderDocumentsAccess");
         access.classList.remove("hidden");
         document.getElementById("leaderDocumentsAccessMessage").textContent = message;
@@ -115,6 +148,11 @@
 
     async function syncVisibility(state) {
         const currentRevision = ++revision;
+        const karId = state.signedIn ? state.karId : null;
+        if (karId !== activeKarId) {
+            activeKarId = karId;
+            collapsedGroups.clear();
+        }
         if (state.loading) {
             showAccess("Kontrollerar behörighet …", false);
             return;
@@ -140,7 +178,7 @@
         try {
             const { data, error } = await client
                 .from("leader_documents")
-                .select("id, kar_id, kind, title, description, url, sort_order, cover_path")
+                .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
                 .eq("kar_id", state.karId)
                 .order("sort_order")
                 .order("title");
@@ -159,6 +197,15 @@
 
     function init() {
         document.getElementById("leaderDocumentsLogin").addEventListener("click", () => auth()?.openLogin?.());
+        document.getElementById("leaderDocumentsCollapseAll").addEventListener("click", toggleAllGroups);
+        document.getElementById("leaderDocumentsCollapseAllMenu").addEventListener("click", toggleAllGroups);
+        document.getElementById("leaderDocumentsBooks").addEventListener("toggle", event => {
+            const group = event.target;
+            if (!group.matches("[data-document-group]")) return;
+            if (group.open) collapsedGroups.delete(group.dataset.documentGroup);
+            else collapsedGroups.add(group.dataset.documentGroup);
+            updateCollapseAll();
+        }, true);
         auth()?.onChange?.(syncVisibility);
     }
 

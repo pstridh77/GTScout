@@ -9,6 +9,7 @@ function createPage(records = [], signCover = async path => ({
     error: null
 })) {
     const elements = new Map();
+    const listeners = new Map();
     const ids = [
         "leaderDocumentsPage",
         "leaderDocumentsAccess",
@@ -16,8 +17,8 @@ function createPage(records = [], signCover = async path => ({
         "leaderDocumentsLogin",
         "leaderDocumentsStatus",
         "leaderDocumentsBooks",
-        "leaderDocumentsAppendicesSection",
-        "leaderDocumentsAppendices"
+        "leaderDocumentsCollapseAll",
+        "leaderDocumentsCollapseAllMenu"
     ];
     for (const id of ids) {
         const classes = new Set(["hidden"]);
@@ -33,7 +34,11 @@ function createPage(records = [], signCover = async path => ({
                     else classes.delete(name);
                 }
             },
-            addEventListener() {}
+            groups: [],
+            attributes: {},
+            addEventListener(type, callback) { listeners.set(`${id}:${type}`, callback); },
+            querySelectorAll() { return this.groups; },
+            setAttribute(name, value) { this.attributes[name] = value; }
         });
     }
 
@@ -80,7 +85,7 @@ function createPage(records = [], signCover = async path => ({
         }
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents.js"), "utf8"), context);
-    return { elements, onChange: state => onChange(state), get queryKarId() { return queryKarId; }, get queryCount() { return queryCount; } };
+    return { elements, listeners, onChange: state => onChange(state), get queryKarId() { return queryKarId; }, get queryCount() { return queryCount; } };
 }
 
 test("signed-in guests cannot read leader document links", async () => {
@@ -112,7 +117,50 @@ test("leaders load only their own kår's links and see the book shelf", async ()
     assert.equal(page.elements.get("leaderDocumentsPage").classList.contains("hidden"), false);
     assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Välkomstbrev/);
     assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Länk läggs till av admin/);
-    assert.match(page.elements.get("leaderDocumentsAppendices").innerHTML, /Resepolicy/);
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Resepolicy/);
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Bilagor &amp; småskrifter/);
+});
+
+test("documents and appendices can share a named group and group names are escaped", async () => {
+    const page = createPage([
+        { kind: "welcome", title: "Välkomstbrev", group_name: ' Ledare & "stöd" ', url: "https://teams.example.test/welcome" },
+        { kind: "appendix", title: "Resepolicy", group_name: 'Ledare & "stöd"', url: "https://teams.example.test/travel" }
+    ]);
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    const group = html.match(/<details[^>]*data-document-group="Ledare &amp; &quot;stöd&quot;"[\s\S]*?<\/details>/);
+    assert.ok(group);
+    assert.match(group[0], /Välkomstbrev/);
+    assert.match(group[0], /Resepolicy/);
+    assert.match(group[0], /2 st\./);
+    assert.match(html, /data-document-group="Kårens dokument"/);
+});
+
+test("group collapse state survives a refresh and collapse-all toggles groups", async () => {
+    const page = createPage();
+    const state = { loading: false, signedIn: true, role: "ledare", karId: "kar-1" };
+    await page.onChange(state);
+    const books = page.elements.get("leaderDocumentsBooks");
+    const group = { open: false, dataset: { documentGroup: "Kårens dokument" }, matches: () => true };
+    books.groups = [group];
+    page.listeners.get("leaderDocumentsBooks:toggle")({ target: group });
+    assert.equal(page.elements.get("leaderDocumentsCollapseAll").textContent, "Visa alla dokumentgrupper");
+    assert.equal(page.elements.get("leaderDocumentsCollapseAllMenu").textContent, "Visa alla dokumentgrupper");
+    await page.onChange(state);
+    assert.match(books.innerHTML, /data-document-group="Kårens dokument">/);
+    page.listeners.get("leaderDocumentsCollapseAllMenu:click")();
+    assert.equal(group.open, true);
+    assert.equal(page.elements.get("leaderDocumentsCollapseAll").attributes["aria-expanded"], "true");
+    page.listeners.get("leaderDocumentsCollapseAll:click")();
+    assert.equal(group.open, false);
+});
+
+test("the welcome letter fallback uses an envelope icon", async () => {
+    const page = createPage();
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    assert.match(html, /leader-book-art--welcome/);
+    assert.match(html, /<svg viewBox="0 0 64 48">/);
 });
 
 test("leaders see a private signed cover image on its document card", async () => {

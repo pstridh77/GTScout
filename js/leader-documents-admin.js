@@ -120,6 +120,13 @@
 
     function renderRecords() {
         const list = document.getElementById("leaderDocumentAdminList");
+        const groupNames = new Set(["Kårens dokument", "Bilagor & småskrifter"]);
+        records.forEach(record => {
+            if (record.group_name?.trim()) groupNames.add(record.group_name.trim());
+        });
+        document.getElementById("leaderDocumentGroups").innerHTML = [...groupNames]
+            .sort((left, right) => left.localeCompare(right, "sv"))
+            .map(name => `<option value="${escapeHtml(name)}"></option>`).join("");
         if (!records.length) {
             list.innerHTML = '<p class="auth-note">Inga dokumentlänkar har lagts till för den här kåren ännu.</p>';
             return;
@@ -128,7 +135,7 @@
             <div class="admin-row leader-document-admin-row">
                 <div class="leader-document-admin-copy">
                     <strong>${escapeHtml(titleFor(record))}</strong>
-                    <small>${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.url)}</small>
+                    <small>${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.group_name?.trim() || (record.kind === "appendix" ? "Bilagor & småskrifter" : "Kårens dokument"))} · ${escapeHtml(record.url)}</small>
                 </div>
                 <div class="admin-row-actions">
                     <button class="btn-secondary" type="button" data-document-action="edit" data-document-id="${escapeHtml(record.id)}">Redigera</button>
@@ -151,7 +158,7 @@
         try {
             const { data, error } = await client()
                 .from("leader_documents")
-                .select("id, kar_id, kind, title, description, url, sort_order, cover_path")
+                .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
                 .eq("kar_id", karId)
                 .order("sort_order")
                 .order("title");
@@ -226,6 +233,7 @@
         document.getElementById("leaderDocumentTitle").value = record.kind === "appendix" ? record.title : "";
         document.getElementById("leaderDocumentUrl").value = record.url;
         document.getElementById("leaderDocumentDescription").value = record.description || "";
+        document.getElementById("leaderDocumentGroup").value = record.group_name || "";
         document.getElementById("leaderDocumentSubmit").textContent = "Spara ändringar";
         document.getElementById("leaderDocumentCancel").classList.remove("hidden");
         updateKindOptions();
@@ -328,6 +336,7 @@
             kind,
             title,
             description: document.getElementById("leaderDocumentDescription").value.trim() || null,
+            group_name: document.getElementById("leaderDocumentGroup").value.trim() || null,
             url: url.href,
             sort_order: kind === "appendix" ? records.filter(item => item.kind === "appendix").length : 0,
             cover_path: coverPath

@@ -17,6 +17,8 @@ function createAdmin() {
         "leaderDocumentTitle",
         "leaderDocumentUrl",
         "leaderDocumentDescription",
+        "leaderDocumentGroup",
+        "leaderDocumentGroups",
         "leaderDocumentCover",
         "leaderDocumentCoverPreview",
         "leaderDocumentCoverPreviewImage",
@@ -66,6 +68,7 @@ function createAdmin() {
     elements.get("leaderDocumentForm").reset = () => {
         elements.get("leaderDocumentCover").files = [];
         elements.get("leaderDocumentCoverRemove").checked = false;
+        elements.get("leaderDocumentGroup").value = "";
     };
 
     let rows = [];
@@ -96,6 +99,11 @@ function createAdmin() {
                     savedPayload = payload;
                     rows = [payload];
                     return { error: null };
+                },
+                update: payload => {
+                    savedPayload = payload;
+                    rows = [payload];
+                    return { eq: () => ({ eq: async () => ({ error: null }) }) };
                 }
             };
         },
@@ -150,7 +158,9 @@ function createAdmin() {
         uploads,
         removals,
         get savedPayload() { return savedPayload; },
+        setRows: value => { rows = value; },
         onChange: state => onChange(state),
+        edit: id => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: "edit", documentId: id } }) } }),
         submit: event => listeners.get("leaderDocumentForm:submit")(event)
     };
 }
@@ -168,6 +178,28 @@ test("admin uploads a private cover and saves its path with the document", async
     assert.equal(admin.uploads[0].options.contentType, "image/png");
     assert.equal(admin.savedPayload.cover_path, admin.uploads[0].objectPath);
     assert.equal(admin.elements.get("leaderDocumentAdminStatus").textContent, "Länken lades till.");
+});
+
+test("admin can assign a group and see existing group suggestions", async () => {
+    const admin = createAdmin();
+    admin.setRows([{ id: "x", kar_id: "kar-1", kind: "appendix", title: "Policy", url: "https://teams.example.test/policy", group_name: "Planering & stöd" }]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    assert.match(admin.elements.get("leaderDocumentGroups").innerHTML, /Planering &amp; stöd/);
+    admin.elements.get("leaderDocumentUrl").value = "https://teams.example.test/welcome";
+    admin.elements.get("leaderDocumentGroup").value = "  Planering & stöd  ";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload.group_name, "Planering & stöd");
+});
+
+test("editing a document restores its group and can clear it", async () => {
+    const admin = createAdmin();
+    admin.setRows([{ id: "x", kar_id: "kar-1", kind: "appendix", title: "Policy", url: "https://teams.example.test/policy", group_name: "Planering" }]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.edit("x");
+    assert.equal(admin.elements.get("leaderDocumentGroup").value, "Planering");
+    admin.elements.get("leaderDocumentGroup").value = "  ";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload.group_name, null);
 });
 
 test("admin cannot upload an unsupported cover image", async () => {

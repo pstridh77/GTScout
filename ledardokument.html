@@ -22,6 +22,10 @@
                     <div id="planningActionsDropdown" class="planning-actions-dropdown hidden" role="menu">
                         <a href="index.html" class="site-menu-item" data-nav-page="index" role="menuitem">Start</a>
                         <details class="site-menu-section"><summary class="planning-menu-section-label">Sidor</summary><a href="marken.html" class="site-menu-item" data-nav-page="marken" role="menuitem">Märken</a><a href="aktiviteter.html" class="site-menu-item" data-nav-page="aktiviteter" role="menuitem">Aktiviteter</a><a href="lagerbal.html" class="site-menu-item" data-nav-page="lagerbal" role="menuitem">Lägerbål</a><a href="kokbok.html" class="site-menu-item" data-nav-page="kokbok" role="menuitem">Recept</a><a href="utvecklingstrappa.html" class="site-menu-item" data-nav-page="utvecklingstrappa" role="menuitem">Utvecklingstrappa</a><a href="planering.html" class="site-menu-item" data-nav-page="planering" role="menuitem">Planeringar</a><a href="arrangemang.html" class="site-menu-item" data-nav-page="arrangemang" role="menuitem">Arrangemang</a><a href="arshjul.html" class="site-menu-item" data-nav-page="arshjul" role="menuitem">Årshjul</a><a href="scouter.html" class="site-menu-item" data-nav-page="scouter" role="menuitem" data-scout-navigation>Scouter</a><a href="admin.html" class="site-menu-item" data-nav-page="admin" role="menuitem" data-admin-panel>Administration</a></details>
+                        <details class="site-menu-section">
+                            <summary class="planning-menu-section-label">Visa</summary>
+                            <button id="leaderDocumentsCollapseAllMenu" class="planning-menu-item section-collapse-menu-item" type="button" role="menuitem" aria-expanded="true" disabled>Fäll ihop alla dokumentgrupper</button>
+                        </details>
                         <div class="planning-menu-divider" role="separator"></div>
                         <div class="site-menu-environment-note database-environment"></div>
                         <div class="site-menu-version-note"></div>
@@ -51,19 +55,9 @@
                 <svg viewBox="0 0 64 64"><path d="M32 17c-7-5-15-6-24-3v31c9-3 17-2 24 3 7-5 15-6 24-3V14c-9-3-17-2-24 3Zm0 0v31M14 22c5-1 10 0 14 2m22-2c-5-1-10 0-14 2" /></svg>
             </div>
         </section>
-        <div class="leader-documents-shelf-label"><span aria-hidden="true"></span><span>Kårens dokument</span><span aria-hidden="true"></span></div>
         <p id="leaderDocumentsStatus" class="leader-documents-status hidden" role="status" aria-live="polite"></p>
-        <section id="leaderDocumentsBooks" class="leader-documents-books" aria-label="Kårens dokument"></section>
-        <section id="leaderDocumentsAppendicesSection" class="leader-documents-appendices hidden" aria-labelledby="leaderDocumentsAppendicesTitle">
-            <div class="leader-documents-section-heading">
-                <span class="leader-documents-section-ornament" aria-hidden="true">✦</span>
-                <div>
-                    <p class="page-kicker">Till kårhandboken</p>
-                    <h2 id="leaderDocumentsAppendicesTitle">Bilagor &amp; småskrifter</h2>
-                </div>
-            </div>
-            <div id="leaderDocumentsAppendices" class="leader-documents-appendices-list"></div>
-        </section>
+        <div class="section-collapse-controls"><button id="leaderDocumentsCollapseAll" class="section-collapse-toggle" type="button" aria-expanded="true" disabled>Fäll ihop alla dokumentgrupper</button></div>
+        <section id="leaderDocumentsBooks" class="leader-documents-groups" aria-label="Kårens dokument"></section>
     </main>
 
     <footer class="site-footer" aria-label="Sidfot och version"><div class="site-footer-content"><span class="site-footer-title">GTScout</span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-version"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-build"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="database-environment"></span></div></footer>
