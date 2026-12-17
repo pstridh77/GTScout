@@ -7068,8 +7068,11 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 .leader-document-attachments[open] > summary::after { transform: rotate(45deg); }
 .leader-document-attachments > summary:focus-visible { outline: 3px solid #e0a83a; outline-offset: 2px; }
 .leader-document-attachments > summary svg, .leader-book-art--attachment svg { width: 20px; height: 20px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.leader-document-attachments > summary svg { align-self: flex-start; }
 .leader-document-attachments-summary { display: grid; min-width: 0; gap: 3px; }
-.leader-document-attachments-names { color: #52636a; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.leader-document-attachments-names { display: grid; color: #52636a; font-weight: 400; line-height: 1.4; overflow-wrap: anywhere; }
+.leader-document-attachments-names > span { display: grid; grid-template-columns: .45em minmax(0, 1fr); column-gap: .4em; }
+.leader-document-attachments-names > span::before { width: .3em; height: .3em; margin-top: .55em; border-radius: 50%; background: currentColor; content: ""; }
 .leader-document-attachments[open] .leader-document-attachments-names { display: none; }
 .leader-document-attachments-list { display: grid; gap: 8px; padding-top: 8px; }
 .leader-document-attachments .leader-book { min-height: 0; gap: 10px; padding: 12px; }

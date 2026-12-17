@@ -71,7 +71,7 @@
                     return `<div class="leader-document-item">
                     ${documentCard(item.type, item.record)}
                     ${item.attachments.length ? `<details class="leader-document-attachments" data-document-attachments="${escapeHtml(item.record.id)}"${expandedDocuments.has(item.record.id) ? " open" : ""}>
-                        <summary aria-label="Bilagor till ${escapeHtml(item.record.title)}, ${item.attachments.length} st.: ${escapeHtml(attachmentNames)}">${paperclip}<span class="leader-document-attachments-summary"><span>Bilagor (${item.attachments.length})</span><span class="leader-document-attachments-names">${escapeHtml(attachmentNames)}</span></span></summary>
+                        <summary aria-label="Bilagor till ${escapeHtml(item.record.title)}, ${item.attachments.length} st.: ${escapeHtml(attachmentNames)}">${paperclip}<span class="leader-document-attachments-summary"><span>Bilagor (${item.attachments.length})</span><span class="leader-document-attachments-names">${item.attachments.map(attachment => `<span>${escapeHtml(attachment.record.title)}</span>`).join("")}</span></span></summary>
                         <div class="leader-document-attachments-list">
                             ${item.attachments.map(attachment => documentCard(attachment.type, attachment.record)).join("")}
                         </div>

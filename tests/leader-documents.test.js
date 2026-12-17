@@ -214,7 +214,7 @@ test("collapsed attachment summary shows every name in saved order and escapes m
     const html = page.elements.get("leaderDocumentsBooks").innerHTML;
     const summary = html.match(/<summary aria-label="Bilagor till Handbok[^>]*>[\s\S]*?<\/summary>/)[0];
     assert.match(html, /data-document-attachments="doc">/);
-    assert.match(summary, /leader-document-attachments-names">&lt;Packlista &quot;A&quot;&gt; · Policy &amp; regler<\/span>/);
+    assert.match(summary, /leader-document-attachments-names"><span>&lt;Packlista &quot;A&quot;&gt;<\/span><span>Policy &amp; regler<\/span>/);
     assert.match(summary, /aria-label="Bilagor till Handbok, 2 st\.: &lt;Packlista &quot;A&quot;&gt; · Policy &amp; regler"/);
 });
 
