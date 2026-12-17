@@ -52,6 +52,12 @@
         </section>
         <p id="adminMessage" class="auth-message hidden"></p>
 
+        <section class="admin-section">
+            <h3>Användare</h3>
+            <p class="auth-note">Nya konton skapas i Supabase (Authentication &gt; Users). Här sätter du roll och kårtillhörighet.</p>
+            <div id="adminUserList" class="admin-list"></div>
+        </section>
+
         <section class="admin-section" id="karBackupSection">
             <h3>Kårens säkerhetskopia</h3>
             <p class="auth-note">Exportera kårens sparade uppgifter och märkesbilder. Konton och osynkade lokala uppgifter ingår inte. Förvara filen säkert: den innehåller personuppgifter.</p>
@@ -76,11 +82,6 @@
             </div>
         </section>
 
-        <section class="admin-section">
-            <h3>Användare</h3>
-            <p class="auth-note">Nya konton skapas i Supabase (Authentication &gt; Users). Här sätter du roll och kårtillhörighet.</p>
-            <div id="adminUserList" class="admin-list"></div>
-        </section>
     </main>
     <div id="adminCoordinatesModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="adminCoordinatesDialogTitle">
         <form id="adminCoordinatesForm" class="modal-content">
