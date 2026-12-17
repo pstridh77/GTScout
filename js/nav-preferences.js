@@ -13,14 +13,14 @@
 
     const PAGES = [
         { id: "index", label: "Start" },
+        { id: "marken", label: "Märken" },
         { id: "planering", label: "Planeringar" },
         { id: "aktiviteter", label: "Aktiviteter" },
-        { id: "marken", label: "Märken" },
-        { id: "arrangemang", label: "Arrangemang" },
-        { id: "arshjul", label: "Årshjul" },
-        { id: "lagerbal", label: "Lägerbål" },
-        { id: "kokbok", label: "Recept" },
         { id: "utvecklingstrappa", label: "Utvecklingstrappa" },
+        { id: "arrangemang", label: "Arrangemang" },
+        { id: "kokbok", label: "Recept" },
+        { id: "lagerbal", label: "Lägerbål" },
+        { id: "arshjul", label: "Årshjul" },
         { id: "ledardokument", label: "Ledardokument" },
         { id: "scouter", label: "Scouter" },
         { id: "admin", label: "Administration" }
@@ -35,8 +35,8 @@
 
     const DEFAULTS = {
         gast: ["index", "aktiviteter", "marken", "lagerbal"],
-        ledare: ["index", "planering", "aktiviteter", "marken", "ledardokument"],
-        admin: ["index", "planering", "aktiviteter", "marken", "ledardokument"]
+        ledare: ["index", "marken","planering", "aktiviteter",  "ledardokument","utvecklingstrappa"],
+        admin: ["index", "marken", "planering", "aktiviteter", "ledardokument", "utvecklingstrappa", "admin"]
     };
     const ROLE_PAGES = {
         gast: ["index", "marken", "aktiviteter", "lagerbal", "kokbok"],
