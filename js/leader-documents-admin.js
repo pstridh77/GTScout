@@ -145,7 +145,7 @@
             return `<div class="admin-row leader-document-admin-row">
                 <div class="leader-document-admin-copy">
                     <strong>${escapeHtml(title)}</strong>
-                    <small>${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.url)}</small>
+                    <small>${escapeHtml(TYPE_LABELS[record.kind] || record.kind)}</small>
                 </div>
                 <div class="admin-row-actions">
                     ${arrow(action, -1, title, { group, item: item.key }, index === 0)}

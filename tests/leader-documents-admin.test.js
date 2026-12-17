@@ -256,6 +256,10 @@ test("admin opens and closes add, edit and sort dialogs", async () => {
     const admin = createAdmin();
     admin.setRows([{ id: "doc", kar_id: "kar-1", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/doc" }]);
     await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    const sortList = admin.elements.get("leaderDocumentAdminList").innerHTML;
+    assert.match(sortList, /Handbok/);
+    assert.match(sortList, /<small>Dokument<\/small>/);
+    assert.doesNotMatch(sortList, /https:\/\/teams\.example\.test\/doc/);
     admin.click("leaderDocumentsAdd");
     assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), false);
     assert.equal(admin.elements.get("leaderDocumentDelete").classList.contains("hidden"), true);
@@ -264,6 +268,7 @@ test("admin opens and closes add, edit and sort dialogs", async () => {
     admin.edit("doc");
     assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), false);
     assert.equal(admin.elements.get("leaderDocumentTitle").value, "Handbok");
+    assert.equal(admin.elements.get("leaderDocumentUrl").value, "https://teams.example.test/doc");
     assert.equal(admin.elements.get("leaderDocumentDelete").classList.contains("hidden"), false);
     admin.click("leaderDocumentFormClose");
     admin.click("leaderDocumentsSort");

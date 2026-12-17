@@ -7048,8 +7048,7 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
     align-items: stretch;
     gap: 14px;
-    max-width: 1180px;
-    margin: 14px auto 0;
+    margin: 14px 0 0;
 }
 .leader-document-item { display: flex; min-width: 0; flex-direction: column; gap: 10px; }
 .leader-document-attachments { min-width: 0; margin-left: 16px; padding-left: 12px; border-left: 2px solid #d7e1eb; color: #31516b; font-size: .9rem; }
