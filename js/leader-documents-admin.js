@@ -7,19 +7,9 @@
         "image/webp": "webp"
     };
     const TYPE_LABELS = {
-        welcome: "Välkomstbrev",
-        guide: "Ledar Guide",
-        handbook: "Kårhandbok",
-        safety: "Säker scout",
-        crisis: "Krisplan",
-        appendix: "Bilaga till kårhandboken"
-    };
-    const PRIMARY_TITLES = {
-        welcome: "Välkomstbrev",
-        guide: "Ledar Guide",
-        handbook: "Kårhandbok",
-        safety: "Säker scout",
-        crisis: "Krisplan"
+        brev: "Brev",
+        dokument: "Dokument",
+        bilaga: "Bilaga"
     };
 
     let pageInitialized = false;
@@ -55,7 +45,12 @@
     }
 
     function titleFor(record) {
-        return record.kind === "appendix" ? record.title : PRIMARY_TITLES[record.kind] || record.title;
+        if (record.kind === "welcome") return "Välkomstbrev";
+        if (record.kind === "guide") return "Ledar Guide";
+        if (record.kind === "handbook") return "Kårhandbok";
+        if (record.kind === "safety") return "Säker scout";
+        if (record.kind === "crisis") return "Krisplan";
+        return record.title || TYPE_LABELS[record.kind] || "Dokument";
     }
 
     function clearLocalCoverPreview() {
@@ -123,7 +118,7 @@
 
     function renderRecords() {
         const list = document.getElementById("leaderDocumentAdminList");
-        const groupNames = new Set(["Kårens dokument", "Bilagor & småskrifter"]);
+        const groupNames = new Set(["Ledardokument"]);
         records.forEach(record => {
             if (record.group_name?.trim()) groupNames.add(record.group_name.trim());
         });
@@ -139,6 +134,22 @@
             const label = `Flytta ${name} ${direction === -1 ? "uppåt" : "nedåt"}`;
             return `<button class="year-wheel-ring-order-button" type="button" data-document-action="${action}" data-group="${escapeHtml(key.group)}" data-key="${escapeHtml(key.item || "")}" data-direction="${direction}" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}"${disabled || orderBusy ? " disabled" : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${direction === -1 ? "m6 14 6-6 6 6" : "m6 10 6 6 6-6"}"/></svg></button>`;
         }
+        function row(item, index, siblings, group, action) {
+            const record = item.record;
+            const title = titleFor(record);
+            return `<div class="admin-row leader-document-admin-row">
+                <div class="leader-document-admin-copy">
+                    <strong>${escapeHtml(title)}</strong>
+                    <small>${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.url)}</small>
+                </div>
+                <div class="admin-row-actions">
+                    ${arrow(action, -1, title, { group, item: item.key }, index === 0)}
+                    ${arrow(action, 1, title, { group, item: item.key }, index === siblings.length - 1)}
+                    <button class="btn-secondary" type="button" data-document-action="edit" data-document-id="${escapeHtml(record.id)}">Redigera</button>
+                    <button class="btn-secondary" type="button" data-document-action="delete" data-document-id="${escapeHtml(record.id)}">Ta bort</button>
+                </div>
+            </div>`;
+        }
         list.innerHTML = groups.map((group, groupIndex) => `
             <section class="leader-document-admin-group">
                 <div class="leader-document-admin-group-heading">
@@ -148,22 +159,13 @@
                         ${arrow("move-group", 1, `gruppen ${group.name}`, { group: group.name }, groupIndex === groups.length - 1)}
                     </div>
                 </div>
-                ${group.items.map((item, index) => {
-                    const record = item.record;
-                    const title = record ? titleFor(record) : item.type.title;
-                    return `<div class="admin-row leader-document-admin-row">
-                <div class="leader-document-admin-copy">
-                    <strong>${escapeHtml(title)}</strong>
-                    <small>${record ? `${escapeHtml(TYPE_LABELS[record.kind] || record.kind)} · ${escapeHtml(record.url)}` : "Länk läggs till av admin"}</small>
-                </div>
-                <div class="admin-row-actions">
-                    ${arrow("move-document", -1, title, { group: group.name, item: item.key }, index === 0)}
-                    ${arrow("move-document", 1, title, { group: group.name, item: item.key }, index === group.items.length - 1)}
-                    ${record ? `<button class="btn-secondary" type="button" data-document-action="edit" data-document-id="${escapeHtml(record.id)}">Redigera</button>
-                    <button class="btn-secondary" type="button" data-document-action="delete" data-document-id="${escapeHtml(record.id)}">Ta bort</button>` : ""}
-                </div>
-            </div>`;
-                }).join("")}
+                ${group.items.map((item, index) => `
+                    ${row(item, index, group.items, group.name, "move-document")}
+                    ${item.attachments.length ? `<div class="leader-document-admin-attachments">
+                        <strong>Bilagor till ${escapeHtml(titleFor(item.record))}</strong>
+                        ${item.attachments.map((attachment, attachmentIndex) => row(attachment, attachmentIndex, item.attachments, group.name, "move-attachment")).join("")}
+                    </div>` : ""}
+                `).join("")}
             </section>`).join("");
     }
 
@@ -183,7 +185,7 @@
         try {
             const [documentsResult, orderResult] = await Promise.all([
                 client().from("leader_documents")
-                    .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name")
+                    .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name, parent_document_id")
                     .eq("kar_id", karId).order("sort_order").order("title"),
                 client().from("leader_document_order")
                     .select("revision, groups, documents").eq("kar_id", karId).maybeSingle()
@@ -210,30 +212,21 @@
     }
 
     function updateKindOptions() {
-        const select = document.getElementById("leaderDocumentKind");
-        const currentValue = select.value;
-        [...select.options].forEach(option => {
-            if (option.value === "appendix") {
-                option.disabled = false;
-                return;
-            }
-            const duplicate = records.find(record => record.kind === option.value && record.id !== editingId);
-            option.disabled = Boolean(duplicate);
-        });
-        if (!editingId && select.selectedOptions[0]?.disabled) {
-            const available = [...select.options].find(option => !option.disabled);
-            if (available) select.value = available.value;
-        } else {
-            select.value = currentValue;
-        }
-        updateTitleField();
-    }
-
-    function updateTitleField() {
-        const isAppendix = document.getElementById("leaderDocumentKind").value === "appendix";
-        const titleField = document.getElementById("leaderDocumentTitleField");
-        titleField.classList.toggle("hidden", !isAppendix);
-        document.getElementById("leaderDocumentTitle").required = isAppendix;
+        const isAttachment = document.getElementById("leaderDocumentKind").value === "bilaga";
+        const select = document.getElementById("leaderDocumentParent");
+        const previous = select.value;
+        const parents = records.filter(record => record.kar_id === selectedKarId() && record.kind === "dokument" && record.id !== editingId);
+        select.innerHTML = '<option value="">Välj dokument</option>' + parents
+            .map(record => `<option value="${escapeHtml(record.id)}">${escapeHtml(titleFor(record))} · ${escapeHtml(record.group_name || "Ledardokument")}</option>`)
+            .join("");
+        select.value = parents.some(record => record.id === previous) ? previous : "";
+        select.required = isAttachment;
+        select.disabled = !isAttachment;
+        document.getElementById("leaderDocumentParentField").classList.toggle("hidden", !isAttachment);
+        const category = document.getElementById("leaderDocumentGroup");
+        category.required = !isAttachment;
+        category.disabled = isAttachment;
+        document.getElementById("leaderDocumentGroupField").classList.toggle("hidden", isAttachment);
     }
 
     function resetForm() {
@@ -261,13 +254,14 @@
         editingKarId = record.kar_id;
         document.getElementById("leaderDocumentId").value = record.id;
         document.getElementById("leaderDocumentKind").value = record.kind;
-        document.getElementById("leaderDocumentTitle").value = record.kind === "appendix" ? record.title : "";
+        document.getElementById("leaderDocumentTitle").value = record.title || "";
         document.getElementById("leaderDocumentUrl").value = record.url;
         document.getElementById("leaderDocumentDescription").value = record.description || "";
         document.getElementById("leaderDocumentGroup").value = record.group_name || "";
         document.getElementById("leaderDocumentSubmit").textContent = "Spara ändringar";
         document.getElementById("leaderDocumentCancel").classList.remove("hidden");
         updateKindOptions();
+        document.getElementById("leaderDocumentParent").value = record.parent_document_id || "";
         loadExistingCoverPreview(record);
         document.getElementById("leaderDocumentForm").scrollIntoView({ behavior: "smooth", block: "center" });
     }
@@ -297,7 +291,11 @@
         const layout = window.GTScoutLeaderDocumentOrder.build(records, order);
         const groupIndex = layout.findIndex(group => group.name === groupName);
         if (groupIndex < 0 || ![-1, 1].includes(direction)) return;
-        const items = action === "move-group" ? layout : layout[groupIndex].items;
+        const groupItems = layout[groupIndex].items;
+        const items = action === "move-group" ? layout
+            : action === "move-attachment" ? groupItems.find(item => item.attachments.some(attachment => attachment.key === key))?.attachments
+            : groupItems;
+        if (!items) return;
         const index = action === "move-group" ? groupIndex : items.findIndex(item => item.key === key);
         const nextIndex = index + direction;
         if (index < 0 || nextIndex < 0 || nextIndex >= items.length) return;
@@ -309,7 +307,7 @@
             kar_id: karId,
             revision: crypto.randomUUID(),
             groups: layout.map(group => group.name),
-            documents: layout.flatMap(group => group.items.map(item => item.key))
+            documents: layout.flatMap(group => group.items.flatMap(item => [item.key, ...item.attachments.map(attachment => attachment.key)]))
         };
         const expectedRevision = order.revision;
         const activeButton = document.activeElement;
@@ -387,9 +385,32 @@
         }
 
         const kind = document.getElementById("leaderDocumentKind").value;
-        const title = kind === "appendix"
-            ? document.getElementById("leaderDocumentTitle").value.trim()
-            : PRIMARY_TITLES[kind];
+        const title = document.getElementById("leaderDocumentTitle").value.trim();
+        const parentId = kind === "bilaga" ? document.getElementById("leaderDocumentParent").value : null;
+        const parent = records.find(record => record.id === parentId && record.id !== editingId && record.kind === "dokument" && record.kar_id === karId);
+        const category = kind === "bilaga"
+            ? parent?.group_name?.trim() || "Ledardokument"
+            : document.getElementById("leaderDocumentGroup").value.trim();
+        if (!["brev", "dokument", "bilaga"].includes(kind)) {
+            status("Välj en giltig dokumenttyp.", true);
+            return;
+        }
+        if (!title) {
+            status("Ange ett namn på dokumentet.", true);
+            return;
+        }
+        if (!category) {
+            status("Välj eller ange en kategori.", true);
+            return;
+        }
+        if (kind === "bilaga" && !parent) {
+            status("Välj ett dokument i kåren som bilagan hör till.", true);
+            return;
+        }
+        if (kind !== "dokument" && records.some(record => record.parent_document_id === editingId)) {
+            status("Flytta dokumentets bilagor innan du ändrar dess typ.", true);
+            return;
+        }
         const urlValue = document.getElementById("leaderDocumentUrl").value.trim();
         let url;
         try {
@@ -400,12 +421,6 @@
         }
         if (url.protocol !== "https:") {
             status("Teams-länkar måste börja med https://.", true);
-            return;
-        }
-
-        const existing = records.find(record => record.kind === kind && record.id !== editingId);
-        if (kind !== "appendix" && existing) {
-            status(`${PRIMARY_TITLES[kind]} har redan en länk. Redigera den befintliga posten i stället.`, true);
             return;
         }
 
@@ -439,9 +454,10 @@
             kind,
             title,
             description: document.getElementById("leaderDocumentDescription").value.trim() || null,
-            group_name: document.getElementById("leaderDocumentGroup").value.trim() || null,
+            group_name: category,
+            parent_document_id: parentId,
             url: url.href,
-            sort_order: editingRecord?.sort_order ?? (kind === "appendix" ? records.filter(item => item.kind === "appendix").length : 0),
+            sort_order: editingRecord?.sort_order ?? records.length,
             cover_path: coverPath
         };
         const submit = document.getElementById("leaderDocumentSubmit");
@@ -498,7 +514,8 @@
             status("Du saknar behörighet att ta bort länken.", true);
             return;
         }
-        if (!window.confirm(`Ta bort länken till ${titleFor(record)}?`)) return;
+        const hasAttachments = records.some(item => item.parent_document_id === id);
+        if (!window.confirm(`Ta bort länken till ${titleFor(record)}?${hasAttachments ? " Bilagorna behålls utan koppling till något dokument." : ""}`)) return;
 
         const userId = auth()?.getUser?.()?.id;
         status("Tar bort länk …");
@@ -579,7 +596,7 @@
         if (pageInitialized) return;
         pageInitialized = true;
         document.getElementById("leaderDocumentForm").addEventListener("submit", onSubmit);
-        document.getElementById("leaderDocumentKind").addEventListener("change", updateTitleField);
+        document.getElementById("leaderDocumentKind").addEventListener("change", updateKindOptions);
         document.getElementById("leaderDocumentCover").addEventListener("change", onCoverChange);
         document.getElementById("leaderDocumentCoverRemove").addEventListener("change", onCoverRemoveChange);
         document.getElementById("leaderDocumentKar").addEventListener("change", () => {
@@ -592,7 +609,7 @@
             if (!button) return;
             if (button.dataset.documentAction === "edit") editRecord(button.dataset.documentId);
             if (button.dataset.documentAction === "delete") deleteRecord(button.dataset.documentId);
-            if (button.dataset.documentAction === "move-group" || button.dataset.documentAction === "move-document") {
+            if (["move-group", "move-document", "move-attachment"].includes(button.dataset.documentAction)) {
                 return moveItem(button.dataset.documentAction, button.dataset.group, button.dataset.key, Number(button.dataset.direction));
             }
         });

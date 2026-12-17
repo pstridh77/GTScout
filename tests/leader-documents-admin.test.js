@@ -15,8 +15,11 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
         "leaderDocumentKind",
         "leaderDocumentTitleField",
         "leaderDocumentTitle",
+        "leaderDocumentParentField",
+        "leaderDocumentParent",
         "leaderDocumentUrl",
         "leaderDocumentDescription",
+        "leaderDocumentGroupField",
         "leaderDocumentGroup",
         "leaderDocumentGroups",
         "leaderDocumentCover",
@@ -59,12 +62,14 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
         elements.set(id, element);
     }
     const kind = elements.get("leaderDocumentKind");
-    kind.value = "welcome";
-    kind.options = ["welcome", "guide", "handbook", "safety", "crisis", "appendix"].map(value => ({ value, disabled: false }));
+    kind.value = "dokument";
+    kind.options = ["brev", "dokument", "bilaga"].map(value => ({ value, disabled: false }));
     Object.defineProperty(kind, "selectedOptions", {
         get: () => kind.options.filter(option => option.value === kind.value)
     });
     elements.get("leaderDocumentKar").value = "kar-1";
+    elements.get("leaderDocumentTitle").value = "Dokument";
+    elements.get("leaderDocumentGroup").value = "Ledardokument";
     elements.get("leaderDocumentForm").reset = () => {
         elements.get("leaderDocumentCover").files = [];
         elements.get("leaderDocumentCoverRemove").checked = false;
@@ -132,12 +137,12 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
                 select: () => query,
                 upsert: async payload => {
                     savedPayload = payload;
-                    rows = [payload];
+                    rows = [...rows.filter(row => row.id !== payload.id), payload];
                     return { error: null };
                 },
                 update: payload => {
                     savedPayload = payload;
-                    rows = [payload];
+                    rows = [...rows.filter(row => row.id !== payload.id), payload];
                     return { eq: () => ({ eq: async () => ({ error: null }) }) };
                 }
             };
@@ -206,6 +211,10 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
         onChange: state => onChange(state),
         edit: id => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: "edit", documentId: id } }) } }),
         move: (action, group, key, direction) => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: action, group, key, direction: String(direction) } }) } }),
+        changeKind: value => {
+            elements.get("leaderDocumentKind").value = value;
+            listeners.get("leaderDocumentKind:change")();
+        },
         submit: event => listeners.get("leaderDocumentForm:submit")(event)
     };
 }
@@ -225,42 +234,55 @@ test("admin uploads a private cover and saves its path with the document", async
     assert.equal(admin.elements.get("leaderDocumentAdminStatus").textContent, "Länken lades till.");
 });
 
-test("admin can reorder groups and move an empty document slot", async () => {
+test("admin can reorder categories and documents", async () => {
     const admin = createAdmin();
-    admin.setRows([{ id: "a1", kar_id: "kar-1", kind: "appendix", title: "Policy", url: "https://teams.example.test/policy" }]);
+    admin.setRows([
+        { id: "a1", kar_id: "kar-1", kind: "dokument", title: "Policy", url: "https://teams.example.test/policy", group_name: "Rutiner" },
+        { id: "a2", kar_id: "kar-1", kind: "dokument", title: "Ledarhandbok", url: "https://teams.example.test/handbook", group_name: "Stöd" }
+    ]);
     await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
-    await admin.move("move-group", "Bilagor & småskrifter", "", -1);
-    assert.deepEqual(Array.from(admin.orderRow.groups), ["Bilagor & småskrifter", "Kårens dokument"]);
-    await admin.move("move-document", "Kårens dokument", "crisis", -1);
-    assert.ok(admin.orderRow.documents.indexOf("crisis") < admin.orderRow.documents.indexOf("safety"));
+    await admin.move("move-group", "Stöd", "", -1);
+    assert.deepEqual(Array.from(admin.orderRow.groups), ["Stöd", "Rutiner"]);
     assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /sparades/);
 });
 
 test("concurrent sorting changes are not overwritten", async () => {
     const admin = createAdmin();
+    admin.setRows([
+        { id: "a1", kar_id: "kar-1", kind: "dokument", title: "Handbok", url: "https://teams.example.test/handbook" },
+        { id: "a2", kar_id: "kar-1", kind: "brev", title: "Välkomstbrev", url: "https://teams.example.test/welcome" }
+    ]);
     admin.setOrder({ revision: "old", groups: [], documents: [] });
     await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
     admin.setOrder({ revision: "new", groups: ["other"], documents: [] });
-    await admin.move("move-document", "Kårens dokument", "guide", -1);
+    await admin.move("move-document", "Ledardokument", "document:a1", 1);
     assert.equal(admin.orderRow.revision, "new");
     assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /ändrats av någon annan/);
 });
 
 test("retry after a lost response does not move a document twice", async () => {
     const admin = createAdmin({ loseFirstOrderWrite: true });
+    admin.setRows([
+        { id: "a1", kar_id: "kar-1", kind: "dokument", title: "Handbok", url: "https://teams.example.test/a" },
+        { id: "a2", kar_id: "kar-1", kind: "brev", title: "Välkomstbrev", url: "https://teams.example.test/b" }
+    ]);
     await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
-    await admin.move("move-document", "Kårens dokument", "handbook", -1);
-    assert.deepEqual(Array.from(admin.orderRow.documents), ["welcome", "handbook", "guide", "safety", "crisis"]);
+    await admin.move("move-document", "Ledardokument", "document:a2", -1);
+    assert.deepEqual(Array.from(admin.orderRow.documents), ["document:a2", "document:a1"]);
     assert.equal(admin.orderWrites, 2);
     assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /sparades/);
 });
 
 test("retry after a lost update response recognizes the saved revision", async () => {
     const admin = createAdmin({ loseFirstOrderWrite: true });
+    admin.setRows([
+        { id: "a1", kar_id: "kar-1", kind: "dokument", title: "Handbok", url: "https://teams.example.test/a" },
+        { id: "a2", kar_id: "kar-1", kind: "brev", title: "Välkomstbrev", url: "https://teams.example.test/b" }
+    ]);
     admin.setOrder({ revision: "old", groups: [], documents: [] });
     await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
-    await admin.move("move-document", "Kårens dokument", "handbook", -1);
-    assert.deepEqual(Array.from(admin.orderRow.documents), ["welcome", "handbook", "guide", "safety", "crisis"]);
+    await admin.move("move-document", "Ledardokument", "document:a2", -1);
+    assert.deepEqual(Array.from(admin.orderRow.documents), ["document:a2", "document:a1"]);
     assert.equal(admin.orderWrites, 2);
     assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /sparades/);
 });
@@ -276,15 +298,87 @@ test("admin can assign a group and see existing group suggestions", async () => 
     assert.equal(admin.savedPayload.group_name, "Planering & stöd");
 });
 
-test("editing a document restores its group and can clear it", async () => {
+test("editing a document restores its category and can change it", async () => {
     const admin = createAdmin();
-    admin.setRows([{ id: "x", kar_id: "kar-1", kind: "appendix", title: "Policy", url: "https://teams.example.test/policy", group_name: "Planering" }]);
+    admin.setRows([{ id: "x", kar_id: "kar-1", kind: "dokument", title: "Policy", url: "https://teams.example.test/policy", group_name: "Planering" }]);
     await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
     admin.edit("x");
     assert.equal(admin.elements.get("leaderDocumentGroup").value, "Planering");
-    admin.elements.get("leaderDocumentGroup").value = "  ";
+    admin.elements.get("leaderDocumentGroup").value = "  Ledarsupport  ";
     await admin.submit({ preventDefault() {} });
-    assert.equal(admin.savedPayload.group_name, null);
+    assert.equal(admin.savedPayload.group_name, "Ledarsupport");
+});
+
+test("admin links an appendix to a document and can change the link", async () => {
+    const admin = createAdmin();
+    admin.setRows([
+        { id: "doc-1", kar_id: "kar-1", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/1" },
+        { id: "doc-2", kar_id: "kar-1", kind: "dokument", title: "Plan", group_name: "Ledare", url: "https://teams.example.test/2" },
+        { id: "letter", kar_id: "kar-1", kind: "brev", title: "Brev", group_name: "Stöd", url: "https://teams.example.test/3" }
+    ]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.changeKind("bilaga");
+    const select = admin.elements.get("leaderDocumentParent");
+    assert.equal(select.required, true);
+    assert.equal(admin.elements.get("leaderDocumentGroup").disabled, true);
+    assert.match(select.innerHTML, /Handbok/);
+    assert.doesNotMatch(select.innerHTML, />Brev ·/);
+    admin.elements.get("leaderDocumentTitle").value = "Bilaga";
+    admin.elements.get("leaderDocumentUrl").value = "https://teams.example.test/appendix";
+    select.value = "doc-1";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload.parent_document_id, "doc-1");
+    assert.equal(admin.savedPayload.group_name, "Stöd");
+    const id = admin.savedPayload.id;
+    admin.edit(id);
+    assert.equal(select.value, "doc-1");
+    select.value = "doc-2";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload.parent_document_id, "doc-2");
+    assert.equal(admin.savedPayload.group_name, "Ledare");
+});
+
+test("admin cannot link an appendix to a missing, foreign, or non-document parent", async () => {
+    const admin = createAdmin();
+    admin.setRows([
+        { id: "foreign", kar_id: "kar-2", kind: "dokument", title: "Annan kår", url: "https://teams.example.test/1" },
+        { id: "letter", kar_id: "kar-1", kind: "brev", title: "Brev", url: "https://teams.example.test/2" }
+    ]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.changeKind("bilaga");
+    for (const id of ["", "foreign", "letter"]) {
+        admin.elements.get("leaderDocumentParent").value = id;
+        await admin.submit({ preventDefault() {} });
+        assert.equal(admin.savedPayload, null);
+        assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /Välj ett dokument i kåren/);
+    }
+});
+
+test("admin can reorder appendices without losing the document's other sort keys", async () => {
+    const admin = createAdmin();
+    admin.setRows([
+        { id: "doc", kar_id: "kar-1", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/1" },
+        { id: "a1", kar_id: "kar-1", kind: "bilaga", parent_document_id: "doc", title: "Bilaga 1", url: "https://teams.example.test/2" },
+        { id: "a2", kar_id: "kar-1", kind: "bilaga", parent_document_id: "doc", title: "Bilaga 2", url: "https://teams.example.test/3" }
+    ]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    assert.match(admin.elements.get("leaderDocumentAdminList").innerHTML, /Bilagor till Handbok/);
+    await admin.move("move-attachment", "Stöd", "document:a2", -1);
+    assert.deepEqual(Array.from(admin.orderRow.documents), ["document:doc", "document:a2", "document:a1"]);
+});
+
+test("admin must move appendices before changing the parent document type", async () => {
+    const admin = createAdmin();
+    admin.setRows([
+        { id: "doc", kar_id: "kar-1", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/1" },
+        { id: "a1", kar_id: "kar-1", kind: "bilaga", parent_document_id: "doc", title: "Bilaga", url: "https://teams.example.test/2" }
+    ]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.edit("doc");
+    admin.changeKind("brev");
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload, null);
+    assert.match(admin.elements.get("leaderDocumentAdminStatus").textContent, /Flytta dokumentets bilagor/);
 });
 
 test("admin cannot upload an unsupported cover image", async () => {

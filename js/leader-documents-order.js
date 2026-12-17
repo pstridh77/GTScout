@@ -1,10 +1,8 @@
 (function () {
     const types = [
-        { kind: "welcome", title: "Välkomstbrev", className: "welcome", subtitle: "Ett varmt välkommen till ledarlaget." },
-        { kind: "guide", title: "Ledar Guide", className: "guide", subtitle: "Bra att ha nära till hands i ledarvardagen." },
-        { kind: "handbook", title: "Kårhandbok", className: "handbook", subtitle: "Så gör vi i vår kår." },
-        { kind: "safety", title: "Säker scout", className: "safety", subtitle: "Trygghet och omtanke i verksamheten." },
-        { kind: "crisis", title: "Krisplan", className: "crisis", subtitle: "Stöd och vägledning när det oväntade händer." }
+        { kind: "brev", title: "Brev", className: "welcome" },
+        { kind: "dokument", title: "Dokument", className: "document" },
+        { kind: "bilaga", title: "Bilaga", className: "handbook" }
     ];
 
     function parse(row) {
@@ -18,20 +16,44 @@
     }
 
     function build(records, order) {
-        const byKind = new Map(records.filter(record => record.kind !== "appendix").map(record => [record.kind, record]));
         const groups = new Map();
+        const itemsById = new Map();
+        const legacyTypes = {
+            welcome: { kind: "brev", title: "Brev", className: "welcome" },
+            guide: { kind: "dokument", title: "Dokument", className: "document" },
+            handbook: { kind: "dokument", title: "Dokument", className: "handbook" },
+            safety: { kind: "dokument", title: "Dokument", className: "document" },
+            crisis: { kind: "dokument", title: "Dokument", className: "document" },
+            appendix: { kind: "bilaga", title: "Bilaga", className: "handbook" }
+        };
         function add(name, item) {
             if (!groups.has(name)) groups.set(name, []);
             groups.get(name).push(item);
         }
-        types.forEach(type => {
-            const record = byKind.get(type.kind);
-            add(record?.group_name?.trim() || "Kårens dokument", { key: type.kind, type, record });
+        const items = records.map(record => {
+            const type = legacyTypes[record.kind]
+                || types.find(item => item.kind === record.kind)
+                || { kind: record.kind || "dokument", title: "Dokument", className: "document" };
+            const item = {
+                key: `document:${record.id || `${record.kind}:${record.title}`}`,
+                type,
+                record,
+                attachments: []
+            };
+            if (record.id) itemsById.set(record.id, item);
+            return item;
         });
-        records.filter(record => record.kind === "appendix").forEach(record => {
-            add(record.group_name?.trim() || "Bilagor & småskrifter", {
-                key: `appendix:${record.id}`, type: { className: "handbook", subtitle: "" }, record
-            });
+        items.forEach(item => {
+            if (item.type.kind === "bilaga") {
+                const parent = itemsById.get(item.record.parent_document_id);
+                if (parent?.type.kind === "dokument") {
+                    parent.attachments.push(item);
+                } else {
+                    add("Bilagor utan dokument", item);
+                }
+            } else {
+                add(item.record.group_name?.trim() || "Ledardokument", item);
+            }
         });
         const groupRanks = new Map(order.groups.map((name, index) => [name, index]));
         const documentRanks = new Map(order.documents.map((key, index) => [key, index]));
@@ -39,10 +61,11 @@
         return [...groups]
             .sort(([left], [right]) => rank(groupRanks, left) - rank(groupRanks, right)
                 || (left === "Kårens dokument" ? -1 : right === "Kårens dokument" ? 1 : left.localeCompare(right, "sv")))
-            .map(([name, items]) => ({
-                name,
-                items: items.sort((left, right) => rank(documentRanks, left.key) - rank(documentRanks, right.key))
-            }));
+            .map(([name, groupItems]) => {
+                const sortItems = (left, right) => rank(documentRanks, left.key) - rank(documentRanks, right.key);
+                groupItems.forEach(item => item.attachments.sort(sortItems));
+                return { name, items: groupItems.sort(sortItems) };
+            });
     }
 
     window.GTScoutLeaderDocumentOrder = { types, parse, build };

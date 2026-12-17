@@ -76,27 +76,31 @@
                 <label class="modal-field">
                     <span>Dokumenttyp</span>
                     <select id="leaderDocumentKind" required>
-                        <option value="welcome">Välkomstbrev</option>
-                        <option value="guide">Ledar Guide</option>
-                        <option value="handbook">Kårhandbok</option>
-                        <option value="safety">Säker scout</option>
-                        <option value="crisis">Krisplan</option>
-                        <option value="appendix">Bilaga till kårhandboken</option>
+                        <option value="brev">Brev</option>
+                        <option value="dokument">Dokument</option>
+                        <option value="bilaga">Bilaga</option>
                     </select>
                 </label>
-                <label class="modal-field hidden" id="leaderDocumentTitleField">
-                    <span>Bilagans namn</span>
-                    <input id="leaderDocumentTitle" type="text" maxlength="120" placeholder="T.ex. Resepolicy">
+                <label class="modal-field" id="leaderDocumentTitleField">
+                    <span>Dokumentets namn</span>
+                    <input id="leaderDocumentTitle" type="text" maxlength="120" required placeholder="T.ex. Ledarpolicy">
+                </label>
+                <label class="modal-field hidden" id="leaderDocumentParentField">
+                    <span>Bilaga till</span>
+                    <select id="leaderDocumentParent">
+                        <option value="">Välj dokument</option>
+                    </select>
+                    <small class="modal-field-hint">Bilagan visas under dokumentet. Skapa ett dokument först om listan är tom.</small>
                 </label>
                 <label class="modal-field">
                     <span>Teams-länk</span>
                     <input id="leaderDocumentUrl" type="url" required placeholder="https://...">
                 </label>
-                <label class="modal-field">
-                    <span>Grupp <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
-                    <input id="leaderDocumentGroup" type="text" maxlength="80" list="leaderDocumentGroups" placeholder="Välj eller skriv ett gruppnamn">
+                <label class="modal-field" id="leaderDocumentGroupField">
+                    <span>Kategori</span>
+                    <input id="leaderDocumentGroup" type="text" maxlength="80" list="leaderDocumentGroups" required placeholder="Välj eller skriv en kategori">
                     <datalist id="leaderDocumentGroups"></datalist>
-                    <small class="modal-field-hint">Lämna tomt för standardgruppen.</small>
+                    <small class="modal-field-hint">Kategorier visas som grupper på ledardokumentssidan.</small>
                 </label>
                 <label class="modal-field">
                     <span>Kort beskrivning <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>

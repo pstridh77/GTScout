@@ -124,52 +124,112 @@ test("leaders load only their own kår's links and see the book shelf", async ()
     assert.equal(page.queryKarId, "kar-1");
     assert.equal(page.elements.get("leaderDocumentsPage").classList.contains("hidden"), false);
     assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Välkomstbrev/);
-    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Länk läggs till av admin/);
     assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Resepolicy/);
-    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Bilagor &amp; småskrifter/);
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Ledardokument/);
 });
 
-test("documents and appendices can share a named group and group names are escaped", async () => {
+test("documents and their appendices share the document's escaped group", async () => {
     const page = createPage([
-        { kind: "welcome", title: "Välkomstbrev", group_name: ' Ledare & "stöd" ', url: "https://teams.example.test/welcome" },
-        { id: "appendix-1", kind: "appendix", title: "Resepolicy", group_name: 'Ledare & "stöd"', url: "https://teams.example.test/travel" }
+        { id: "doc-1", kind: "dokument", title: "Handbok", group_name: ' Ledare & "stöd" ', url: "https://teams.example.test/welcome" },
+        { id: "appendix-1", kind: "bilaga", parent_document_id: "doc-1", title: "Resepolicy", group_name: "Annat", url: "https://teams.example.test/travel" }
     ]);
     await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
     const html = page.elements.get("leaderDocumentsBooks").innerHTML;
     const group = html.match(/<details[^>]*data-document-group="Ledare &amp; &quot;stöd&quot;"[\s\S]*?<\/details>/);
     assert.ok(group);
-    assert.match(group[0], /Välkomstbrev/);
+    assert.match(group[0], /Handbok/);
     assert.match(group[0], /Resepolicy/);
     assert.match(group[0], /2 st\./);
-    assert.match(html, /data-document-group="Kårens dokument"/);
+    assert.match(group[0], /Bilagor till Handbok/);
 });
 
-test("saved order controls groups, linked documents and empty document slots", async () => {
+test("saved order controls groups and linked documents", async () => {
     const records = [
-        { id: "welcome-1", kind: "welcome", group_name: "Ledare", url: "https://teams.example.test/welcome" },
-        { id: "appendix-1", kind: "appendix", title: "Resepolicy", group_name: "Ledare", url: "https://teams.example.test/travel" }
+        { id: "welcome-1", kind: "brev", title: "Välkomstbrev", group_name: "Ledare", url: "https://teams.example.test/welcome" },
+        { id: "appendix-1", kind: "bilaga", parent_document_id: "guide-1", title: "Resepolicy", group_name: "Ledare", url: "https://teams.example.test/travel" },
+        { id: "guide-1", kind: "dokument", title: "Ledarhandbok", group_name: "Stöd", url: "https://teams.example.test/guide" }
     ];
-    const order = { revision: "rev", groups: ["Ledare", "Kårens dokument"], documents: ["appendix:appendix-1", "welcome", "crisis", "guide"] };
+    const order = { revision: "rev", groups: ["Stöd", "Ledare"], documents: ["document:appendix-1", "document:welcome-1", "document:guide-1"] };
     const page = createPage(records, undefined, order);
     await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
     const html = page.elements.get("leaderDocumentsBooks").innerHTML;
-    assert.ok(html.indexOf('data-document-group="Ledare"') < html.indexOf('data-document-group="Kårens dokument"'));
-    assert.ok(html.indexOf("Resepolicy") < html.indexOf("Välkomstbrev"));
-    assert.ok(html.indexOf("Krisplan") < html.indexOf("Ledar Guide"));
+    assert.ok(html.indexOf('data-document-group="Stöd"') < html.indexOf('data-document-group="Ledare"'));
+    assert.ok(html.indexOf("Ledarhandbok") < html.indexOf("Resepolicy"));
+    assert.match(html, /leader-book-eyebrow">Brev</);
+    assert.match(html, /leader-book-eyebrow">Dokument</);
+    assert.match(html, /leader-book-eyebrow">Bilaga</);
+    assert.doesNotMatch(html, /Länk läggs till av admin/);
 });
 
-test("group collapse state survives a refresh and collapse-all toggles groups", async () => {
-    const page = createPage();
+test("orphaned appendices remain visible separately and attached appendices follow their document", async () => {
+    const records = [
+        { id: "doc-1", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/doc" },
+        { id: "a1", kind: "bilaga", parent_document_id: "doc-1", title: "Bilaga ett", url: "https://teams.example.test/a1" },
+        { id: "a2", kind: "bilaga", parent_document_id: "doc-1", title: "Bilaga två", url: "https://teams.example.test/a2" },
+        { id: "orphan", kind: "bilaga", title: "Fristående", url: "https://teams.example.test/orphan" }
+    ];
+    const order = { revision: "rev", groups: [], documents: ["document:a2", "document:a1"] };
+    const page = createPage(records, undefined, order);
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    const group = html.match(/data-document-group="Stöd"[\s\S]*?<\/details>/)[0];
+    assert.match(group, /3 st\./);
+    assert.ok(group.indexOf("Handbok") < group.indexOf("Bilaga två"));
+    assert.ok(group.indexOf("Bilaga två") < group.indexOf("Bilaga ett"));
+    assert.match(html, /data-document-group="Bilagor utan dokument"[\s\S]*Fristående/);
+});
+
+test("attachment lists start collapsed, retain their state on refresh and reset on sign-out", async () => {
+    const page = createPage([
+        { id: "doc", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/doc" },
+        { id: "a1", kind: "bilaga", parent_document_id: "doc", title: "Policy", url: "https://teams.example.test/a1" },
+        { id: "a2", kind: "bilaga", parent_document_id: "doc", title: "Checklista", url: "https://teams.example.test/a2", cover_path: "kar-1/a2/cover.png" },
+        { id: "a3", kind: "bilaga", title: "Fristående", url: "https://teams.example.test/a3" }
+    ]);
     const state = { loading: false, signedIn: true, role: "ledare", karId: "kar-1" };
     await page.onChange(state);
     const books = page.elements.get("leaderDocumentsBooks");
-    const group = { open: false, dataset: { documentGroup: "Kårens dokument" }, matches: () => true };
+    assert.match(books.innerHTML, /data-document-attachments="doc">/);
+    assert.match(books.innerHTML, /Bilagor till Handbok, 2 st\./);
+    assert.match(books.innerHTML, /Bilagor \(2\)/);
+    assert.match(books.innerHTML, /leader-book-art--attachment/);
+    assert.match(books.innerHTML, /https:\/\/storage\.example\.test\/kar-1\/a2\/cover\.png\?token=temporary/);
+    page.listeners.get("leaderDocumentsBooks:toggle")({
+        target: { open: true, dataset: { documentAttachments: "doc" }, matches: selector => selector === "[data-document-attachments]" }
+    });
+    await page.onChange(state);
+    assert.match(books.innerHTML, /data-document-attachments="doc" open>/);
+    await page.onChange({ loading: false, signedIn: false, role: "gast", karId: null });
+    await page.onChange(state);
+    assert.match(books.innerHTML, /data-document-attachments="doc">/);
+});
+
+test("collapsed attachment summary shows every name in saved order and escapes markup", async () => {
+    const page = createPage([
+        { id: "doc", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/doc" },
+        { id: "a1", kind: "bilaga", parent_document_id: "doc", title: "Policy & regler", url: "https://teams.example.test/a1" },
+        { id: "a2", kind: "bilaga", parent_document_id: "doc", title: '<Packlista "A">', url: "https://teams.example.test/a2" }
+    ], undefined, { revision: "rev", groups: [], documents: ["document:a2", "document:a1"] });
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    const summary = html.match(/<summary aria-label="Bilagor till Handbok[^>]*>[\s\S]*?<\/summary>/)[0];
+    assert.match(html, /data-document-attachments="doc">/);
+    assert.match(summary, /leader-document-attachments-names">&lt;Packlista &quot;A&quot;&gt; · Policy &amp; regler<\/span>/);
+    assert.match(summary, /aria-label="Bilagor till Handbok, 2 st\.: &lt;Packlista &quot;A&quot;&gt; · Policy &amp; regler"/);
+});
+
+test("group collapse state survives a refresh and collapse-all toggles groups", async () => {
+    const page = createPage([{ id: "welcome-1", kind: "brev", title: "Välkomstbrev", group_name: "Ledardokument", url: "https://teams.example.test/welcome" }]);
+    const state = { loading: false, signedIn: true, role: "ledare", karId: "kar-1" };
+    await page.onChange(state);
+    const books = page.elements.get("leaderDocumentsBooks");
+    const group = { open: false, dataset: { documentGroup: "Ledardokument" }, matches: selector => selector === "[data-document-group]" };
     books.groups = [group];
     page.listeners.get("leaderDocumentsBooks:toggle")({ target: group });
     assert.equal(page.elements.get("leaderDocumentsCollapseAll").textContent, "Visa alla dokumentgrupper");
     assert.equal(page.elements.get("leaderDocumentsCollapseAllMenu").textContent, "Visa alla dokumentgrupper");
     await page.onChange(state);
-    assert.match(books.innerHTML, /data-document-group="Kårens dokument">/);
+    assert.match(books.innerHTML, /data-document-group="Ledardokument">/);
     page.listeners.get("leaderDocumentsCollapseAllMenu:click")();
     assert.equal(group.open, true);
     assert.equal(page.elements.get("leaderDocumentsCollapseAll").attributes["aria-expanded"], "true");
@@ -178,7 +238,7 @@ test("group collapse state survives a refresh and collapse-all toggles groups", 
 });
 
 test("the welcome letter fallback uses an envelope icon", async () => {
-    const page = createPage();
+    const page = createPage([{ id: "welcome-1", kind: "brev", title: "Välkomstbrev", url: "https://teams.example.test/welcome" }]);
     await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
     const html = page.elements.get("leaderDocumentsBooks").innerHTML;
     assert.match(html, /leader-book-art--welcome/);
