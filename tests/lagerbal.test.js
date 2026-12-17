@@ -547,7 +547,7 @@ test("all pages link to Lägerbål in both navigation menus", () => {
 });
 
 test("Start is always outside the collapsible page section", () => {
-    const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa"];
+    const pages = ["index", "marken", "aktiviteter", "lagerbal", "kokbok", "planering", "arrangemang", "arshjul", "scouter", "admin", "utvecklingstrappa", "ledardokument"];
     for (const page of pages) {
         const html = fs.readFileSync(path.join(root, `${page}.html`), "utf8");
         const start = html.indexOf('class="site-menu-item" data-nav-page="index"');
@@ -556,6 +556,11 @@ test("Start is always outside the collapsible page section", () => {
         const sectionEnd = html.indexOf("</details>", section);
         assert.doesNotMatch(html.slice(section, sectionEnd), /data-nav-page="index"/, page);
     }
+});
+
+test("the scout page loads the shared menu controls", () => {
+    const html = fs.readFileSync(path.join(root, "scouter.html"), "utf8");
+    assert.match(html, /<script src="js\/header-controls\.js"><\/script>/);
 });
 
 test("all pages link to Utvecklingstrappa before Planeringar in both navigation menus", () => {

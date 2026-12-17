@@ -114,7 +114,7 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
                 return [];
             },
             getElementById: () => null,
-            createElement: tag => tag === "div" ? modal : makeMenuElement(tag),
+            createElement: tag => tag === "div" && dialogTest ? modal : makeMenuElement(tag),
             body: { append() {} },
             addEventListener() {},
             removeEventListener() {}
@@ -145,7 +145,8 @@ const roundTrip = value => JSON.parse(JSON.stringify(value));
 function makeMenuElement(tag, id, classes = []) {
     const classNames = new Set(classes);
     const element = {
-        tag, dataset: id ? { navPage: id } : {}, children: [], parentElement: null,
+        tag, dataset: id ? { navPage: id } : {}, children: [], parentElement: null, attributes: {},
+        setAttribute(name, value) { this.attributes[name] = value; },
         classList: {
             add: name => classNames.add(name),
             remove: name => classNames.delete(name),
@@ -286,6 +287,7 @@ test("menu groups show every allowed page independently of the visible tabs", ()
     nav.applyNavVisibility("ledare");
 
     assert.equal(menu.navigation.querySelector(".site-menu-other-pages"), null);
+    assert.equal(menu.navigation.tag, "details");
     assert.equal(menu.navigation.open, true);
     assert.equal(menu.navigation.children[0].textContent, "Navigering");
     assert.deepEqual(menu.children.filter(child => child.dataset.navPage).map(link => link.dataset.navPage), ["index"]);
@@ -293,7 +295,8 @@ test("menu groups show every allowed page independently of the visible tabs", ()
     assert.equal(menu.children[1], menu.navigation);
     assert.equal(menu.children[0].classList.contains("hidden"), false);
     const planning = menu.navigation.children.find(child => child.dataset.navCategory === "planning");
-    assert.equal(Boolean(planning.open), false);
+    assert.equal(planning.tag, "div");
+    assert.equal(planning.children[0].attributes.role, "separator");
     assert.deepEqual(planning.querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["planering"]);
     const materials = menu.navigation.children.find(child => child.dataset.navCategory === "materials");
     assert.deepEqual(materials.querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["marken", "aktiviteter"]);
@@ -308,6 +311,7 @@ test("menu groups show every allowed page independently of the visible tabs", ()
 
     nav.applyNavVisibility("gast");
     assert.equal(planning.classList.contains("hidden"), true);
+    assert.equal(menu.navigation.children.filter(child => child.dataset.navCategory === "planning").length, 1);
     assert.deepEqual(materials.querySelectorAll("[data-nav-page]").filter(link => !link.classList.contains("hidden")).map(link => link.dataset.navPage), ["marken", "aktiviteter"]);
 });
 
@@ -318,7 +322,7 @@ test("selected pages are grouped by planning, scout materials, and role", () => 
     nav.applyNavVisibility("admin");
 
     const categories = new Map(menu.navigation.children.filter(child => child.dataset.navCategory).map(group => [group.dataset.navCategory, group]));
-    assert.ok([...categories.values()].every(group => !group.open));
+    assert.ok([...categories.values()].every(group => group.tag === "div" && group.children[0].attributes.role === "separator"));
     assert.deepEqual(categories.get("planning").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["planering", "arrangemang", "arshjul"]);
     assert.deepEqual(categories.get("materials").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["aktiviteter", "marken", "lagerbal", "kokbok", "utvecklingstrappa"]);
     assert.deepEqual(categories.get("scouts").querySelectorAll("[data-nav-page]").map(link => link.dataset.navPage), ["scouter"]);

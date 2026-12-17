@@ -4112,8 +4112,10 @@ select:focus {
     z-index: 1100;
     display: flex;
     flex-direction: column;
+    box-sizing: border-box;
     min-width: 200px;
-    max-height: calc(100vh - 90px);
+    max-height: calc(100vh - var(--site-header-height, 146px) - 16px);
+    max-height: calc(100dvh - var(--site-header-height, 146px) - 16px);
     overflow-y: auto;
     padding: 8px;
     border: 1px solid #dbe3ea;
@@ -4691,8 +4693,7 @@ select:focus {
     display: block;
 }
 
-.site-menu-section > .planning-menu-section-label,
-.site-menu-category > .planning-menu-section-label {
+.site-menu-section > .planning-menu-section-label {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -4700,13 +4701,11 @@ select:focus {
     list-style: none;
 }
 
-.site-menu-section > .planning-menu-section-label::-webkit-details-marker,
-.site-menu-category > .planning-menu-section-label::-webkit-details-marker {
+.site-menu-section > .planning-menu-section-label::-webkit-details-marker {
     display: none;
 }
 
-.site-menu-section > .planning-menu-section-label::after,
-.site-menu-category > .planning-menu-section-label::after {
+.site-menu-section > .planning-menu-section-label::after {
     width: 7px;
     height: 7px;
     border-right: 1.5px solid currentColor;
@@ -4716,8 +4715,7 @@ select:focus {
     transition: transform 0.15s ease;
 }
 
-.site-menu-section[open] > .planning-menu-section-label::after,
-.site-menu-category[open] > .planning-menu-section-label::after {
+.site-menu-section[open] > .planning-menu-section-label::after {
     transform: rotate(45deg) translate(-2px, -2px);
 }
 
@@ -4771,8 +4769,10 @@ select:focus {
     z-index: 1100;
     display: flex;
     flex-direction: column;
+    box-sizing: border-box;
     min-width: 170px;
-    max-height: calc(100vh - 90px);
+    max-height: calc(100vh - var(--site-header-height, 146px) - 16px);
+    max-height: calc(100dvh - var(--site-header-height, 146px) - 16px);
     overflow-y: auto;
     padding: 8px;
     border: 1px solid #dbe3ea;
@@ -4785,7 +4785,8 @@ select:focus {
     display: none;
 }
 
-.planning-actions-dropdown .site-menu-item {
+.planning-actions-dropdown .site-menu-item,
+.site-menu-dropdown .site-menu-item {
     box-sizing: border-box;
 }
 

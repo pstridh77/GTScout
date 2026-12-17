@@ -26,11 +26,11 @@
         { id: "admin", label: "Administration" }
     ];
     const MENU_GROUPS = [
-        { id: "planning", label: "Planering", pages: ["planering", "arrangemang", "arshjul"] },
-        { id: "materials", label: "Scoutmaterial", pages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa"] },
-        { id: "leader-support", label: "Ledarstöd", pages: ["ledardokument"] },
-        { id: "scouts", label: "Kår", pages: ["scouter"] },
-        { id: "admin", label: "Administration", pages: ["admin"] }
+        { id: "planning", pages: ["planering", "arrangemang", "arshjul"] },
+        { id: "materials", pages: ["marken", "aktiviteter", "lagerbal", "kokbok", "utvecklingstrappa"] },
+        { id: "leader-support", pages: ["ledardokument"] },
+        { id: "scouts", pages: ["scouter"] },
+        { id: "admin", pages: ["admin"] }
     ];
 
     const DEFAULTS = {
@@ -148,17 +148,16 @@
             navigation.open = true;
             const navigationLabel = navigation.querySelector("summary");
             if (navigationLabel) navigationLabel.textContent = "Navigering";
-
             const groups = MENU_GROUPS.map(definition => {
                 let group = [...navigation.children].find(child => child.dataset.navCategory === definition.id);
                 if (!group) {
-                    group = document.createElement("details");
+                    group = document.createElement("div");
                     group.className = "site-menu-category";
                     group.dataset.navCategory = definition.id;
-                    const summary = document.createElement("summary");
-                    summary.className = "planning-menu-section-label";
-                    summary.textContent = definition.label;
-                    group.appendChild(summary);
+                    const divider = document.createElement("div");
+                    divider.className = "planning-menu-divider";
+                    divider.setAttribute("role", "separator");
+                    group.appendChild(divider);
                     navigation.appendChild(group);
                 }
                 return { ...definition, element: group };
