@@ -55,9 +55,9 @@ Dialogerna och deras val testas med `node --test tests/local-changes-dialog.test
 
 ## Ledardokument
 
-**Ledardokument** är en kårspecifik bokhylla med länkar till brev, dokument och bilagor. Endast inloggade ledare och administratörer i den egna kåren kan läsa länkarna. Kårens administratör hanterar dem under **Administration → Ledardokument** och kan valfritt ladda upp en omslagsbild (JPEG, PNG eller WebP, högst 5 MB). Omslagsbilderna lagras i en privat Supabase Storage-bucket och visas med tidsbegränsade länkar. Själva dokumenten ligger kvar i Teams, så Teams-behörigheten måste också begränsas till rätt personer.
+**Ledardokument** är en kårspecifik bokhylla med länkar till brev, dokument och bilagor. Endast inloggade ledare och administratörer i den egna kåren kan läsa länkarna. Administratören lägger till och redigerar dem direkt på sidan **Ledardokument** och kan valfritt ladda upp en omslagsbild (JPEG, PNG eller WebP, högst 5 MB). Omslagsbilderna lagras i en privat Supabase Storage-bucket och visas med tidsbegränsade länkar. Själva dokumenten ligger kvar i Teams, så Teams-behörigheten måste också begränsas till rätt personer.
 
-Administratören anger namn och typ och väljer en befintlig kategori eller skriver en ny för varje dokument. Kategorierna på dokumentsidan kan fällas ihop. Under **Administration → Ledardokument** kan administratören flytta kategorier och dokument med pilarna; ordningen sparas för hela kåren.
+Administratören anger namn och typ och väljer en befintlig kategori eller skriver en ny för varje dokument. Kategorierna på dokumentsidan kan fällas ihop. Med **Sortera** kan administratören flytta kategorier, dokument och bilagor med pilarna; ordningen sparas för hela kåren. En systemadministratör utan egen kår väljer först vilken kår som ska hanteras.
 
 En bilaga kopplas till ett dokument i samma kår och visas i en ihopfälld bilagelista under dokumentet, i dokumentets kategori. Bilagornas namn syns även när listan är ihopfälld. Bilagorna kan sorteras var för sig under dokumentet. Befintliga bilagor utan koppling visas under **Bilagor utan dokument** och kan kopplas genom redigering. Om ett dokument tas bort behålls dess bilagor utan koppling.
 

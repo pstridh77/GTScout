@@ -4,11 +4,13 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function createAdmin({ loseFirstOrderWrite = false } = {}) {
+function createAdmin({ loseFirstOrderWrite = false, deferCoverUpload = false, profile = { kar_id: "kar-1", role: "admin" } } = {}) {
     const elements = new Map();
     const listeners = new Map();
     const ids = [
         "leaderDocumentAdminStatus",
+        "leaderDocumentFormStatus",
+        "leaderDocumentSortStatus",
         "leaderDocumentKar",
         "leaderDocumentKarField",
         "leaderDocumentForm",
@@ -31,6 +33,14 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
         "leaderDocumentId",
         "leaderDocumentSubmit",
         "leaderDocumentCancel",
+        "leaderDocumentDelete",
+        "leaderDocumentFormTitle",
+        "leaderDocumentFormModal",
+        "leaderDocumentFormClose",
+        "leaderDocumentSortModal",
+        "leaderDocumentSortClose",
+        "leaderDocumentsAdd",
+        "leaderDocumentsSort",
         "leaderDocumentAdminList",
         "leaderDocumentsAdminSection"
     ];
@@ -57,6 +67,7 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
                 listeners.set(`${id}:${type}`, callback);
             },
             scrollIntoView() {},
+            focus() {},
             removeAttribute() {}
         };
         elements.set(id, element);
@@ -81,6 +92,9 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
     let orderRow = null;
     let orderWrites = 0;
     let uuid = 0;
+    let confirmation = "";
+    let refreshes = 0;
+    let releaseUpload;
     const uploads = [];
     const removals = [];
     const query = {
@@ -144,7 +158,15 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
                     savedPayload = payload;
                     rows = [...rows.filter(row => row.id !== payload.id), payload];
                     return { eq: () => ({ eq: async () => ({ error: null }) }) };
-                }
+                },
+                delete: () => ({
+                    eq: (column, id) => ({
+                        eq: async () => {
+                            rows = rows.filter(row => row.id !== id).map(row => row.parent_document_id === id ? { ...row, parent_document_id: null } : row);
+                            return { error: null };
+                        }
+                    })
+                })
             };
         },
         storage: {
@@ -153,6 +175,7 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
                 return {
                     upload: async (objectPath, file, options) => {
                         uploads.push({ objectPath, file, options });
+                        if (deferCoverUpload) await new Promise(resolve => { releaseUpload = resolve; });
                         return { error: null };
                     },
                     remove: async objectPaths => {
@@ -171,7 +194,7 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
             GTScoutAuth: {
                 onChange(callback) { onChange = callback; },
                 getClient: () => client,
-                getProfile: () => ({ kar_id: "kar-1", role: "admin" }),
+                getProfile: () => profile,
                 getUser: () => ({ id: "user-1" }),
                 getRole: () => "admin"
             },
@@ -186,7 +209,8 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
                     }
                 }
             },
-            confirm: () => true
+            GTScoutLeaderDocuments: { refresh() { refreshes++; } },
+            confirm: message => { confirmation = message; return true; }
         },
         document: {
             readyState: "complete",
@@ -206,10 +230,19 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
         get savedPayload() { return savedPayload; },
         get orderRow() { return orderRow; },
         get orderWrites() { return orderWrites; },
+        get rows() { return rows; },
+        get confirmation() { return confirmation; },
+        get refreshes() { return refreshes; },
+        get releaseUpload() { return releaseUpload; },
         setRows: value => { rows = value; },
         setOrder: value => { orderRow = value; },
         onChange: state => onChange(state),
-        edit: id => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: "edit", documentId: id } }) } }),
+        edit: id => context.window.GTScoutLeaderDocumentsAdmin.openEdit(id),
+        click: id => listeners.get(`${id}:click`)({ target: elements.get(id) }),
+        changeKar: value => {
+            elements.get("leaderDocumentKar").value = value;
+            return listeners.get("leaderDocumentKar:change")();
+        },
         move: (action, group, key, direction) => listeners.get("leaderDocumentAdminList:click")({ target: { closest: () => ({ dataset: { documentAction: action, group, key, direction: String(direction) } }) } }),
         changeKind: value => {
             elements.get("leaderDocumentKind").value = value;
@@ -218,6 +251,70 @@ function createAdmin({ loseFirstOrderWrite = false } = {}) {
         submit: event => listeners.get("leaderDocumentForm:submit")(event)
     };
 }
+
+test("admin opens and closes add, edit and sort dialogs", async () => {
+    const admin = createAdmin();
+    admin.setRows([{ id: "doc", kar_id: "kar-1", kind: "dokument", title: "Handbok", group_name: "Stöd", url: "https://teams.example.test/doc" }]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.click("leaderDocumentsAdd");
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), false);
+    assert.equal(admin.elements.get("leaderDocumentDelete").classList.contains("hidden"), true);
+    admin.click("leaderDocumentCancel");
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), true);
+    admin.edit("doc");
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), false);
+    assert.equal(admin.elements.get("leaderDocumentTitle").value, "Handbok");
+    assert.equal(admin.elements.get("leaderDocumentDelete").classList.contains("hidden"), false);
+    admin.click("leaderDocumentFormClose");
+    admin.click("leaderDocumentsSort");
+    assert.equal(admin.elements.get("leaderDocumentSortModal").classList.contains("hidden"), false);
+    admin.click("leaderDocumentSortClose");
+    assert.equal(admin.elements.get("leaderDocumentSortModal").classList.contains("hidden"), true);
+    await admin.onChange({ loading: false, role: "ledare", karId: "kar-1" });
+    admin.edit("doc");
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), true);
+});
+
+test("deleting a parent from its editor leaves appendices unlinked and refreshes the page", async () => {
+    const admin = createAdmin();
+    admin.setRows([
+        { id: "doc", kar_id: "kar-1", kind: "dokument", title: "Handbok", url: "https://teams.example.test/doc" },
+        { id: "a1", kar_id: "kar-1", kind: "bilaga", parent_document_id: "doc", title: "Bilaga", url: "https://teams.example.test/a1" }
+    ]);
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.edit("doc");
+    const before = admin.refreshes;
+    await admin.click("leaderDocumentDelete");
+    assert.match(admin.confirmation, /Bilagorna behålls utan koppling/);
+    assert.equal(admin.rows.length, 1);
+    assert.equal(admin.rows[0].parent_document_id, null);
+    assert.equal(admin.refreshes, before + 1);
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), true);
+});
+
+test("changing kår closes the editor and does not allow saving to the previous kår", async () => {
+    const admin = createAdmin({ profile: { kar_id: null, role: "admin" } });
+    admin.setRows([{ id: "doc", kar_id: "kar-1", kind: "dokument", title: "Handbok", url: "https://teams.example.test/doc" }]);
+    await admin.onChange({ loading: false, role: "admin", karId: null });
+    admin.edit("doc");
+    await admin.changeKar("kar-2");
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), true);
+    admin.edit("doc");
+    assert.equal(admin.elements.get("leaderDocumentFormModal").classList.contains("hidden"), true);
+});
+
+test("changing kår during a cover upload prevents the document write", async () => {
+    const admin = createAdmin({ deferCoverUpload: true, profile: { kar_id: null, role: "admin" } });
+    await admin.onChange({ loading: false, role: "admin", karId: null });
+    admin.elements.get("leaderDocumentUrl").value = "https://teams.example.test/doc";
+    admin.elements.get("leaderDocumentCover").files = [{ type: "image/png", size: 1024, name: "cover.png" }];
+    const save = admin.submit({ preventDefault() {} });
+    while (!admin.releaseUpload) await new Promise(resolve => setImmediate(resolve));
+    await admin.changeKar("kar-2");
+    admin.releaseUpload();
+    await save;
+    assert.equal(admin.savedPayload, null);
+});
 
 test("admin uploads a private cover and saves its path with the document", async () => {
     const admin = createAdmin();

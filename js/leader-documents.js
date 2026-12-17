@@ -2,6 +2,7 @@
     const COVER_BUCKET = "leader-document-covers";
     let revision = 0;
     let activeKarId = null;
+    let currentState = null;
     const collapsedGroups = new Set();
     const expandedDocuments = new Set();
     const auth = () => window.GTScoutAuth;
@@ -41,7 +42,7 @@
         </span>`;
     }
 
-    function documentCard(type, entry) {
+    function documentCard(type, entry, canEdit) {
         const title = entry?.title || type.title;
         const description = entry?.description || "";
         const eyebrow = type.title;
@@ -54,13 +55,16 @@
                 <span class="leader-book-action">${entry ? "Öppna dokument" : "Länk läggs till av admin"} <span aria-hidden="true">→</span></span>
             </span>`;
         const url = entry ? safeUrl(entry.url) : "";
-        if (url) {
-            return `<a class="leader-book leader-book--${type.className}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${content}</a>`;
-        }
-        return `<article class="leader-book leader-book--${type.className} leader-book--unavailable" aria-disabled="true">${content}</article>`;
+        const card = url
+            ? `<a class="leader-book leader-book--${type.className}" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${content}</a>`
+            : `<article class="leader-book leader-book--${type.className} leader-book--unavailable" aria-disabled="true">${content}</article>`;
+        if (!canEdit || !entry) return card;
+        return `<div class="leader-book-frame">${card}
+            <button class="leader-book-edit" type="button" data-edit-leader-document="${escapeHtml(entry.id)}" aria-label="Redigera ${escapeHtml(title)}" title="Redigera ${escapeHtml(title)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l4.2-.8L19 8.4 15.6 5 4.8 15.8 4 20Z"/></svg></button>
+        </div>`;
     }
 
-    function render(records, order) {
+    function render(records, order, canEdit = false) {
         const books = document.getElementById("leaderDocumentsBooks");
         const groups = window.GTScoutLeaderDocumentOrder.build(records, order);
         books.innerHTML = groups
@@ -69,11 +73,11 @@
                 <div class="leader-documents-books">${items.map(item => {
                     const attachmentNames = item.attachments.map(attachment => attachment.record.title).join(" · ");
                     return `<div class="leader-document-item">
-                    ${documentCard(item.type, item.record)}
+                    ${documentCard(item.type, item.record, canEdit)}
                     ${item.attachments.length ? `<details class="leader-document-attachments" data-document-attachments="${escapeHtml(item.record.id)}"${expandedDocuments.has(item.record.id) ? " open" : ""}>
                         <summary aria-label="Bilagor till ${escapeHtml(item.record.title)}, ${item.attachments.length} st.: ${escapeHtml(attachmentNames)}">${paperclip}<span class="leader-document-attachments-summary"><span>Bilagor (${item.attachments.length})</span><span class="leader-document-attachments-names">${item.attachments.map(attachment => `<span>${escapeHtml(attachment.record.title)}</span>`).join("")}</span></span></summary>
                         <div class="leader-document-attachments-list">
-                            ${item.attachments.map(attachment => documentCard(attachment.type, attachment.record)).join("")}
+                            ${item.attachments.map(attachment => documentCard(attachment.type, attachment.record, canEdit)).join("")}
                         </div>
                     </details>` : ""}
                 </div>`;
@@ -142,12 +146,19 @@
     }
 
     async function syncVisibility(state) {
+        const previousState = currentState;
+        currentState = state;
         const currentRevision = ++revision;
-        const karId = state.signedIn ? state.karId : null;
-        if (karId !== activeKarId) {
+        const isAdmin = !state.loading && state.signedIn && state.role === "admin";
+        const karId = state.signedIn
+            ? state.karId || (isAdmin ? document.getElementById("leaderDocumentKar").value : null)
+            : null;
+        document.getElementById("leaderDocumentsAdminActions").classList.toggle("hidden", !isAdmin);
+        if (karId !== activeKarId || previousState?.role !== state.role) {
             activeKarId = karId;
             collapsedGroups.clear();
             expandedDocuments.clear();
+            render([], window.GTScoutLeaderDocumentOrder.parse(null));
         }
         if (state.loading) {
             showAccess("Kontrollerar behörighet …", false);
@@ -157,7 +168,7 @@
             showAccess("Logga in med ditt ledarkonto för att öppna kårens dokument.", true);
             return;
         }
-        if (!["ledare", "admin"].includes(state.role) || !state.karId) {
+        if (!["ledare", "admin"].includes(state.role) || (!state.karId && !isAdmin)) {
             showAccess("Bokhyllan är endast tillgänglig för ledare i den egna kåren.", false);
             return;
         }
@@ -170,14 +181,18 @@
 
         document.getElementById("leaderDocumentsAccess").classList.add("hidden");
         document.getElementById("leaderDocumentsPage").classList.remove("hidden");
+        if (!karId) {
+            setStatus("Välj en kår för att visa dess dokument.");
+            return;
+        }
         setStatus("Hämtar kårens dokument …");
         try {
             const [documentsResult, orderResult] = await Promise.all([
                 client.from("leader_documents")
                     .select("id, kar_id, kind, title, description, url, sort_order, cover_path, group_name, parent_document_id")
-                    .eq("kar_id", state.karId).order("sort_order").order("title"),
+                    .eq("kar_id", karId).order("sort_order").order("title"),
                 client.from("leader_document_order")
-                    .select("revision, groups, documents").eq("kar_id", state.karId).maybeSingle()
+                    .select("revision, groups, documents").eq("kar_id", karId).maybeSingle()
             ]);
             if (documentsResult.error) throw documentsResult.error;
             if (orderResult.error) throw orderResult.error;
@@ -185,7 +200,13 @@
             if (currentRevision !== revision) return;
             const coverResult = await addCoverUrls(client, documentsResult.data || []);
             if (currentRevision !== revision) return;
-            render(coverResult.records, order);
+            const activeEditId = document.activeElement?.dataset?.editLeaderDocument;
+            render(coverResult.records, order, isAdmin);
+            if (activeEditId && document.activeElement === document.body) {
+                const buttons = [...document.getElementById("leaderDocumentsBooks").querySelectorAll("[data-edit-leader-document]")];
+                (buttons.find(button => button.dataset.editLeaderDocument === activeEditId)
+                    || document.getElementById("leaderDocumentsAdd"))?.focus();
+            }
             setStatus(coverResult.failed ? "Dokumentlänkarna visas, men en eller flera omslagsbilder kunde inte hämtas." : "");
         } catch (error) {
             if (currentRevision !== revision) return;
@@ -198,6 +219,11 @@
         document.getElementById("leaderDocumentsLogin").addEventListener("click", () => auth()?.openLogin?.());
         document.getElementById("leaderDocumentsCollapseAll").addEventListener("click", toggleAllGroups);
         document.getElementById("leaderDocumentsCollapseAllMenu").addEventListener("click", toggleAllGroups);
+        document.getElementById("leaderDocumentKar").addEventListener("change", () => syncVisibility(currentState));
+        document.getElementById("leaderDocumentsBooks").addEventListener("click", event => {
+            const button = event.target.closest("[data-edit-leader-document]");
+            if (button) window.GTScoutLeaderDocumentsAdmin?.openEdit(button.dataset.editLeaderDocument);
+        });
         document.getElementById("leaderDocumentsBooks").addEventListener("toggle", event => {
             const group = event.target;
             if (group.matches("[data-document-attachments]")) {
@@ -212,6 +238,10 @@
         }, true);
         auth()?.onChange?.(syncVisibility);
     }
+
+    window.GTScoutLeaderDocuments = {
+        refresh: () => currentState && syncVisibility(currentState)
+    };
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", init);

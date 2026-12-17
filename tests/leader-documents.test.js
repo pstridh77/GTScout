@@ -18,11 +18,14 @@ function createPage(records = [], signCover = async path => ({
         "leaderDocumentsStatus",
         "leaderDocumentsBooks",
         "leaderDocumentsCollapseAll",
-        "leaderDocumentsCollapseAllMenu"
+        "leaderDocumentsCollapseAllMenu",
+        "leaderDocumentsAdminActions",
+        "leaderDocumentKar"
     ];
     for (const id of ids) {
         const classes = new Set(["hidden"]);
         elements.set(id, {
+            value: "",
             textContent: "",
             innerHTML: "",
             classList: {
@@ -62,7 +65,6 @@ function createPage(records = [], signCover = async path => ({
             if (table === "leader_document_order") {
                 return { select: () => ({ eq: (column, value) => {
                     assert.equal(column, "kar_id");
-                    assert.equal(value, "kar-1");
                     return { maybeSingle: async () => ({ data: order, error: null }) };
                 } }) };
             }
@@ -93,8 +95,68 @@ function createPage(records = [], signCover = async path => ({
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents-order.js"), "utf8"), context);
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "leader-documents.js"), "utf8"), context);
-    return { elements, listeners, onChange: state => onChange(state), get queryKarId() { return queryKarId; }, get queryCount() { return queryCount; } };
+    return { elements, listeners, window: context.window, onChange: state => onChange(state), get queryKarId() { return queryKarId; }, get queryCount() { return queryCount; } };
 }
+
+test("only admins see editing controls for documents and appendices", async () => {
+    const page = createPage([
+        { id: "doc", kind: "dokument", title: "Handbok", url: "https://teams.example.test/doc" },
+        { id: "a1", kind: "bilaga", parent_document_id: "doc", title: "Bilaga", url: "https://teams.example.test/a1" },
+        { id: "orphan", kind: "bilaga", title: "Fristående", url: "https://teams.example.test/orphan" }
+    ]);
+    await page.onChange({ loading: false, signedIn: true, role: "admin", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    for (const id of ["doc", "a1", "orphan"]) assert.match(html, new RegExp(`data-edit-leader-document="${id}"`));
+    for (const link of html.match(/<a\b[^>]*>[\s\S]*?<\/a>/g)) {
+        assert.doesNotMatch(link, /<button/);
+    }
+    assert.equal(page.elements.get("leaderDocumentsAdminActions").classList.contains("hidden"), false);
+    let editedId;
+    page.window.GTScoutLeaderDocumentsAdmin = { openEdit: id => { editedId = id; } };
+    page.listeners.get("leaderDocumentsBooks:click")({ target: { closest: () => ({ dataset: { editLeaderDocument: "a1" } }) } });
+    assert.equal(editedId, "a1");
+
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    assert.equal(page.elements.get("leaderDocumentsAdminActions").classList.contains("hidden"), true);
+    assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /data-edit-leader-document/);
+});
+
+test("system admin loads the selected kår and clears documents when switching", async () => {
+    const page = createPage([{ id: "doc", kind: "dokument", title: "Handbok", url: "https://teams.example.test/doc" }]);
+    const state = { loading: false, signedIn: true, role: "admin", karId: null };
+    await page.onChange(state);
+    assert.equal(page.queryCount, 0);
+    assert.equal(page.elements.get("leaderDocumentsPage").classList.contains("hidden"), false);
+    assert.match(page.elements.get("leaderDocumentsStatus").textContent, /Välj en kår/);
+    page.elements.get("leaderDocumentKar").value = "kar-2";
+    await page.listeners.get("leaderDocumentKar:change")();
+    assert.equal(page.queryKarId, "kar-2");
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Handbok/);
+    page.elements.get("leaderDocumentKar").value = "";
+    await page.listeners.get("leaderDocumentKar:change")();
+    assert.equal(page.elements.get("leaderDocumentsBooks").innerHTML, "");
+});
+
+test("a delayed kår load cannot replace the newly selected kår", async () => {
+    let resolveOldCover;
+    let requests = 0;
+    const page = createPage(
+        [{ id: "doc", kind: "dokument", title: "Handbok", cover_path: "cover.png", url: "https://teams.example.test/doc" }],
+        () => ++requests === 1
+            ? new Promise(resolve => { resolveOldCover = resolve; })
+            : Promise.resolve({ data: { signedUrl: "https://storage.example.test/new" }, error: null })
+    );
+    const state = { loading: false, signedIn: true, role: "admin", karId: null };
+    page.elements.get("leaderDocumentKar").value = "kar-1";
+    const oldLoad = page.onChange(state);
+    while (!resolveOldCover) await new Promise(resolve => setImmediate(resolve));
+    page.elements.get("leaderDocumentKar").value = "kar-2";
+    await page.listeners.get("leaderDocumentKar:change")();
+    resolveOldCover({ data: { signedUrl: "https://storage.example.test/old" }, error: null });
+    await oldLoad;
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /storage\.example\.test\/new/);
+    assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /storage\.example\.test\/old/);
+});
 
 test("signed-in guests cannot read leader document links", async () => {
     const page = createPage();

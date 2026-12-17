@@ -15,14 +15,17 @@
     let pageInitialized = false;
     let loadRevision = 0;
     let currentState = null;
+    let currentUserId = null;
     let records = [];
     let order = window.GTScoutLeaderDocumentOrder.parse(null);
     let orderBusy = false;
+    let writeBusy = false;
     let orderReady = false;
     let editingId = "";
     let editingKarId = "";
     let coverPreviewRevision = 0;
     let localCoverPreviewUrl = "";
+    let modalTrigger = null;
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient?.() || null;
@@ -34,10 +37,12 @@
     }
 
     function status(message, isError = false) {
-        const element = document.getElementById("leaderDocumentAdminStatus");
-        element.textContent = message || "";
-        element.classList.toggle("hidden", !message);
-        element.classList.toggle("auth-message--error", isError);
+        ["leaderDocumentAdminStatus", "leaderDocumentFormStatus", "leaderDocumentSortStatus"].forEach(id => {
+            const element = document.getElementById(id);
+            element.textContent = message || "";
+            element.classList.toggle("hidden", !message);
+            element.classList.toggle("auth-message--error", isError);
+        });
     }
 
     function selectedKarId() {
@@ -145,8 +150,6 @@
                 <div class="admin-row-actions">
                     ${arrow(action, -1, title, { group, item: item.key }, index === 0)}
                     ${arrow(action, 1, title, { group, item: item.key }, index === siblings.length - 1)}
-                    <button class="btn-secondary" type="button" data-document-action="edit" data-document-id="${escapeHtml(record.id)}">Redigera</button>
-                    <button class="btn-secondary" type="button" data-document-action="delete" data-document-id="${escapeHtml(record.id)}">Ta bort</button>
                 </div>
             </div>`;
         }
@@ -173,6 +176,8 @@
         const revision = ++loadRevision;
         const karId = selectedKarId();
         orderReady = false;
+        records = [];
+        order = window.GTScoutLeaderDocumentOrder.parse(null);
         renderRecords();
         if (!karId) {
             records = [];
@@ -240,7 +245,8 @@
         document.getElementById("leaderDocumentCoverRemoveField").classList.add("hidden");
         document.getElementById("leaderDocumentId").value = "";
         document.getElementById("leaderDocumentSubmit").textContent = "Lägg till länk";
-        document.getElementById("leaderDocumentCancel").classList.add("hidden");
+        document.getElementById("leaderDocumentFormTitle").textContent = "Lägg till dokument";
+        document.getElementById("leaderDocumentDelete").classList.add("hidden");
         editingId = "";
         editingKarId = "";
         updateKindOptions();
@@ -259,17 +265,59 @@
         document.getElementById("leaderDocumentDescription").value = record.description || "";
         document.getElementById("leaderDocumentGroup").value = record.group_name || "";
         document.getElementById("leaderDocumentSubmit").textContent = "Spara ändringar";
-        document.getElementById("leaderDocumentCancel").classList.remove("hidden");
+        document.getElementById("leaderDocumentFormTitle").textContent = "Redigera dokument";
+        document.getElementById("leaderDocumentDelete").classList.remove("hidden");
         updateKindOptions();
         document.getElementById("leaderDocumentParent").value = record.parent_document_id || "";
         loadExistingCoverPreview(record);
-        document.getElementById("leaderDocumentForm").scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    function closeModals(restoreFocus = true, force = false) {
+        if (writeBusy && !force) return;
+        document.getElementById("leaderDocumentFormModal").classList.add("hidden");
+        document.getElementById("leaderDocumentSortModal").classList.add("hidden");
+        resetForm();
+        if (restoreFocus && modalTrigger?.isConnected) modalTrigger.focus();
+        modalTrigger = null;
+    }
+
+    function openModal(id) {
+        if (writeBusy || !orderReady || !isWriteAllowed(selectedKarId())) {
+            status("Dokumenthanteringen är inte tillgänglig eller du saknar behörighet.", true);
+            return false;
+        }
+        modalTrigger = document.activeElement;
+        status("");
+        document.getElementById(id).classList.remove("hidden");
+        return true;
+    }
+
+    function openAdd() {
+        if (!openModal("leaderDocumentFormModal")) return;
+        resetForm();
+        document.getElementById("leaderDocumentKind").focus();
+    }
+
+    function openEdit(id) {
+        if (!orderReady || !records.some(record => record.id === id && record.kar_id === selectedKarId())) {
+            status("Dokumentet är inte tillgängligt. Försök igen när listan har laddats.", true);
+            return;
+        }
+        if (!openModal("leaderDocumentFormModal")) return;
+        editRecord(id);
+        document.getElementById("leaderDocumentTitle").focus();
+    }
+
+    function openSort() {
+        if (!openModal("leaderDocumentSortModal")) return;
+        document.getElementById("leaderDocumentSortClose").focus();
     }
 
     function isWriteAllowed(karId) {
         const profile = auth()?.getProfile?.();
         return currentState?.role === "admin"
             && Boolean(karId)
+            && selectedKarId() === karId
             && (profile?.kar_id === karId || (!profile?.kar_id && profile?.role === "admin"));
     }
 
@@ -340,6 +388,7 @@
             if (!retryGuard(userId, karId)) return;
             order = window.GTScoutLeaderDocumentOrder.parse(payload);
             status("Sorteringsordningen sparades.");
+            window.GTScoutLeaderDocuments?.refresh();
         } catch (error) {
             if (!retryGuard(userId, karId)) return;
             status(`Kunde inte spara sorteringsordningen: ${error.message || "okänt fel"}`, true);
@@ -377,10 +426,11 @@
 
     async function onSubmit(event) {
         event.preventDefault();
+        if (writeBusy) return;
         const db = client();
         const karId = editingId ? editingKarId : selectedKarId();
-        if (!db || !isWriteAllowed(karId)) {
-            status("Du saknar behörighet att ändra länkar för den här kåren.", true);
+        if (!db || !orderReady || !isWriteAllowed(karId)) {
+            status("Dokumenthanteringen är inte tillgänglig eller du saknar behörighet.", true);
             return;
         }
 
@@ -461,6 +511,7 @@
             cover_path: coverPath
         };
         const submit = document.getElementById("leaderDocumentSubmit");
+        writeBusy = true;
         submit.disabled = true;
         status(editingId ? "Sparar ändringar …" : "Lägger till länk …");
         let uploadedCoverPath = "";
@@ -470,13 +521,15 @@
                 uploadedCoverPath = coverPath;
                 await uploadCover(db, coverPath, coverFile, userId, karId);
             }
+            if (!retryGuard(userId, karId)) return;
             await window.GTScoutSyncRetry.withRetry(async () => {
-                const result = editingId
-                    ? await db.from("leader_documents").update(payload).eq("id", editingId).eq("kar_id", karId)
+                const result = wasEditing
+                    ? await db.from("leader_documents").update(payload).eq("id", documentId).eq("kar_id", karId)
                     : await db.from("leader_documents").upsert(payload, { onConflict: "id" });
                 if (result.error) throw result.error;
             }, () => retryGuard(userId, karId));
             saved = true;
+            if (!retryGuard(userId, karId)) return;
             let cleanupError = null;
             if (oldCoverPath && oldCoverPath !== coverPath) {
                 try {
@@ -485,7 +538,9 @@
                     cleanupError = error;
                 }
             }
-            resetForm();
+            if (!retryGuard(userId, karId)) return;
+            closeModals(true, true);
+            window.GTScoutLeaderDocuments?.refresh();
             const loaded = await loadRecords();
             if (loaded) {
                 const message = wasEditing ? "Länken uppdaterades." : "Länken lades till.";
@@ -494,6 +549,7 @@
                     : message, Boolean(cleanupError));
             }
         } catch (error) {
+            if (!retryGuard(userId, karId)) return;
             let cleanupMessage = "";
             if (uploadedCoverPath && !saved) {
                 try {
@@ -504,13 +560,15 @@
             }
             status(`Kunde inte spara länken: ${error.message || "okänt fel"}.${cleanupMessage}`, true);
         } finally {
+            writeBusy = false;
             submit.disabled = false;
         }
     }
 
     async function deleteRecord(id) {
+        if (writeBusy) return;
         const record = records.find(item => item.id === id);
-        if (!record || !isWriteAllowed(record.kar_id)) {
+        if (!orderReady || !record || !isWriteAllowed(record.kar_id)) {
             status("Du saknar behörighet att ta bort länken.", true);
             return;
         }
@@ -518,6 +576,8 @@
         if (!window.confirm(`Ta bort länken till ${titleFor(record)}?${hasAttachments ? " Bilagorna behålls utan koppling till något dokument." : ""}`)) return;
 
         const userId = auth()?.getUser?.()?.id;
+        writeBusy = true;
+        document.getElementById("leaderDocumentDelete").disabled = true;
         status("Tar bort länk …");
         try {
             const db = client();
@@ -525,6 +585,7 @@
                 const { error } = await db.from("leader_documents").delete().eq("id", id).eq("kar_id", record.kar_id);
                 if (error) throw error;
             }, () => retryGuard(userId, record.kar_id));
+            if (!retryGuard(userId, record.kar_id)) return;
             let cleanupError = null;
             if (record.cover_path) {
                 try {
@@ -533,19 +594,32 @@
                     cleanupError = error;
                 }
             }
-            if (editingId === id) resetForm();
+            if (!retryGuard(userId, record.kar_id)) return;
+            closeModals(true, true);
+            window.GTScoutLeaderDocuments?.refresh();
             const loaded = await loadRecords();
-            if (loaded) status(cleanupError
-                ? `Länken togs bort, men omslagsbilden kunde inte rensas: ${cleanupError.message || "okänt fel"}`
-                : "Länken togs bort.", Boolean(cleanupError));
+            if (loaded) {
+                status(cleanupError
+                    ? `Länken togs bort, men omslagsbilden kunde inte rensas: ${cleanupError.message || "okänt fel"}`
+                    : "Länken togs bort.", Boolean(cleanupError));
+            }
         } catch (error) {
+            if (!retryGuard(userId, record.kar_id)) return;
             status(`Kunde inte ta bort länken: ${error.message || "okänt fel"}`, true);
+        } finally {
+            writeBusy = false;
+            document.getElementById("leaderDocumentDelete").disabled = false;
         }
     }
 
     async function syncVisibility(state) {
         const revision = ++loadRevision;
+        const userId = auth()?.getUser?.()?.id || null;
+        if (currentState && (currentState.karId !== state.karId || currentUserId !== userId)) {
+            closeModals(false, true);
+        }
         currentState = state;
+        currentUserId = userId;
         const section = document.getElementById("leaderDocumentsAdminSection");
         if (!section) return;
         const isAdmin = !state.loading && state.role === "admin";
@@ -554,6 +628,8 @@
             orderReady = false;
             records = [];
             order = window.GTScoutLeaderDocumentOrder.parse(null);
+            closeModals(false, true);
+            document.getElementById("leaderDocumentKar").value = "";
             return;
         }
         orderReady = false;
@@ -579,6 +655,7 @@
             else if (profileKarId && karer.some(kar => kar.id === profileKarId)) select.value = profileKarId;
             document.getElementById("leaderDocumentKarField").classList.toggle("hidden", Boolean(profileKarId));
             select.disabled = Boolean(profileKarId);
+            window.GTScoutLeaderDocuments?.refresh();
             if (!karer.length) {
                 records = [];
                 renderRecords();
@@ -600,21 +677,50 @@
         document.getElementById("leaderDocumentCover").addEventListener("change", onCoverChange);
         document.getElementById("leaderDocumentCoverRemove").addEventListener("change", onCoverRemoveChange);
         document.getElementById("leaderDocumentKar").addEventListener("change", () => {
-            resetForm();
-            loadRecords();
+            closeModals(false, true);
+            return loadRecords();
         });
-        document.getElementById("leaderDocumentCancel").addEventListener("click", resetForm);
+        document.getElementById("leaderDocumentsAdd").addEventListener("click", openAdd);
+        document.getElementById("leaderDocumentsSort").addEventListener("click", openSort);
+        document.getElementById("leaderDocumentCancel").addEventListener("click", () => closeModals());
+        document.getElementById("leaderDocumentFormClose").addEventListener("click", () => closeModals());
+        document.getElementById("leaderDocumentSortClose").addEventListener("click", () => closeModals());
+        document.getElementById("leaderDocumentDelete").addEventListener("click", () => deleteRecord(editingId));
+        ["leaderDocumentFormModal", "leaderDocumentSortModal"].forEach(id => {
+            const modal = document.getElementById(id);
+            modal.addEventListener("click", event => {
+                if (event.target === modal) closeModals();
+            });
+            modal.addEventListener("keydown", event => {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    closeModals();
+                } else if (event.key === "Tab") {
+                    const focusable = [...modal.querySelectorAll("button:not([disabled]), input:not([disabled]):not([type=hidden]), select:not([disabled])")]
+                        .filter(element => element.getClientRects().length);
+                    if (!focusable.length) return;
+                    const index = focusable.indexOf(document.activeElement);
+                    if (event.shiftKey && index <= 0) {
+                        event.preventDefault();
+                        focusable[focusable.length - 1].focus();
+                    } else if (!event.shiftKey && (index < 0 || index === focusable.length - 1)) {
+                        event.preventDefault();
+                        focusable[0].focus();
+                    }
+                }
+            });
+        });
         document.getElementById("leaderDocumentAdminList").addEventListener("click", event => {
             const button = event.target.closest("[data-document-action]");
             if (!button) return;
-            if (button.dataset.documentAction === "edit") editRecord(button.dataset.documentId);
-            if (button.dataset.documentAction === "delete") deleteRecord(button.dataset.documentId);
             if (["move-group", "move-document", "move-attachment"].includes(button.dataset.documentAction)) {
                 return moveItem(button.dataset.documentAction, button.dataset.group, button.dataset.key, Number(button.dataset.direction));
             }
         });
         auth()?.onChange?.(syncVisibility);
     }
+
+    window.GTScoutLeaderDocumentsAdmin = { openEdit };
 
     if (document.readyState === "loading") {
         document.addEventListener("DOMContentLoaded", init);

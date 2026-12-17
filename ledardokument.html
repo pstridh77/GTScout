@@ -51,10 +51,90 @@
                 <h1 id="leaderDocumentsTitle">Ledardokument</h1>
                 <p>Brev, handböcker och viktigt stöd för ledare i kåren.</p>
             </div>
-            <div class="leader-documents-hero-art" aria-hidden="true">
-                <svg viewBox="0 0 64 64"><path d="M32 17c-7-5-15-6-24-3v31c9-3 17-2 24 3 7-5 15-6 24-3V14c-9-3-17-2-24 3Zm0 0v31M14 22c5-1 10 0 14 2m22-2c-5-1-10 0-14 2" /></svg>
+            <div id="leaderDocumentsAdminActions" class="page-hero-actions hidden">
+                <button id="leaderDocumentsSort" class="btn-secondary" type="button">Sortera</button>
+                <button id="leaderDocumentsAdd" class="btn-primary" type="button">+ Lägg till dokument</button>
             </div>
         </section>
+        <div id="leaderDocumentsAdminSection" class="hidden">
+            <label class="modal-field hidden leader-document-kar-field" id="leaderDocumentKarField">
+                <span>Kår</span>
+                <select id="leaderDocumentKar"></select>
+            </label>
+            <p id="leaderDocumentAdminStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+
+            <div id="leaderDocumentFormModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="leaderDocumentFormTitle">
+                <div class="modal-content modal-content--wide leader-document-dialog">
+                    <button id="leaderDocumentFormClose" class="close-popup" type="button" aria-label="Stäng">&times;</button>
+                    <h2 id="leaderDocumentFormTitle">Lägg till dokument</h2>
+                    <p class="auth-note">Lägg till en länk till kårens dokument i Teams.</p>
+                    <form id="leaderDocumentForm" class="leader-document-admin-form">
+                        <input id="leaderDocumentId" type="hidden">
+                        <label class="modal-field">
+                            <span>Dokumenttyp</span>
+                            <select id="leaderDocumentKind" required>
+                                <option value="brev">Brev</option>
+                                <option value="dokument">Dokument</option>
+                                <option value="bilaga">Bilaga</option>
+                            </select>
+                        </label>
+                        <label class="modal-field" id="leaderDocumentTitleField">
+                            <span>Dokumentets namn</span>
+                            <input id="leaderDocumentTitle" type="text" maxlength="120" required placeholder="T.ex. Ledarpolicy">
+                        </label>
+                        <label class="modal-field hidden" id="leaderDocumentParentField">
+                            <span>Bilaga till</span>
+                            <select id="leaderDocumentParent"><option value="">Välj dokument</option></select>
+                            <small class="modal-field-hint">Bilagan visas under dokumentet. Skapa ett dokument först om listan är tom.</small>
+                        </label>
+                        <label class="modal-field">
+                            <span>Teams-länk</span>
+                            <input id="leaderDocumentUrl" type="url" required placeholder="https://...">
+                        </label>
+                        <label class="modal-field" id="leaderDocumentGroupField">
+                            <span>Kategori</span>
+                            <input id="leaderDocumentGroup" type="text" maxlength="80" list="leaderDocumentGroups" required placeholder="Välj eller skriv en kategori">
+                            <datalist id="leaderDocumentGroups"></datalist>
+                            <small class="modal-field-hint">Kategorier visas som grupper på ledardokumentssidan.</small>
+                        </label>
+                        <label class="modal-field">
+                            <span>Kort beskrivning <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
+                            <input id="leaderDocumentDescription" type="text" maxlength="240" placeholder="Kort hjälptext">
+                        </label>
+                        <label class="modal-field">
+                            <span>Omslagsbild <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
+                            <input id="leaderDocumentCover" type="file" accept="image/jpeg,image/png,image/webp">
+                            <small class="modal-field-hint">JPEG, PNG eller WebP · högst 5 MB</small>
+                        </label>
+                        <div id="leaderDocumentCoverPreview" class="leader-document-cover-preview hidden">
+                            <img id="leaderDocumentCoverPreviewImage" alt="Förhandsvisning av omslagsbild">
+                            <span id="leaderDocumentCoverPreviewName"></span>
+                        </div>
+                        <label class="leader-document-cover-remove hidden" id="leaderDocumentCoverRemoveField">
+                            <input id="leaderDocumentCoverRemove" type="checkbox">
+                            <span>Ta bort befintlig omslagsbild</span>
+                        </label>
+                        <div class="leader-document-admin-actions">
+                            <button id="leaderDocumentDelete" class="btn-danger hidden" type="button">Ta bort</button>
+                            <div class="leader-document-admin-primary-actions">
+                                <button id="leaderDocumentCancel" class="btn-secondary" type="button">Avbryt</button>
+                                <button id="leaderDocumentSubmit" class="btn-primary" type="submit">Lägg till länk</button>
+                            </div>
+                        </div>
+                    </form>
+                    <p id="leaderDocumentFormStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+                </div>
+            </div>
+            <div id="leaderDocumentSortModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="leaderDocumentSortTitle">
+                <div class="modal-content modal-content--wide leader-document-dialog">
+                    <button id="leaderDocumentSortClose" class="close-popup" type="button" aria-label="Stäng">&times;</button>
+                    <h2 id="leaderDocumentSortTitle">Sortera dokument</h2>
+                    <p class="auth-note">Flytta kategorier, dokument och bilagor med pilarna. Ordningen sparas för hela kåren.</p>
+                    <p id="leaderDocumentSortStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+                    <div id="leaderDocumentAdminList" class="admin-list"></div>
+                </div>
+            </div>
+        </div>
         <p id="leaderDocumentsStatus" class="leader-documents-status hidden" role="status" aria-live="polite"></p>
         <div class="section-collapse-controls"><button id="leaderDocumentsCollapseAll" class="section-collapse-toggle" type="button" aria-expanded="true" disabled>Fäll ihop alla dokumentgrupper</button></div>
         <section id="leaderDocumentsBooks" class="leader-documents-groups" aria-label="Kårens dokument"></section>
@@ -67,5 +147,6 @@
     <script src="js/header-controls.js"></script>
     <script src="js/leader-documents-order.js"></script>
     <script src="js/leader-documents.js"></script>
+    <script src="js/leader-documents-admin.js"></script>
 </body>
 </html>

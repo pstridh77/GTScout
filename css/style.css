@@ -19,7 +19,7 @@ body {
     color:#003660;
 }
 
-.cookbook-page, .arrangements-page, .activities-page, .admin-page { margin: 34px 20px 54px; }
+.cookbook-page, .arrangements-page, .activities-page, .admin-page, .leader-documents-page { margin: 34px 20px 54px; }
 .page-hero { display: flex; align-items: end; justify-content: space-between; gap: 24px; box-sizing: border-box; min-height: 172px; margin-bottom: 26px; padding: 30px 34px; border-radius: 10px; background: linear-gradient(120deg, #003660 0%, #176b72 68%, #e0a83a 160%); color: #fff; }
 .page-hero > div:first-child { min-width: 0; }
 .page-kicker { margin: 0 0 8px; color: #b8e0d6; font-size: .78rem; font-weight: 700; letter-spacing: 0; text-transform: uppercase; }
@@ -143,7 +143,7 @@ body {
 @media (max-width: 1100px) { .page-hero { align-items: flex-start; flex-direction: column; } }
 @media (max-width: 800px) { .page-hero h1 { font-size: 2.5rem; } .cookbook-toolbar { grid-template-columns: 1fr 1fr; } .activities-page .cookbook-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .recipe-form-grid { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 680px) { .recipe-ingredient-row { grid-template-columns: 1fr 34px; } .recipe-ingredient-row .recipe-ingredient-name { grid-column: 1 / -1; } .recipe-ingredient-amounts { grid-column: 1 / -1; } }
-@media (max-width: 520px) { .cookbook-page, .arrangements-page, .activities-page, .admin-page, .planning-hero, .badges-hero { margin-top: 20px; } .page-hero { padding: 24px; } .page-hero h1 { font-size: 2rem; } .cookbook-toolbar, .recipe-form-grid { grid-template-columns: 1fr; } .activities-page .cookbook-toolbar { grid-template-columns: minmax(0, 1fr); } .recipe-card, .modal-content.song-dialog { padding: 18px; } .recipe-ingredient-amounts { grid-template-columns: repeat(5, minmax(42px, 1fr)); gap: 3px; } }
+@media (max-width: 520px) { .cookbook-page, .arrangements-page, .activities-page, .admin-page, .leader-documents-page, .planning-hero, .badges-hero { margin-top: 20px; } .page-hero { padding: 24px; } .page-hero h1 { font-size: 2rem; } .cookbook-toolbar, .recipe-form-grid { grid-template-columns: 1fr; } .activities-page .cookbook-toolbar { grid-template-columns: minmax(0, 1fr); } .recipe-card, .modal-content.song-dialog { padding: 18px; } .recipe-ingredient-amounts { grid-template-columns: repeat(5, minmax(42px, 1fr)); gap: 3px; } }
 .arrangements-toolbar { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(170px, 240px); align-items: end; gap: 14px; margin-bottom: 22px; }
 .arrangements-toolbar .filter-field { min-width: 0; }
 .arrangements-grid { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 14px; }
@@ -7037,17 +7037,8 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 
 /* ── Ledarnas bokhylla ───────────────────────────────────────────────────── */
 
-.leader-documents-page {
-    max-width: 1440px;
-    margin: 34px auto 54px;
-    padding: 0 20px;
-}
-
-.leader-documents-intro {
-    margin-bottom: 26px;
-}
-.leader-documents-hero-art { display: grid; width: 82px; height: 82px; flex: 0 0 auto; place-items: center; border: 1px solid rgba(255,255,255,.35); border-radius: 50%; color: #d9eee9; }
-.leader-documents-hero-art svg { width: 58px; height: 58px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2; }
+.leader-documents-intro .page-hero-actions { max-width: 100%; }
+.leader-document-kar-field { max-width: 360px; margin-bottom: 20px; }
 .leader-documents-status { margin: 0 0 20px; padding: 12px 16px; border: 1px solid #d7e1eb; border-radius: 10px; background: #f8fafc; color: #31516b; }
 .leader-documents-status--error { border-color: #efcaca; background: #fff6f5; color: #8d2929; }
 
@@ -7127,6 +7118,12 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 .leader-book-title { color: #003660; font-size: 1.15rem; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
 .leader-book-description { margin-top: 6px; color: #52636a; font-size: .9rem; line-height: 1.45; overflow-wrap: anywhere; }
 .leader-book-action { display: flex; align-items: center; gap: 7px; margin-top: auto; padding-top: 12px; color: #176b72; font-size: .9rem; font-weight: 700; }
+.leader-book-frame { position: relative; min-width: 0; }
+.leader-book-frame > .leader-book { height: 100%; padding-right: 56px; }
+.leader-book-edit { position: absolute; z-index: 2; top: 10px; right: 10px; display: grid; width: 36px; height: 36px; place-items: center; border: 1px solid #d7e1eb; border-radius: 8px; background: #fff; color: #176b72; cursor: pointer; }
+.leader-book-edit:hover { background: #eaf3f2; }
+.leader-book-edit:focus-visible { outline: 3px solid #e0a83a; outline-offset: 2px; }
+.leader-book-edit svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 
 .leader-documents-access { display: grid; min-height: min(66vh, 620px); place-items: center; padding: 32px 20px; }
 .leader-documents-access-card { max-width: 480px; padding: 32px; border: 1px solid #d7e1eb; border-radius: 10px; background: #fff; box-shadow: 0 7px 22px rgba(0, 54, 96, .06); text-align: center; }
@@ -7134,14 +7131,7 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 .leader-documents-access-card h1 { margin: 0; color: #003660; font-size: 1.5rem; font-weight: 700; }
 .leader-documents-access-card p { margin: 12px 0 22px; color: #657079; line-height: 1.6; }
 
-@media (max-width: 1100px) {
-    .leader-documents-intro { align-items: center; flex-direction: row; }
-}
 @media (max-width: 640px) {
-    .leader-documents-page { margin: 20px auto 42px; padding: 0 12px; }
-    .leader-documents-intro { gap: 12px; padding: 24px; }
-    .leader-documents-hero-art { width: 56px; height: 56px; }
-    .leader-documents-hero-art svg { width: 42px; height: 42px; }
     .leader-documents-books { grid-template-columns: minmax(0, 1fr); gap: 14px; }
     .leader-book { min-height: 172px; gap: 16px; padding: 18px; }
     .leader-book-art { width: 46px; height: 56px; }
@@ -7151,8 +7141,10 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
     .leader-documents-access-card { padding: 28px 20px; }
 }
 .leader-document-admin-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.modal-content.leader-document-dialog { box-sizing: border-box; max-height: calc(100dvh - 24px); overflow-y: auto; }
 .leader-document-admin-form .modal-field { min-width: 0; margin: 0; }
 .leader-document-admin-form .leader-document-admin-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; grid-column: 1 / -1; }
+.leader-document-admin-primary-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-left: auto; }
 .leader-document-cover-preview { display: flex; min-width: 0; align-items: center; gap: 12px; align-self: end; color: #64748b; font-size: .85rem; overflow-wrap: anywhere; }
 .leader-document-cover-preview img { width: 46px; height: 62px; flex: 0 0 auto; border: 1px solid #d7e1eb; border-radius: 4px; object-fit: cover; }
 .leader-document-cover-remove { display: flex; align-items: center; gap: 8px; color: #52636a; font-size: .9rem; }
@@ -7169,4 +7161,7 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
     .leader-document-admin-form { grid-template-columns: minmax(0, 1fr); }
     .leader-document-admin-row { grid-template-columns: minmax(0, 1fr); }
     .leader-document-admin-row .admin-row-actions { justify-content: flex-start; }
+}
+@media (max-width: 400px) {
+    .leader-document-admin-primary-actions > button { padding: 8px 10px; font-size: .875rem; }
 }
