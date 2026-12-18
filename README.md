@@ -19,7 +19,7 @@ Utvecklas med HTML, CSS och JavaScript.
 
 ## Terminsplanering
 
-Välj **Ny planering** för att skapa en tom planering eller utgå från en standardplanering. Välj målgrupp och en malltermin, ett läsår eller alla mallens terminer. Förhandsvisningen visar namn, märken och aktiviteter före sparning. Vid flera terminer är valt år och termin den tidigaste starten; mallens läsår fördelas därefter kronologiskt över kalenderåren. Mallens anteckning kopieras och en egen anteckning läggs till.
+Välj **Ny planering** för att skapa en tom planering eller utgå från kårens standardplanering. En administratör väljer standardplanering för kåren under **Administration → Kårer**. Om ingen valts, eller i lokalt läge utan kår, används den första tillgängliga. Kör den uppdaterade [db/schema.sql](db/schema.sql) i varje Supabase-miljö för att aktivera inställningen. Välj målgrupp och en malltermin, ett läsår eller alla mallens terminer. Förhandsvisningen visar namn, märken och aktiviteter före sparning. Vid flera terminer är valt år och termin den tidigaste starten; mallens läsår fördelas därefter kronologiskt över kalenderåren. Mallens anteckning kopieras och en egen anteckning läggs till.
 
 ## Navigering
 

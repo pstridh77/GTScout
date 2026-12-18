@@ -32,7 +32,7 @@ function setup() {
         return elements.get(id);
     };
     const values = {
-        groupSource: "template", groupTemplate: "Mall", groupLevel: "Spårare",
+        groupSource: "template", groupLevel: "Spårare",
         groupTemplateScope: "single", groupTemplatePlan: "0", groupTemplateYear: "1",
         groupYear: "2026", groupTerm: "HT", groupName: "Eget namn",
         groupNote: "Egen anteckning", groupVisibility: "private"
@@ -50,6 +50,9 @@ function setup() {
         document: { getElementById: byId }, groupModal, groups,
         defaultPlanningTemplates: [{ name: "Mall", plannings: [{ level: "Spårare", plans }] }],
         defaultPlanningLoadStatus: "ready",
+        planningKarTemplateName: "Mall", planningKarTemplateStatus: "ready",
+        planningKarTemplateError: "", planningKarTemplateContext: "test",
+        getPlanningTemplateContext: () => "test",
         allMarken: [{ id: "b", namn: "Märke" }],
         allAktiviteter: [{ id: "a", namn: "Aktivitet" }],
         window: { GTScoutAuth: { getUser: () => ({ id: "user" }), getProfile: () => ({ full_name: "Ledare" }) } },
@@ -150,6 +153,28 @@ test("invalid or still-loading template selections do not save", () => {
     assert.equal(groups.length, 0);
     assert.equal(saves(), 0);
     assert.equal(groupModal.classList.contains("hidden"), false);
+});
+
+test("the configured troop template is used and a missing template blocks saving", () => {
+    const { byId, context, groups } = setup();
+    vm.runInContext('defaultPlanningTemplates.unshift({ name: "Annan", plannings: [] })', context);
+    byId("saveGroupBtn").listeners.click();
+    assert.equal(groups[0].standard_planning_source.templateName, "Mall");
+    vm.runInContext('planningKarTemplateName = "Borttagen"', context);
+    byId("saveGroupBtn").listeners.click();
+    assert.equal(groups.length, 1);
+    assert.match(byId("groupCreationError").textContent, /Borttagen.*administratör/);
+});
+
+test("a troop settings error blocks template creation but not empty creation", () => {
+    const { byId, context, groups } = setup();
+    vm.runInContext('planningKarTemplateStatus = "error"; planningKarTemplateError = "Inställningen kunde inte hämtas."', context);
+    byId("saveGroupBtn").listeners.click();
+    assert.match(byId("groupCreationError").textContent, /kunde inte hämtas/);
+    assert.equal(groups.length, 0);
+    byId("groupSource").value = "empty";
+    byId("saveGroupBtn").listeners.click();
+    assert.equal(groups.length, 1);
 });
 
 test("editing a planning preserves its content even if the template fields have stale values", () => {

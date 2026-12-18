@@ -100,6 +100,11 @@ let defaultPlanningTemplates = [{
     plannings: JSON.parse(JSON.stringify(DEFAULT_PLANNINGS_FALLBACK))
 }];
 let defaultPlanningLoadStatus = "loading";
+let planningKarTemplateName = null;
+let planningKarTemplateStatus = "loading";
+let planningKarTemplateError = "";
+let planningKarTemplateContext = "";
+let planningKarTemplateRevision = 0;
 
 let baseMarken = [];
 let allMarken = [];
@@ -2129,7 +2134,53 @@ async function loadDefaultPlannings() {
         defaultPlanningLoadStatus = "fallback";
     }
     if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) {
-        populateGroupTemplates();
+        populateGroupTemplatePlans();
+        updateGroupTemplateView();
+    }
+}
+
+function getPlanningTemplateContext() {
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    return JSON.stringify([Boolean(state?.loading), Boolean(state?.signedIn), Boolean(state?.profile), state?.karId || null, auth?.getUser?.()?.id || null]);
+}
+
+async function loadKarPlanningTemplate() {
+    const revision = ++planningKarTemplateRevision;
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    const context = getPlanningTemplateContext();
+    planningKarTemplateContext = context;
+    planningKarTemplateName = null;
+    planningKarTemplateError = "";
+    planningKarTemplateStatus = "loading";
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) {
+        populateGroupTemplatePlans();
+        updateGroupTemplateView();
+    }
+    if (state?.loading) return;
+    if (state?.signedIn && !state.profile) {
+        planningKarTemplateError = "Kårtillhörigheten kunde inte fastställas. Kontrollera inloggningen och försök igen.";
+        planningKarTemplateStatus = "error";
+    } else if (state?.signedIn && state.karId) {
+        try {
+            const db = auth.getClient();
+            if (!db) throw new Error("Databasen är inte tillgänglig.");
+            const { data, error } = await db.from("kar").select("default_planning_template").eq("id", state.karId).maybeSingle();
+            if (error) throw error;
+            if (!data) throw new Error("Kåren kunde inte hittas.");
+            if (revision !== planningKarTemplateRevision || context !== getPlanningTemplateContext()) return;
+            planningKarTemplateName = data.default_planning_template || null;
+        } catch (error) {
+            if (revision !== planningKarTemplateRevision || context !== getPlanningTemplateContext()) return;
+            console.error("Kunde inte hämta kårens standardplanering", error);
+            planningKarTemplateError = "Kunde inte hämta kårens standardplanering. Kontrollera anslutningen och att databasen är uppdaterad.";
+            planningKarTemplateStatus = "error";
+        }
+    }
+    if (planningKarTemplateStatus !== "error") planningKarTemplateStatus = "ready";
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) {
+        populateGroupTemplatePlans();
         updateGroupTemplateView();
     }
 }
@@ -4360,8 +4411,10 @@ importPlanningInput.addEventListener("change", event => {
 });
 
 function getGroupTemplate() {
-    const name = document.getElementById("groupTemplate").value;
-    return defaultPlanningTemplates.find(template => template.name === name);
+    if (planningKarTemplateStatus !== "ready") return null;
+    return planningKarTemplateName
+        ? defaultPlanningTemplates.find(template => template.name === planningKarTemplateName)
+        : defaultPlanningTemplates[0];
 }
 
 function getGroupTemplatePlans() {
@@ -4422,19 +4475,14 @@ function populateGroupTemplatePlans() {
     yearSelect.innerHTML = years.map(year => `<option value="${year}">Läsår ${year}</option>`).join("");
 }
 
-function populateGroupTemplates() {
-    const select = document.getElementById("groupTemplate");
-    const previous = select.value;
-    select.innerHTML = defaultPlanningTemplates.map(template =>
-        `<option value="${escapeHtml(template.name)}">${escapeHtml(template.name)}</option>`).join("");
-    if (defaultPlanningTemplates.some(template => template.name === previous)) select.value = previous;
-    populateGroupTemplatePlans();
-}
-
 function getGroupTemplateEntries() {
     if (defaultPlanningLoadStatus === "loading") return { error: "Standardplaneringarna hämtas fortfarande." };
+    if (planningKarTemplateContext !== getPlanningTemplateContext() || planningKarTemplateStatus === "loading") {
+        return { error: "Kårens standardplanering hämtas fortfarande." };
+    }
+    if (planningKarTemplateStatus === "error") return { error: planningKarTemplateError };
     const template = getGroupTemplate();
-    if (!template) return { error: "Välj en standardplanering." };
+    if (!template) return { error: `Kårens valda standardplanering "${planningKarTemplateName}" finns inte. Be en administratör välja en tillgänglig standardplanering.` };
     const plans = getGroupTemplatePlans();
     if (!plans.length) return { error: "Det finns inga standardplaneringar för den valda målgruppen." };
     const scope = document.getElementById("groupTemplateScope").value;
@@ -4473,6 +4521,8 @@ function updateGroupTemplateView() {
 
     const preview = document.getElementById("groupTemplatePreview");
     const result = getGroupTemplateEntries();
+    document.getElementById("groupTemplateName").textContent = result.template
+        ? `Kårens standardplanering: ${result.template.name}` : "";
     if (result.error) {
         preview.textContent = result.error;
         return;
@@ -4507,7 +4557,7 @@ document.getElementById("groupTerm").addEventListener("change", updateNewGroupNa
         if (!groupModal.dataset.editingGroupId) updateGroupTemplateView();
     });
 });
-["groupTemplate", "groupLevel"].forEach(id => {
+["groupLevel"].forEach(id => {
     document.getElementById(id).addEventListener("change", () => {
         if (groupModal.dataset.editingGroupId) return;
         populateGroupTemplatePlans();
@@ -4524,11 +4574,12 @@ document.getElementById("addGroupBtn").addEventListener("click", () => {
     document.getElementById("groupTerm").value = "HT";
     updateNewGroupName();
     document.getElementById("groupNote").value = "";
-    populateGroupTemplates();
+    populateGroupTemplatePlans();
     updateGroupTemplateView();
     const willBeLocal = Boolean(window.GTScoutAuth?.isOnline?.() && !window.GTScoutPlanningSync?.canWrite?.());
     document.getElementById("groupLocalNotice").classList.toggle("hidden", !willBeLocal);
     groupModal.classList.remove("hidden");
+    loadKarPlanningTemplate();
     document.getElementById("groupYear").focus();
 });
 document.getElementById("closeGroupModal").addEventListener("click", () => {
@@ -5056,7 +5107,10 @@ createEditActivitiesMenuAction();
 bindPlanningArrangementPicker();
 loadDefaultPlannings();
 const badgeCatalogLoaded = loadMarken();
-window.GTScoutAuth?.onChange(() => renderPlanning());
+window.GTScoutAuth?.onChange(() => {
+    renderPlanning();
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) loadKarPlanningTemplate();
+});
 
 window.GTScoutArrangements?.init({
     onChange: () => {

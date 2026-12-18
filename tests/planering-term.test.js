@@ -49,7 +49,7 @@ test("new planning name follows year and term without overwriting a custom or ex
     const context = vm.createContext({
         document: { getElementById: byId }, groupModal: modal, window: {},
         canEditPlannings: () => true,
-        populateGroupTemplates() {},
+        loadKarPlanningTemplate() {},
         updateGroupTemplateView() {},
         populateGroupTemplatePlans() {},
         resetGroupModalState() { modal.dataset.editingGroupId = ""; }
