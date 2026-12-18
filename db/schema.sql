@@ -23,6 +23,7 @@ create table if not exists public.kar (
 -- Kårens hemmaplats används för soluppgång/solnedgång i planering och arrangemang.
 alter table public.kar add column if not exists latitude double precision;
 alter table public.kar add column if not exists longitude double precision;
+alter table public.kar add column if not exists default_planning_template text;
 alter table public.kar drop constraint if exists kar_latitude_range;
 alter table public.kar add constraint kar_latitude_range check (latitude is null or abs(latitude) <= 90);
 alter table public.kar drop constraint if exists kar_longitude_range;

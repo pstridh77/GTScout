@@ -15,6 +15,10 @@
     let karHasCoordinates = true;
     let coordinatesKarId = "";
     let coordinatesDialogTrigger = null;
+    let planningTemplateNames = [];
+    let karPlanningSettings = new Map();
+    let planningSettingsError = "";
+    let renderedUsersContext = "";
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient() || null;
@@ -39,6 +43,7 @@
         document.getElementById("adminAddKarBtn").addEventListener("click", addKar);
         document.getElementById("adminKarList").addEventListener("click", onKarListClick);
         document.getElementById("adminKarList").addEventListener("input", onKarListChange);
+        document.getElementById("adminKarList").addEventListener("change", onKarListChange);
         document.getElementById("adminUserList").addEventListener("click", onUserListClick);
         document.getElementById("adminUserList").addEventListener("change", onUserListChange);
         document.getElementById("openAdminLoginBtn")?.addEventListener("click", () => auth()?.openLogin?.());
@@ -66,9 +71,11 @@
         const db = client();
         if (!db) return;
 
-        const [karResult, profileResult] = await Promise.all([
+        const [karResult, profileResult, settingResult, templateResult] = await Promise.all([
             selectKarer(db),
-            db.from("profiles").select("id, email, full_name, role, scout_read, scout_write, kar_id, requested_kar_id").order("email")
+            db.from("profiles").select("id, email, full_name, role, scout_read, scout_write, kar_id, requested_kar_id").order("email"),
+            db.from("kar").select("id, default_planning_template"),
+            loadPlanningTemplateNames()
         ]);
 
         if (karResult.error) throw karResult.error;
@@ -76,6 +83,27 @@
 
         karer = karResult.data || [];
         profiles = profileResult.data || [];
+        planningTemplateNames = templateResult.names;
+        karPlanningSettings = new Map((settingResult.data || []).map(row => [row.id, row.default_planning_template]));
+        planningSettingsError = settingResult.error
+            ? "Kunde inte hämta kårernas standardplaneringar. Kontrollera anslutningen och kör den uppdaterade db/schema.sql."
+            : templateResult.error;
+    }
+
+    async function loadPlanningTemplateNames() {
+        try {
+            const response = await fetch("data/default-planeringar.json");
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            const names = Array.isArray(data)
+                ? data.filter(item => item && typeof item.name === "string" && item.name.trim() && Array.isArray(item.plannings)).map(item => item.name)
+                : [];
+            if (!names.length) throw new Error("Inga giltiga standardplaneringar hittades.");
+            return { names, error: "" };
+        } catch (error) {
+            console.error("Kunde inte hämta standardplaneringar", error);
+            return { names: [], error: "Kunde inte hämta standardplaneringarna. Försök igen senare." };
+        }
     }
 
     async function selectKarer(db) {
@@ -123,6 +151,45 @@
             return;
         }
         await refresh("Kåren sparades.");
+    }
+
+    async function saveKarPlanningTemplate(id) {
+        const row = document.querySelector(`[data-kar-row="${id}"]`);
+        const select = row?.querySelector("[data-field='default-planning-template']");
+        const selected = select?.value;
+        if (planningSettingsError || !select || (selected && !planningTemplateNames.includes(selected))) {
+            setMessage("Välj en tillgänglig standardplanering.", true);
+            return;
+        }
+        const db = client();
+        const userId = auth()?.getUser()?.id;
+        const karId = auth()?.getState()?.karId || null;
+        const guard = () => client() === db && auth()?.getUser()?.id === userId
+            && auth()?.isAdmin?.() && (auth()?.getState()?.karId || null) === karId
+            && (!karId || karId === id);
+        if (!db || !userId || !guard()) {
+            setMessage("Kårens standardplanering kan inte sparas med den aktuella inloggningen.", true);
+            return;
+        }
+        const button = row.querySelector("[data-action='save-planning-template']");
+        button.disabled = true;
+        try {
+            await window.GTScoutSyncRetry.withRetry(async () => {
+                if (!guard()) throw new Error("Inloggningen eller kåren har ändrats.");
+                const { data, error } = await db.from("kar")
+                    .update({ default_planning_template: selected || null }).eq("id", id).select("id").maybeSingle();
+                if (error) throw error;
+                if (!data) throw new Error("Kåren kunde inte uppdateras.");
+            }, guard);
+            if (guard()) await refresh("Kårens standardplanering sparades.");
+        } catch (error) {
+            if (guard()) {
+                button.disabled = false;
+                setMessage(error.message || "Kårens standardplanering kunde inte sparas.", true);
+            } else {
+                console.warn("Sparning av standardplanering avbröts efter ändrad inloggning eller kår.", error);
+            }
+        }
     }
 
     function openCoordinatesDialog(id, trigger) {
@@ -262,7 +329,11 @@
         const ownKarId = auth().getState().karId;
         list.innerHTML = karer
             .filter(kar => canManageAll || kar.id === ownKarId)
-            .map(kar => `
+            .map(kar => {
+                const selectedTemplate = karPlanningSettings.get(kar.id) || "";
+                const unknownTemplate = selectedTemplate && !planningTemplateNames.includes(selectedTemplate);
+                const settingError = planningSettingsError || (!karPlanningSettings.has(kar.id) ? "Kårens standardplanering kunde inte hämtas." : "");
+                return `
             <div class="admin-row" data-kar-row="${escapeHtml(kar.id)}">
                 <input type="text" data-field="namn" value="${escapeHtml(kar.namn)}" aria-label="Kårens namn">
                 <input type="text" data-field="ort" value="${escapeHtml(kar.ort || "")}" placeholder="Ort" aria-label="Ort">
@@ -271,8 +342,19 @@
                     <button class="btn-secondary" type="button" data-action="save-kar" data-id="${escapeHtml(kar.id)}" disabled>Spara</button>
                     ${canManageAll ? `<button class="arrangement-delete-icon" type="button" data-action="delete-kar" data-id="${escapeHtml(kar.id)}" aria-label="Ta bort ${escapeHtml(kar.namn)}" title="Ta bort kår"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v7h2v-7H9Zm4 0v7h2v-7h-2Z"/></svg></button>` : ""}
                 </span>
+                <div class="admin-kar-planning">
+                    ${settingError ? `<span class="auth-message--error">${escapeHtml(settingError)}</span>` : `
+                    <label>Standardplanering
+                        <select data-field="default-planning-template" aria-label="Standardplanering för ${escapeHtml(kar.namn)}">
+                            <option value="" ${!selectedTemplate ? "selected" : ""}>Första tillgängliga (${escapeHtml(planningTemplateNames[0])})</option>
+                            ${unknownTemplate ? `<option value="${escapeHtml(selectedTemplate)}" selected disabled>Saknas: ${escapeHtml(selectedTemplate)}</option>` : ""}
+                            ${planningTemplateNames.map(name => `<option value="${escapeHtml(name)}" ${selectedTemplate === name ? "selected" : ""}>${escapeHtml(name)}</option>`).join("")}
+                        </select>
+                    </label>
+                    <button class="btn-secondary" type="button" data-action="save-planning-template" data-id="${escapeHtml(kar.id)}" disabled>Spara standardplanering</button>`}
+                </div>
             </div>
-        `).join("");
+        `; }).join("");
     }
 
     function karName(id) {
@@ -281,16 +363,21 @@
 
     function renderUsers() {
         const list = document.getElementById("adminUserList");
+        const ownKarId = auth().getState().karId;
+        const ownUserId = auth().getUser()?.id;
+        const context = JSON.stringify([ownUserId || null, ownKarId || null]);
+        const openRoles = new Set(context === renderedUsersContext
+            ? [...list.querySelectorAll("details[data-user-role]")].filter(group => group.open).map(group => group.dataset.userRole)
+            : []);
+        renderedUsersContext = context;
         if (!profiles.length) {
             list.innerHTML = `<p class="admin-empty">Inga användare synliga för din kår.</p>`;
             return;
         }
-        const ownKarId = auth().getState().karId;
-        const ownUserId = auth().getUser()?.id;
         const viewerIsSystemAdmin = isSystemAdmin();
         const karOptions = viewerIsSystemAdmin ? karer : karer.filter(kar => kar.id === ownKarId);
 
-        list.innerHTML = profiles.map(profile => {
+        const renderUser = profile => {
             const isProfileSystemAdmin = profile.role === "admin" && !profile.kar_id;
             const isOwnProfile = profile.id === ownUserId;
             // Systemadmins syns för kårens admin men får bara ses, inte redigeras.
@@ -342,6 +429,28 @@
                 </span>
             </div>
         `;
+        };
+        const pending = profiles.filter(profile => !profile.kar_id && profile.role !== "admin");
+        const assigned = profiles.filter(profile => profile.kar_id || profile.role === "admin");
+        const roleGroups = [
+            { value: "gast", label: "Gäster" },
+            { value: "ledare", label: "Ledare" },
+            { value: "admin", label: "Administratörer" },
+            { value: "other", label: "Övriga" }
+        ];
+        list.innerHTML = (pending.length ? `
+            <section class="admin-user-pending" aria-labelledby="adminPendingUsersTitle">
+                <h4 id="adminPendingUsersTitle">Väntar på tilldelning (${pending.length})</h4>
+                <div class="admin-list">${pending.map(renderUser).join("")}</div>
+            </section>` : "") + roleGroups.map(group => {
+            const users = assigned.filter(profile => group.value === "other"
+                ? !ROLE_OPTIONS.some(role => role.value === profile.role)
+                : profile.role === group.value);
+            if (!users.length) return "";
+            return `<details class="admin-user-group" data-user-role="${group.value}"${openRoles.has(group.value) ? " open" : ""}>
+                <summary>${group.label} (${users.length})</summary>
+                <div class="admin-list">${users.map(renderUser).join("")}</div>
+            </details>`;
         }).join("");
     }
 
@@ -351,12 +460,14 @@
         if (button.dataset.action === "save-kar") saveKar(button.dataset.id);
         if (button.dataset.action === "delete-kar") deleteKar(button.dataset.id);
         if (button.dataset.action === "edit-coordinates") openCoordinatesDialog(button.dataset.id, button);
+        if (button.dataset.action === "save-planning-template") saveKarPlanningTemplate(button.dataset.id);
     }
 
     function onKarListChange(event) {
         const row = event.target.closest("[data-kar-row]");
         if (!row) return;
-        const saveBtn = row.querySelector("[data-action='save-kar']");
+        const action = event.target.dataset.field === "default-planning-template" ? "save-planning-template" : "save-kar";
+        const saveBtn = row.querySelector(`[data-action='${action}']`);
         if (saveBtn) saveBtn.disabled = false;
     }
 

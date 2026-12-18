@@ -1718,6 +1718,35 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     gap: 8px;
 }
 
+.admin-user-pending,
+.admin-user-group {
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+}
+
+.admin-user-pending {
+    border-color: #dbb874;
+    background: #fffbf2;
+}
+
+.admin-user-pending h4 {
+    margin: 0 0 8px;
+    color: #92400e;
+    font-size: .95rem;
+}
+
+.admin-user-group > summary {
+    color: #003660;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.admin-user-group[open] > summary {
+    margin-bottom: 10px;
+}
+
 .admin-row {
     display: grid;
     grid-template-columns: minmax(0, max-content) minmax(0, max-content) 1fr;
@@ -1733,6 +1762,20 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
+}
+
+.admin-kar-planning {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 8px;
+}
+
+.admin-kar-planning label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
 }
 
 .admin-row--user {
@@ -5050,7 +5093,7 @@ select:focus {
 
 .level-row-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 420px));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(420px, (100% - 12px) / 2)), 1fr));
     align-items: flex-start;
     gap: 12px;
 }
@@ -5537,7 +5580,7 @@ select:focus {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-width: 420px;
+    min-width: 0;
     padding: 8px 10px;
     border-radius: 8px;
     background: #f1f5f9;
@@ -6038,6 +6081,19 @@ select:focus {
     gap: 16px;
 }
 
+.group-creation-source {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.group-template-preview {
+    color: #536477;
+    font-size: .85rem;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 #homeSettingsModal .modal-content {
     box-sizing: border-box;
     width: min(680px, calc(100vw - 24px));
@@ -6099,6 +6155,7 @@ select:focus {
 #groupModal .modal-content {
     box-sizing: border-box;
     max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     overflow-y: auto;
 }
 
@@ -6361,6 +6418,47 @@ select:focus {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
+}
+
+.meeting-series-end-field {
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    margin: 0;
+    padding: 10px 12px;
+}
+
+.meeting-series-end-field legend {
+    color: #536477;
+    font-size: .84rem;
+    font-weight: 600;
+}
+
+.meeting-series-end-option,
+.meeting-series-interval-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.meeting-series-end-option {
+    margin: 8px 0;
+}
+
+.meeting-series-end-option input[type="number"],
+.meeting-series-end-option input[type="date"],
+.meeting-series-interval-row input[type="number"] {
+    width: auto;
+    min-width: 90px;
+}
+
+@media (max-width: 600px) {
+    .meeting-form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .meeting-series-end-option {
+        flex-wrap: wrap;
+    }
 }
 
 #meetingLocation.meeting-location-empty-readonly:disabled {

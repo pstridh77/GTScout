@@ -99,6 +99,12 @@ let defaultPlanningTemplates = [{
     name: "Standardplanering",
     plannings: JSON.parse(JSON.stringify(DEFAULT_PLANNINGS_FALLBACK))
 }];
+let defaultPlanningLoadStatus = "loading";
+let planningKarTemplateName = null;
+let planningKarTemplateStatus = "loading";
+let planningKarTemplateError = "";
+let planningKarTemplateContext = "";
+let planningKarTemplateRevision = 0;
 
 let baseMarken = [];
 let allMarken = [];
@@ -139,6 +145,11 @@ function normalizePlanningTerm(value) {
     if (/^ht$/i.test(normalized)) return "HT";
     if (/^övrig$/i.test(normalized)) return "Övrig";
     return "Övrig";
+}
+
+function formatPlanningName(yearValue, termValue) {
+    const year = Number.parseInt(yearValue, 10);
+    return [Number.isFinite(year) ? String(year) : "", normalizePlanningTerm(termValue)].filter(Boolean).join(" ");
 }
 
 function stripPlanningYearPrefix(value) {
@@ -1453,11 +1464,15 @@ function formatShortDateSv(dateStr) {
     return `${day}/${month}`;
 }
 
-function getShortWeekdaySv(dateStr) {
+function getWeekdaySv(dateStr) {
     if (!dateStr) return "";
     const date = new Date(`${dateStr}T00:00:00`);
     if (Number.isNaN(date.getTime())) return "";
-    const weekday = date.toLocaleDateString("sv-SE", { weekday: "long" });
+    return date.toLocaleDateString("sv-SE", { weekday: "long" });
+}
+
+function getShortWeekdaySv(dateStr) {
+    const weekday = getWeekdaySv(dateStr);
     return weekday.charAt(0).toUpperCase() + weekday.charAt(1);
 }
 
@@ -2100,6 +2115,7 @@ async function loadMarken() {
     }
     renderPlanning();
     populatePickerFilters();
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) updateGroupTemplateView();
 }
 
 async function loadDefaultPlannings() {
@@ -2107,13 +2123,65 @@ async function loadDefaultPlannings() {
         const response = await fetch("data/default-planeringar.json");
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
-        if (Array.isArray(data) && data.length > 0) {
-            defaultPlanningTemplates = data
-                .filter(template => template && typeof template.name === "string" && Array.isArray(template.plannings))
-                .map(template => ({ name: template.name, plannings: template.plannings }));
-        }
+        const templates = Array.isArray(data) ? data
+            .filter(template => template && typeof template.name === "string" && Array.isArray(template.plannings))
+            .map(template => ({ name: template.name, plannings: template.plannings })) : [];
+        if (!templates.length) throw new Error("Inga giltiga standardplaneringar hittades.");
+        defaultPlanningTemplates = templates;
+        defaultPlanningLoadStatus = "ready";
     } catch (err) {
         console.warn("Kunde inte ladda default-planeringar.json, anv\u00e4nder fallback.", err);
+        defaultPlanningLoadStatus = "fallback";
+    }
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) {
+        populateGroupTemplatePlans();
+        updateGroupTemplateView();
+    }
+}
+
+function getPlanningTemplateContext() {
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    return JSON.stringify([Boolean(state?.loading), Boolean(state?.signedIn), Boolean(state?.profile), state?.karId || null, auth?.getUser?.()?.id || null]);
+}
+
+async function loadKarPlanningTemplate() {
+    const revision = ++planningKarTemplateRevision;
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    const context = getPlanningTemplateContext();
+    planningKarTemplateContext = context;
+    planningKarTemplateName = null;
+    planningKarTemplateError = "";
+    planningKarTemplateStatus = "loading";
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) {
+        populateGroupTemplatePlans();
+        updateGroupTemplateView();
+    }
+    if (state?.loading) return;
+    if (state?.signedIn && !state.profile) {
+        planningKarTemplateError = "Kårtillhörigheten kunde inte fastställas. Kontrollera inloggningen och försök igen.";
+        planningKarTemplateStatus = "error";
+    } else if (state?.signedIn && state.karId) {
+        try {
+            const db = auth.getClient();
+            if (!db) throw new Error("Databasen är inte tillgänglig.");
+            const { data, error } = await db.from("kar").select("default_planning_template").eq("id", state.karId).maybeSingle();
+            if (error) throw error;
+            if (!data) throw new Error("Kåren kunde inte hittas.");
+            if (revision !== planningKarTemplateRevision || context !== getPlanningTemplateContext()) return;
+            planningKarTemplateName = data.default_planning_template || null;
+        } catch (error) {
+            if (revision !== planningKarTemplateRevision || context !== getPlanningTemplateContext()) return;
+            console.error("Kunde inte hämta kårens standardplanering", error);
+            planningKarTemplateError = "Kunde inte hämta kårens standardplanering. Kontrollera anslutningen och att databasen är uppdaterad.";
+            planningKarTemplateStatus = "error";
+        }
+    }
+    if (planningKarTemplateStatus !== "error") planningKarTemplateStatus = "ready";
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) {
+        populateGroupTemplatePlans();
+        updateGroupTemplateView();
     }
 }
 
@@ -2762,6 +2830,7 @@ function renderGroupBadges(group, openActivityGroupIds = new Set(), openMeetingG
                     .filter(Boolean),
                 Array.isArray(group.badges) ? group.badges : []
             );
+            const weekday = getWeekdaySv(meeting.date);
             return `<div class="planned-meeting" data-group-id="${group.id}" data-meeting-id="${meeting.id}" role="button" tabindex="0" aria-label="Visa träff ${escapeHtml(meeting.week || "-")}">
                     <div class="planned-meeting-header">
                         <strong>Träff ${escapeHtml(meeting.week || "-")}</strong>
@@ -2771,7 +2840,7 @@ function renderGroupBadges(group, openActivityGroupIds = new Set(), openMeetingG
                                 : `<button class="activity-info-button view-meeting-btn" type="button" data-group-id="${group.id}" data-meeting-id="${meeting.id}" title="Visa mötesinformation" aria-label="Visa information om träff ${escapeHtml(meeting.week || "-")}">i</button>`}
                         </div>
                     </div>
-                    ${meeting.date ? `<small>${escapeHtml(meeting.date)}${meeting.location ? ` &middot; ${escapeHtml(meeting.location)}` : ""}${calculateSunsetTime(meeting.date) ? ` &middot; <span class="meeting-sunset-hint">${SUNSET_ICON_SVG}${escapeHtml(calculateSunsetTime(meeting.date))}</span>` : ""}</small>` : ""}
+                    ${meeting.date ? `<small>${escapeHtml(meeting.date)}${weekday ? ` &middot; ${escapeHtml(weekday)}` : ""}${meeting.location ? ` &middot; ${escapeHtml(meeting.location)}` : ""}${calculateSunsetTime(meeting.date) ? ` &middot; <span class="meeting-sunset-hint">${SUNSET_ICON_SVG}${escapeHtml(calculateSunsetTime(meeting.date))}</span>` : ""}</small>` : ""}
                     ${meeting.responsible ? `<div><strong>Ansvarig:</strong> ${escapeHtml(meeting.responsible)}</div>` : ""}
                     ${meeting.notes ? `<p>${escapeHtml(meeting.notes)}</p>` : ""}
                     ${meetingBadges.length > 0 ? `<div class="planned-meeting-badges">${meetingBadges.map(badge => `<div class="planned-meeting-badge" title="${escapeHtml(badge.namn)}"><img src="${escapeHtml(badge.bild)}" alt="${escapeHtml(badge.namn)}"></div>`).join("")}</div>` : ""}
@@ -2795,35 +2864,42 @@ function renderGroupBadges(group, openActivityGroupIds = new Set(), openMeetingG
 
 // ── Groups CRUD ────────────────────────────────────────────────────────────
 
-function addGroup(name, level, year = "", term = "", note = "") {
-    if (!canEditPlannings()) return;
-    const trimmedName = String(name || "").trim();
-    const normalizedYear = Number.parseInt(String(year ?? ""), 10);
-    const normalizedTerm = normalizePlanningTerm(term);
+function addPlanningGroups(entries, level, note, visibility, templateName) {
+    if (!canEditPlannings()) return false;
     const auth = window.GTScoutAuth;
     const profile = auth?.getProfile?.();
     const now = new Date().toISOString();
     const localOnly = Boolean(auth?.isOnline?.() && !window.GTScoutPlanningSync?.canWrite?.());
-    groups.push({
-        id: crypto.randomUUID(),
-        created_by: auth?.getUser?.()?.id || null,
-        created_by_name: profile?.full_name || profile?.email || "",
-        updated_by_name: profile?.full_name || profile?.email || "",
-        updated_at: now,
-        local_only: localOnly,
-        visibility: "kar_edit",
-        name: trimmedName || [Number.isFinite(normalizedYear) ? `${normalizedYear}` : "", normalizedTerm].filter(Boolean).join(" "),
-        level,
-        year: Number.isFinite(normalizedYear) ? normalizedYear : "",
-        term: normalizedTerm,
-        note: typeof note === "string" ? note.trim() : "",
-        badges: [],
-        activities: [],
-        arrangements: [],
-        meetings: []
+    entries.forEach(({ name, year, term, plan }) => {
+        const normalizedYear = Number.parseInt(String(year ?? ""), 10);
+        const normalizedTerm = normalizePlanningTerm(term);
+        const badges = Array.isArray(plan?.badges) ? [...new Set(plan.badges)] : [];
+        groups.push({
+            id: crypto.randomUUID(),
+            created_by: auth?.getUser?.()?.id || null,
+            created_by_name: profile?.full_name || profile?.email || "",
+            updated_by_name: profile?.full_name || profile?.email || "",
+            updated_at: now,
+            local_only: localOnly,
+            visibility,
+            name,
+            level,
+            year: Number.isFinite(normalizedYear) ? normalizedYear : "",
+            term: normalizedTerm,
+            note: [typeof plan?.note === "string" ? plan.note.trim() : "", note].filter(Boolean).join("\n\n"),
+            badges,
+            activities: Array.isArray(plan?.activities) ? [...new Set(plan.activities)] : [],
+            arrangements: [],
+            meetings: [],
+            ...(plan ? {
+                standard_planning_source: { templateName, planName: plan.name, level },
+                template_badge_ids: [...badges]
+            } : {})
+        });
     });
     saveGroups();
     renderPlanning();
+    return true;
 }
 
 function copyGroup(id) {
@@ -2871,6 +2947,8 @@ function openGroupEditor(groupId) {
     if (!group || !canEditGroup(group)) return;
 
     groupModal.dataset.editingGroupId = groupId;
+    document.getElementById("groupCreationSource").classList.add("hidden");
+    document.getElementById("groupNameField").classList.remove("hidden");
     groupModal.querySelector(".group-modal-actions").classList.add("group-modal-actions--editing");
     document.getElementById("groupModalTitle").textContent = "Redigera planering";
     document.getElementById("groupLocalNotice").classList.toggle("hidden", !group.local_only);
@@ -2925,7 +3003,13 @@ function openGroupEditor(groupId) {
 function resetGroupModalState() {
     groupModal.dataset.editingGroupId = "";
     groupModal.querySelector(".group-modal-actions").classList.remove("group-modal-actions--editing");
-    document.getElementById("groupModalTitle").textContent = "Ny plannering";
+    document.getElementById("groupModalTitle").textContent = "Ny planering";
+    document.getElementById("groupCreationSource").classList.remove("hidden");
+    document.getElementById("groupNameField").classList.remove("hidden");
+    document.getElementById("groupSource").value = "empty";
+    document.getElementById("groupTemplateScope").value = "single";
+    document.getElementById("groupTemplateFields").classList.add("hidden");
+    document.getElementById("groupCreationError").classList.add("hidden");
     document.getElementById("groupLocalNotice").classList.add("hidden");
     document.getElementById("saveGroupBtn").textContent = "Spara";
     document.getElementById("saveGroupBtn").title = "Spara planering";
@@ -3634,8 +3718,18 @@ function openMeetingModal(groupId, meetingId = null, readOnly = false) {
     document.getElementById("generateMeetingSeriesBtn").classList.toggle("hidden", viewOnly);
     document.getElementById("saveMeetingBtn").classList.toggle("hidden", viewOnly);
     document.getElementById("meetingSeriesCount").value = "10";
-    document.getElementById("meetingSeriesStartWeek").value = "1";
-    document.getElementById("meetingSeriesStartDate").value = "";
+    document.getElementById("meetingSeriesCount").disabled = false;
+    document.getElementById("meetingSeriesEndDate").value = "";
+    delete document.getElementById("meetingSeriesEndDate").dataset.userEdited;
+    document.getElementById("meetingSeriesEndDate").disabled = true;
+    document.querySelector('input[name="meetingSeriesEndMode"][value="count"]').checked = true;
+    document.getElementById("meetingSeriesFrequency").value = "weekly";
+    document.getElementById("meetingSeriesInterval").value = "1";
+    document.getElementById("meetingSeriesWeekday").value = "";
+    document.getElementById("meetingSeriesOrdinal").value = "1";
+    document.getElementById("meetingSeriesIntervalField").classList.remove("hidden");
+    document.getElementById("meetingSeriesOrdinalField").classList.add("hidden");
+    document.getElementById("meetingSeriesStartDate").value = document.getElementById("meetingDate").value || "";
     activityList.onchange = event => {
         if (viewOnly) return;
         const input = event.target;
@@ -3719,37 +3813,6 @@ function saveMeetingFromModal() {
     modal.classList.add("hidden");
 }
 
-function generateMeetingSeries(groupId, count, startWeek, startDate, activities = [], games = [], badgeId = "", responsible = "", notes = "") {
-    const group = groups.find(item => item.id === groupId);
-    if (!group) return;
-
-    const meetingCount = Math.max(1, Number.parseInt(count, 10) || 1);
-    const firstWeek = Math.max(1, Number.parseInt(startWeek, 10) || 1);
-    const baseDate = startDate ? new Date(`${startDate}T12:00:00`) : new Date();
-    const generatedMeetings = [];
-    const badgeIds = normalizeMeetingBadgeIds(badgeId);
-
-    for (let index = 0; index < meetingCount; index += 1) {
-        const nextDate = new Date(baseDate);
-        nextDate.setDate(baseDate.getDate() + (index * 7));
-        generatedMeetings.push({
-            id: crypto.randomUUID(),
-            week: String(firstWeek + index),
-            date: nextDate.toISOString().slice(0, 10),
-            responsible,
-            badgeIds,
-            badgeId: badgeIds[0] || "",
-            games: [...new Set(games.filter(Boolean))],
-            activities: [...new Set(activities.filter(Boolean))],
-            notes
-        });
-    }
-
-    group.meetings = normalizeMeetingList([...(Array.isArray(group.meetings) ? group.meetings : []), ...generatedMeetings]);
-    saveGroups();
-    renderPlanning();
-}
-
 function bindMeetingModalActions() {
     const modal = document.getElementById("meetingModal");
     const seriesModal = document.getElementById("meetingSeriesModal");
@@ -3764,7 +3827,8 @@ function bindMeetingModalActions() {
         if (!groupId || !group || !canEditGroup(group) || modal.dataset.readOnly === "true") return;
         seriesModal.dataset.groupId = groupId;
         seriesModal.classList.remove("hidden");
-        document.getElementById("meetingSeriesCount").focus();
+        updateMeetingSeriesPreview();
+        document.getElementById("meetingSeriesStartDate").focus();
     });
     document.getElementById("removeMeetingBtn").addEventListener("click", () => {
         const groupId = modal.dataset.groupId;
@@ -3781,6 +3845,42 @@ function bindMeetingModalActions() {
     seriesModal.addEventListener("click", event => {
         if (event.target === seriesModal) closeSeriesModal();
     });
+    const seriesStartDate = document.getElementById("meetingSeriesStartDate");
+    const seriesFrequency = document.getElementById("meetingSeriesFrequency");
+    const seriesInterval = document.getElementById("meetingSeriesInterval");
+    const seriesWeekday = document.getElementById("meetingSeriesWeekday");
+    const seriesOrdinal = document.getElementById("meetingSeriesOrdinal");
+    const seriesEndDate = document.getElementById("meetingSeriesEndDate");
+    const updateDefaultEndDate = () => {
+        if (seriesEndDate.dataset.userEdited) return;
+        const result = getMeetingSeriesDates({ ...getMeetingSeriesValues(), endMode: "count", count: "2" });
+        const nextDate = result.dates?.[1];
+        seriesEndDate.value = nextDate ? formatMeetingSeriesDate(nextDate) : "";
+    };
+    [seriesStartDate, seriesInterval, seriesWeekday, seriesOrdinal].forEach(field => {
+        field.addEventListener("change", updateDefaultEndDate);
+    });
+    seriesFrequency.addEventListener("change", () => {
+        const monthly = seriesFrequency.value === "monthly";
+        document.getElementById("meetingSeriesIntervalField").classList.toggle("hidden", monthly);
+        document.getElementById("meetingSeriesOrdinalField").classList.toggle("hidden", !monthly);
+        updateDefaultEndDate();
+    });
+    ["input", "change"].forEach(event => {
+        seriesEndDate.addEventListener(event, () => { seriesEndDate.dataset.userEdited = "true"; });
+    });
+    ["meetingSeriesStartDate", "meetingSeriesFrequency", "meetingSeriesInterval", "meetingSeriesWeekday", "meetingSeriesOrdinal", "meetingSeriesCount", "meetingSeriesEndDate"].forEach(id => {
+        document.getElementById(id).addEventListener("change", updateMeetingSeriesPreview);
+    });
+    document.querySelectorAll('input[name="meetingSeriesEndMode"]').forEach(input => {
+        input.addEventListener("change", () => {
+            const mode = document.querySelector('input[name="meetingSeriesEndMode"]:checked')?.value || "count";
+            document.getElementById("meetingSeriesCount").disabled = mode !== "count";
+            if (mode === "date") updateDefaultEndDate();
+            seriesEndDate.disabled = mode !== "date";
+            updateMeetingSeriesPreview();
+        });
+    });
     document.getElementById("confirmMeetingSeriesBtn").addEventListener("click", () => {
         const groupId = seriesModal.dataset.groupId;
         if (!groupId) return;
@@ -3788,17 +3888,12 @@ function bindMeetingModalActions() {
             .map(input => input.value);
         const selectedGames = [...document.querySelectorAll("#meetingGameList input:checked")]
             .map(input => input.value);
-        generateMeetingSeries(
-            groupId,
-            document.getElementById("meetingSeriesCount").value,
-            document.getElementById("meetingSeriesStartWeek").value,
-            document.getElementById("meetingSeriesStartDate").value,
-            selectedActivities,
-            selectedGames,
+        const plan = getMeetingSeriesPlan();
+        if (!plan) return;
+        generateMeetingSeries(groupId, plan, selectedActivities, selectedGames,
             document.getElementById("meetingBadge").value,
             document.getElementById("meetingResponsible").value.trim(),
-            document.getElementById("meetingNotes").value.trim()
-        );
+            document.getElementById("meetingNotes").value.trim());
         closeSeriesModal();
         modal.classList.add("hidden");
     });
@@ -3899,28 +3994,137 @@ function getMeetingsForGroup(groupId) {
     return normalizeMeetingList(group.meetings || []);
 }
 
-function generateMeetingSeries(groupId, count, startWeek, startDate, activities = [], games = [], badgeId = "", responsible = "", notes = "") {
-    const group = groups.find(item => item.id === groupId);
-    if (!group) return;
-    const meetingCount = Math.max(1, Number.parseInt(count, 10) || 1);
-    const firstWeek = Math.max(1, Number.parseInt(startWeek, 10) || 1);
-    const baseDate = startDate ? new Date(`${startDate}T12:00:00`) : new Date();
-    const meetingsToAdd = [];
+function getIsoWeek(date) {
+    const utc = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    utc.setUTCDate(utc.getUTCDate() + 4 - (utc.getUTCDay() || 7));
+    const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+    return Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
+}
 
-    for (let index = 0; index < meetingCount; index += 1) {
-        const date = new Date(baseDate);
-        date.setDate(baseDate.getDate() + (index * 7));
-        meetingsToAdd.push({
-            id: crypto.randomUUID(),
-            week: String(firstWeek + index),
-            date: date.toISOString().slice(0, 10),
-            badgeId,
-            games: [...new Set(games.filter(Boolean))],
-            activities: [...new Set(activities.filter(Boolean))],
-            responsible,
-            notes
-        });
+function formatMeetingSeriesDate(date) {
+    return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function getMeetingSeriesDates({ startDate, frequency, interval, weekday, ordinal, endMode, count, endDate }) {
+    if (!startDate) return { error: "Välj ett startdatum." };
+    const baseDate = new Date(`${startDate}T12:00:00`);
+    if (!Number.isFinite(baseDate.getTime()) || formatMeetingSeriesDate(baseDate) !== startDate) {
+        return { error: "Ogiltigt startdatum." };
     }
+    if (!["weekly", "monthly"].includes(frequency)) return { error: "Välj hur ofta serien ska återkomma." };
+    const weekInterval = Number(interval);
+    if (frequency === "weekly" && (!Number.isInteger(weekInterval) || weekInterval < 1 || weekInterval > 52)) {
+        return { error: "Ange ett veckointervall mellan 1 och 52." };
+    }
+    const day = weekday === "" ? baseDate.getDay() : Number(weekday);
+    if (!Number.isInteger(day) || day < 0 || day > 6) return { error: "Välj en veckodag." };
+    if (frequency === "monthly" && !["1", "2", "3", "4", "last"].includes(ordinal)) {
+        return { error: "Välj vecka i månaden." };
+    }
+
+    let limit;
+    let lastDate;
+    if (endMode === "count") {
+        limit = Number(count);
+        if (!Number.isInteger(limit) || limit < 1) return { error: "Antalet möten måste vara minst 1." };
+        if (limit > 30) return { error: "Max 30 möten får genereras åt gången." };
+    } else if (endMode === "date") {
+        if (!endDate) return { error: "Välj ett slutdatum." };
+        lastDate = new Date(`${endDate}T12:00:00`);
+        if (!Number.isFinite(lastDate.getTime()) || formatMeetingSeriesDate(lastDate) !== endDate) {
+            return { error: "Ogiltigt slutdatum." };
+        }
+        if (lastDate < baseDate) return { error: "Slutdatumet får inte vara före startdatumet." };
+        limit = 31;
+    } else {
+        return { error: "Välj hur mötesserien ska sluta." };
+    }
+
+    const dates = [];
+    for (let index = 0; dates.length < limit; index++) {
+        const date = new Date(baseDate);
+        if (frequency === "weekly") {
+            date.setDate(baseDate.getDate() + (day - baseDate.getDay() + 7) % 7 + index * 7 * weekInterval);
+        } else {
+            date.setDate(1);
+            date.setMonth(baseDate.getMonth() + index);
+            if (ordinal === "last") {
+                date.setMonth(date.getMonth() + 1, 0);
+                date.setDate(date.getDate() - (date.getDay() - day + 7) % 7);
+            } else {
+                date.setDate(1 + (day - date.getDay() + 7) % 7 + (Number(ordinal) - 1) * 7);
+            }
+        }
+        if (!Number.isFinite(date.getTime()) || date.getFullYear() > 9999) {
+            return { error: "Mötesserien sträcker sig utanför kalenderns datumintervall." };
+        }
+        if (lastDate && date > lastDate) break;
+        if (date >= baseDate) dates.push(date);
+    }
+    if (dates.length > 30) return { error: "Serien skulle ge fler än 30 möten. Maxgränsen är 30 möten." };
+    if (!dates.length) return { error: "Inga möten infaller mellan start- och slutdatum." };
+    return { dates };
+}
+
+function getMeetingSeriesValues() {
+    return {
+        startDate: document.getElementById("meetingSeriesStartDate").value,
+        frequency: document.getElementById("meetingSeriesFrequency").value,
+        interval: document.getElementById("meetingSeriesInterval").value,
+        weekday: document.getElementById("meetingSeriesWeekday").value,
+        ordinal: document.getElementById("meetingSeriesOrdinal").value,
+        endMode: document.querySelector('input[name="meetingSeriesEndMode"]:checked')?.value,
+        count: document.getElementById("meetingSeriesCount").value,
+        endDate: document.getElementById("meetingSeriesEndDate").value
+    };
+}
+
+function getMeetingSeriesPlan() {
+    const values = getMeetingSeriesValues();
+    const result = getMeetingSeriesDates(values);
+    const error = document.getElementById("meetingSeriesError");
+    if (result.error) {
+        error.textContent = result.error;
+        error.classList.remove("hidden");
+        return null;
+    }
+    error.classList.add("hidden");
+    return { dates: result.dates, frequency: values.frequency, interval: Number(values.interval), ordinal: values.ordinal };
+}
+
+function updateMeetingSeriesPreview() {
+    const preview = document.getElementById("meetingSeriesPreview");
+    if (!preview) return;
+    const plan = getMeetingSeriesPlan();
+    if (!plan) {
+        preview.textContent = "";
+        return;
+    }
+    const start = plan.dates[0];
+    const end = plan.dates[plan.dates.length - 1];
+    const format = date => formatMeetingSeriesDate(date);
+    const weekday = start.toLocaleDateString("sv-SE", { weekday: "long" });
+    const recurrenceText = plan.frequency === "monthly"
+        ? `${({ "1": "Första", "2": "Andra", "3": "Tredje", "4": "Fjärde", last: "Sista" })[plan.ordinal]} ${weekday}en varje månad`
+        : plan.interval === 1 ? `Varje ${weekday}` : `Var ${plan.interval}:e vecka på ${weekday}ar`;
+    preview.textContent = `${recurrenceText}, ${plan.dates.length} möten från ${format(start)} till ${format(end)}.`;
+}
+
+function generateMeetingSeries(groupId, plan, activities = [], games = [], badgeId = "", responsible = "", notes = "") {
+    const group = groups.find(item => item.id === groupId);
+    if (!group || !plan?.dates?.length) return;
+    const badgeIds = normalizeMeetingBadgeIds(badgeId);
+    const meetingsToAdd = plan.dates.map(date => ({
+        id: crypto.randomUUID(),
+        week: `Vecka ${getIsoWeek(date)}`,
+        date: formatMeetingSeriesDate(date),
+        badgeIds,
+        badgeId: badgeIds[0] || "",
+        games: [...new Set(games.filter(Boolean))],
+        activities: [...new Set(activities.filter(Boolean))],
+        responsible,
+        notes
+    }));
 
     group.meetings = normalizeMeetingList([...(Array.isArray(group.meetings) ? group.meetings : []), ...meetingsToAdd]);
     saveGroups();
@@ -4030,17 +4234,6 @@ groupFiltersVisibilityToggle?.addEventListener("click", () => {
 updateGroupFilterCount();
 // ── Group modal ────────────────────────────────────────────────────────────
 
-const defaultPlanningModal = document.getElementById("defaultPlanningModal");
-const defaultPlanningTemplate = document.getElementById("defaultPlanningTemplate");
-const defaultPlanningLevel = document.getElementById("defaultPlanningLevel");
-const defaultPlanningYearCount = document.getElementById("defaultPlanningYearCount");
-
-function getDefaultPlanningTemplate() {
-    return defaultPlanningTemplates.find(template => template.name === defaultPlanningTemplate.value)
-        || defaultPlanningTemplates[0]
-        || { plannings: [] };
-}
-
 function getStandardPlanningSourceLabel(source) {
     if (!source || typeof source !== "object") return "";
     const planName = String(source.planName || "").trim();
@@ -4058,22 +4251,6 @@ function getStandardPlanningSourceOverviewLabel(source) {
     return year && term ? `Schema: ${year} · ${term}` : `Schema: ${planName}`;
 }
 
-function populateDefaultPlanningTemplates() {
-    defaultPlanningTemplate.innerHTML = defaultPlanningTemplates
-        .map(template => `<option value="${escapeHtml(template.name)}">${escapeHtml(template.name)}</option>`)
-        .join("");
-}
-
-function populateDefaultPlanningLevels(preferredLevel) {
-    const levels = getDefaultPlanningTemplate().plannings
-        .map(planning => planning?.level)
-        .filter(level => typeof level === "string" && level.trim());
-    defaultPlanningLevel.innerHTML = levels
-        .map(level => `<option value="${escapeHtml(level)}">${escapeHtml(level)}</option>`)
-        .join("");
-    defaultPlanningLevel.value = levels.includes(preferredLevel) ? preferredLevel : levels[0] || "";
-}
-
 function getDefaultPlanningYear(plan) {
     if (!plan || typeof plan !== "object") return null;
     const explicitYear = Number.parseInt(String(plan.year ?? "").trim(), 10);
@@ -4084,134 +4261,6 @@ function getDefaultPlanningYear(plan) {
     const parsed = Number.parseInt(match[1], 10);
     return Number.isFinite(parsed) ? parsed : null;
 }
-
-function getAvailableDefaultYears(level) {
-    const planning = getDefaultPlanningTemplate().plannings.find(item => item.level === level);
-    if (!planning) return [];
-    const years = [...new Set((planning.plans || [])
-        .map(getDefaultPlanningYear)
-        .filter(year => Number.isFinite(year)))].sort((a, b) => a - b);
-    return years;
-}
-
-function updateDefaultPlanningYearOptions(level) {
-    if (!defaultPlanningYearCount) return;
-    const planning = getDefaultPlanningTemplate().plannings.find(item => item.level === level);
-    const plans = Array.isArray(planning?.plans) ? planning.plans : [];
-    const availableYears = getAvailableDefaultYears(level);
-    const yearOptions = availableYears.length > 0 ? availableYears : [1];
-    const perYearOptions = yearOptions.map(year => {
-        const firstTerm = (year * 2) - 1;
-        const lastTerm = year * 2;
-        return `<option value="${year}">År ${year} (termin ${firstTerm}-${lastTerm})</option>`;
-    });
-    defaultPlanningYearCount.innerHTML = [
-        ...perYearOptions,
-        `<option value="alla">Alla (alla terminer)</option>`
-    ].join("");
-    defaultPlanningYearCount.value = "alla";
-}
-
-function getUniquePlanningName(level, name) {
-    const existingNames = new Set(groups
-        .filter(group => group.level === level)
-        .map(group => group.name));
-    if (!existingNames.has(name)) return name;
-
-    let copyNumber = 2;
-    while (existingNames.has(`${name} (${copyNumber})`)) {
-        copyNumber += 1;
-    }
-    return `${name} (${copyNumber})`;
-}
-
-function addDefaultPlanningForLevel(level, yearCount) {
-    const selectedTemplate = getDefaultPlanningTemplate();
-    const template = selectedTemplate.plannings.find(item => item.level === level);
-    if (!template) return 0;
-
-    const auth = window.GTScoutAuth;
-    const profile = auth?.getProfile?.();
-    const ownerName = profile?.full_name || profile?.email || "";
-    const now = new Date().toISOString();
-    const localOnly = Boolean(auth?.isOnline?.() && !window.GTScoutPlanningSync?.canWrite?.());
-    let added = 0;
-    const selectedYear = String(yearCount ?? "alla").trim().toLowerCase();
-    const parsedYear = Number.parseInt(selectedYear, 10);
-    const isAllYears = selectedYear === "alla" || !Number.isFinite(parsedYear);
-
-    const plans = (template.plans || [])
-        .filter(p => p && typeof p.name === "string")
-        .filter(plan => {
-            if (isAllYears) return true;
-            const planYear = getDefaultPlanningYear(plan);
-            return Number.isFinite(planYear) && planYear === parsedYear;
-        });
-    plans.forEach(plan => {
-        const name = getUniquePlanningName(level, plan.name);
-        groups.push({
-            id: crypto.randomUUID(),
-            created_by: auth?.getUser?.()?.id || null,
-            created_by_name: ownerName,
-            updated_by_name: ownerName,
-            updated_at: now,
-            local_only: localOnly,
-            name,
-            level,
-            note: typeof plan.note === "string" ? plan.note.trim() : "",
-            badges: Array.isArray(plan.badges) ? [...new Set(plan.badges)] : [],
-            activities: Array.isArray(plan.activities) ? [...new Set(plan.activities)] : [],
-            standard_planning_source: {
-                templateName: selectedTemplate.name,
-                planName: plan.name,
-                level
-            },
-            // Märken som kom med från standardplaneringen, så de kan markeras/skyddas i UI:t.
-            template_badge_ids: Array.isArray(plan.badges) ? [...new Set(plan.badges)] : []
-        });
-        added += 1;
-    });
-
-    if (added > 0) {
-        saveGroups();
-        renderPlanning();
-    }
-    return added;
-}
-
-document.getElementById("openDefaultPlanningBtn").addEventListener("click", () => {
-    const selectedLevel = document.getElementById("groupLevel").value || "Familjescouter";
-    populateDefaultPlanningTemplates();
-    populateDefaultPlanningLevels(selectedLevel);
-    updateDefaultPlanningYearOptions(defaultPlanningLevel.value);
-    defaultPlanningModal.classList.remove("hidden");
-    document.getElementById("defaultPlanningLevel").focus();
-});
-
-document.getElementById("closeDefaultPlanningModal").addEventListener("click", () => {
-    defaultPlanningModal.classList.add("hidden");
-});
-
-defaultPlanningModal.addEventListener("click", e => {
-    if (e.target === defaultPlanningModal) defaultPlanningModal.classList.add("hidden");
-});
-
-document.getElementById("saveDefaultPlanningBtn").addEventListener("click", () => {
-    const selectedLevel = defaultPlanningLevel.value || "Familjescouter";
-    const selectedYearCount = defaultPlanningYearCount?.value;
-    addDefaultPlanningForLevel(selectedLevel, selectedYearCount);
-    defaultPlanningModal.classList.add("hidden");
-    groupModal.classList.add("hidden");
-});
-
-defaultPlanningLevel.addEventListener("change", () => {
-    updateDefaultPlanningYearOptions(defaultPlanningLevel.value || "Familjescouter");
-});
-
-defaultPlanningTemplate.addEventListener("change", () => {
-    populateDefaultPlanningLevels(defaultPlanningLevel.value);
-    updateDefaultPlanningYearOptions(defaultPlanningLevel.value);
-});
 
 const groupModal = document.getElementById("groupModal");
 const exportInfoModal = document.getElementById("exportInfoModal");
@@ -4361,17 +4410,177 @@ importPlanningInput.addEventListener("change", event => {
     if (file) importPlannings(file);
 });
 
+function getGroupTemplate() {
+    if (planningKarTemplateStatus !== "ready") return null;
+    return planningKarTemplateName
+        ? defaultPlanningTemplates.find(template => template.name === planningKarTemplateName)
+        : defaultPlanningTemplates[0];
+}
+
+function getGroupTemplatePlans() {
+    const level = document.getElementById("groupLevel").value;
+    const planning = getGroupTemplate()?.plannings.find(item => item.level === level);
+    return Array.isArray(planning?.plans)
+        ? planning.plans.filter(plan => plan && typeof plan.name === "string" && plan.name.trim())
+        : [];
+}
+
+function getTemplateTerm(plan) {
+    const explicit = String(plan.term ?? "").trim();
+    const match = explicit ? explicit.match(/^(VT|HT)$/i) : String(plan.name).match(/\b(VT|HT)\b/i);
+    return match ? match[1].toUpperCase() : "";
+}
+
+function buildTemplateEntries(plans, startYear, startTerm, level) {
+    const year = Number(startYear);
+    if (!Number.isInteger(year) || year < 2020 || year > 2100 || !["VT", "HT"].includes(startTerm)) {
+        return { error: "Välj ett startår mellan 2020 och 2100 och terminen VT eller HT för flera planeringar." };
+    }
+    if (plans.some(plan => !Number.isFinite(getDefaultPlanningYear(plan)) || !getTemplateTerm(plan))) {
+        return { error: "Flera terminer kan bara skapas när alla valda mallterminer har läsår och VT eller HT." };
+    }
+    const ordered = [...plans].sort((a, b) =>
+        getDefaultPlanningYear(a) - getDefaultPlanningYear(b)
+        || (getTemplateTerm(a) === "HT" ? 0 : 1) - (getTemplateTerm(b) === "HT" ? 0 : 1));
+    const names = new Set(groups.filter(group => group.level === level).map(group => group.name));
+    let slot = year * 2 + (startTerm === "HT" ? 1 : 0);
+    const entries = [];
+    for (const plan of ordered) {
+        const term = getTemplateTerm(plan);
+        const parity = term === "HT" ? 1 : 0;
+        if (slot % 2 !== parity) slot++;
+        const calendarYear = Math.floor(slot / 2);
+        if (calendarYear > 2100) return { error: "Planeringarna skulle hamna efter år 2100. Välj ett tidigare startår." };
+        const baseName = formatPlanningName(calendarYear, term);
+        let name = baseName;
+        let suffix = 2;
+        while (names.has(name)) name = `${baseName} (${suffix++})`;
+        names.add(name);
+        entries.push({ name, year: calendarYear, term, plan });
+        slot++;
+    }
+    return { entries };
+}
+
+function populateGroupTemplatePlans() {
+    const plans = getGroupTemplatePlans();
+    const planSelect = document.getElementById("groupTemplatePlan");
+    const yearSelect = document.getElementById("groupTemplateYear");
+    planSelect.innerHTML = plans.map((plan, index) =>
+        `<option value="${index}">${escapeHtml(plan.name)}</option>`).join("");
+    const term = document.getElementById("groupTerm").value;
+    const preferredIndex = plans.findIndex(plan => getTemplateTerm(plan) === term);
+    if (plans.length) planSelect.value = String(preferredIndex >= 0 ? preferredIndex : 0);
+    const years = [...new Set(plans.map(getDefaultPlanningYear).filter(Number.isFinite))].sort((a, b) => a - b);
+    yearSelect.innerHTML = years.map(year => `<option value="${year}">Läsår ${year}</option>`).join("");
+}
+
+function getGroupTemplateEntries() {
+    if (defaultPlanningLoadStatus === "loading") return { error: "Standardplaneringarna hämtas fortfarande." };
+    if (planningKarTemplateContext !== getPlanningTemplateContext() || planningKarTemplateStatus === "loading") {
+        return { error: "Kårens standardplanering hämtas fortfarande." };
+    }
+    if (planningKarTemplateStatus === "error") return { error: planningKarTemplateError };
+    const template = getGroupTemplate();
+    if (!template) return { error: `Kårens valda standardplanering "${planningKarTemplateName}" finns inte. Be en administratör välja en tillgänglig standardplanering.` };
+    const plans = getGroupTemplatePlans();
+    if (!plans.length) return { error: "Det finns inga standardplaneringar för den valda målgruppen." };
+    const scope = document.getElementById("groupTemplateScope").value;
+    const year = document.getElementById("groupYear").value.trim();
+    const term = document.getElementById("groupTerm").value;
+    if (scope === "single") {
+        const indexValue = document.getElementById("groupTemplatePlan").value;
+        const plan = /^\d+$/.test(indexValue) ? plans[Number(indexValue)] : null;
+        if (!plan) return { error: "Välj en termin i standardplaneringen." };
+        const name = document.getElementById("groupName").value.trim() || formatPlanningName(year, term);
+        if (!name) return { error: "Ange ett namn för planeringen." };
+        return { template, entries: [{ name, year, term, plan }] };
+    }
+    let selected = plans;
+    if (scope === "year") {
+        const selectedYear = document.getElementById("groupTemplateYear").value;
+        if (!/^\d+$/.test(selectedYear)) return { error: "Välj ett läsår i standardplaneringen." };
+        selected = plans.filter(plan => getDefaultPlanningYear(plan) === Number(selectedYear));
+    } else if (scope !== "all") {
+        return { error: "Välj vilka terminer som ska skapas." };
+    }
+    if (!selected.length) return { error: "Det finns inga terminer för det valda läsåret." };
+    return { template, ...buildTemplateEntries(selected, year, term, document.getElementById("groupLevel").value) };
+}
+
+function updateGroupTemplateView() {
+    const source = document.getElementById("groupSource").value;
+    const scope = document.getElementById("groupTemplateScope").value;
+    const isTemplate = source === "template";
+    document.getElementById("groupTemplateFields").classList.toggle("hidden", !isTemplate);
+    document.getElementById("groupNameField").classList.toggle("hidden", isTemplate && scope !== "single");
+    document.getElementById("groupTemplatePlanField").classList.toggle("hidden", scope !== "single");
+    document.getElementById("groupTemplateYearField").classList.toggle("hidden", scope !== "year");
+    document.getElementById("groupCreationError").classList.add("hidden");
+    if (!isTemplate) return;
+
+    const preview = document.getElementById("groupTemplatePreview");
+    const result = getGroupTemplateEntries();
+    document.getElementById("groupTemplateName").textContent = result.template
+        ? `Kårens standardplanering: ${result.template.name}` : "";
+    if (result.error) {
+        preview.textContent = result.error;
+        return;
+    }
+    const describe = (ids, catalog, kind) => {
+        if (!Array.isArray(ids) || !ids.length) return "Inga";
+        return [...new Set(ids)].map(id => catalog.find(item => item.id === id)?.namn || `${kind} (${id})`).join(", ");
+    };
+    const warning = defaultPlanningLoadStatus === "fallback"
+        ? "Standardplaneringarna kunde inte hämtas. Reservplaneringen visas.\n\n" : "";
+    preview.textContent = warning + result.entries.map(entry => [
+        `${entry.name} – ${entry.plan.name}`,
+        `Märken: ${describe(entry.plan.badges, allMarken, "Okänt märke")}`,
+        `Aktiviteter: ${describe(entry.plan.activities, allAktiviteter, "Okänd aktivitet")}`
+    ].join("\n")).join("\n\n");
+}
+
+function updateNewGroupName() {
+    if (groupModal.dataset.editingGroupId) return;
+    const nameInput = document.getElementById("groupName");
+    if (nameInput.dataset.autoName !== undefined && nameInput.value !== nameInput.dataset.autoName) return;
+    const name = formatPlanningName(document.getElementById("groupYear").value, document.getElementById("groupTerm").value);
+    nameInput.value = name;
+    nameInput.dataset.autoName = name;
+}
+
+["input", "change"].forEach(event => document.getElementById("groupYear").addEventListener(event, updateNewGroupName));
+document.getElementById("groupTerm").addEventListener("change", updateNewGroupName);
+["groupYear", "groupTerm", "groupName", "groupSource", "groupTemplateScope", "groupTemplatePlan", "groupTemplateYear"].forEach(id => {
+    const event = id === "groupYear" || id === "groupName" ? "input" : "change";
+    document.getElementById(id).addEventListener(event, () => {
+        if (!groupModal.dataset.editingGroupId) updateGroupTemplateView();
+    });
+});
+["groupLevel"].forEach(id => {
+    document.getElementById(id).addEventListener("change", () => {
+        if (groupModal.dataset.editingGroupId) return;
+        populateGroupTemplatePlans();
+        updateGroupTemplateView();
+    });
+});
+
 document.getElementById("addGroupBtn").addEventListener("click", () => {
     if (!canEditPlannings()) return;
     resetGroupModalState();
     document.getElementById("groupName").value = "";
+    delete document.getElementById("groupName").dataset.autoName;
     document.getElementById("groupYear").value = new Date().getFullYear();
     document.getElementById("groupTerm").value = "HT";
+    updateNewGroupName();
     document.getElementById("groupNote").value = "";
+    populateGroupTemplatePlans();
+    updateGroupTemplateView();
     const willBeLocal = Boolean(window.GTScoutAuth?.isOnline?.() && !window.GTScoutPlanningSync?.canWrite?.());
     document.getElementById("groupLocalNotice").classList.toggle("hidden", !willBeLocal);
     groupModal.classList.remove("hidden");
-    document.getElementById("groupName").focus();
+    loadKarPlanningTemplate();
+    document.getElementById("groupYear").focus();
 });
 document.getElementById("closeGroupModal").addEventListener("click", () => {
     groupModal.classList.add("hidden");
@@ -4486,16 +4695,21 @@ document.getElementById("saveGroupBtn").addEventListener("click", () => {
     const yearValue = document.getElementById("groupYear").value.trim();
     const termValue = normalizePlanningTerm(document.getElementById("groupTerm").value);
     const noteValue = document.getElementById("groupNote").value.trim();
-    const resolvedName = name || [
-        Number.isFinite(Number.parseInt(yearValue, 10)) ? `${Number.parseInt(yearValue, 10)}` : "",
-        termValue
-    ].filter(Boolean).join(" ");
-    if (!resolvedName) {
+    const resolvedName = name || formatPlanningName(yearValue, termValue);
+    const editingGroupId = groupModal.dataset.editingGroupId;
+    const source = document.getElementById("groupSource").value;
+    const multipleTemplates = !editingGroupId && source === "template"
+        && document.getElementById("groupTemplateScope").value !== "single";
+    if (!resolvedName && !multipleTemplates) {
         document.getElementById("groupName").focus();
+        if (!editingGroupId) {
+            const error = document.getElementById("groupCreationError");
+            error.textContent = "Ange ett namn för planeringen.";
+            error.classList.remove("hidden");
+        }
         return;
     }
     const level = document.getElementById("groupLevel").value;
-    const editingGroupId = groupModal.dataset.editingGroupId;
 
     if (editingGroupId) {
         const group = groups.find(g => g.id === editingGroupId);
@@ -4515,7 +4729,16 @@ document.getElementById("saveGroupBtn").addEventListener("click", () => {
         saveGroups();
         renderPlanning();
     } else {
-        addGroup(resolvedName, level, yearValue, termValue, noteValue);
+        const result = source === "template"
+            ? getGroupTemplateEntries()
+            : { entries: [{ name: resolvedName, year: yearValue, term: termValue }] };
+        if (result.error) {
+            const error = document.getElementById("groupCreationError");
+            error.textContent = result.error;
+            error.classList.remove("hidden");
+            return;
+        }
+        if (!addPlanningGroups(result.entries, level, noteValue, document.getElementById("groupVisibility").value, result.template?.name)) return;
     }
 
     groupModal.classList.add("hidden");
@@ -4524,14 +4747,6 @@ document.getElementById("saveGroupBtn").addEventListener("click", () => {
 
 document.getElementById("groupName").addEventListener("keydown", e => {
     if (e.key === "Enter") document.getElementById("saveGroupBtn").click();
-});
-
-defaultPlanningLevel.addEventListener("keydown", e => {
-    if (e.key === "Enter") document.getElementById("saveDefaultPlanningBtn").click();
-});
-
-defaultPlanningYearCount?.addEventListener("keydown", e => {
-    if (e.key === "Enter") document.getElementById("saveDefaultPlanningBtn").click();
 });
 
 // ── Badge picker modal ─────────────────────────────────────────────────────
@@ -4892,7 +5107,10 @@ createEditActivitiesMenuAction();
 bindPlanningArrangementPicker();
 loadDefaultPlannings();
 const badgeCatalogLoaded = loadMarken();
-window.GTScoutAuth?.onChange(() => renderPlanning());
+window.GTScoutAuth?.onChange(() => {
+    renderPlanning();
+    if (!groupModal.classList.contains("hidden") && !groupModal.dataset.editingGroupId) loadKarPlanningTemplate();
+});
 
 window.GTScoutArrangements?.init({
     onChange: () => {

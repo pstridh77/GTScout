@@ -17,6 +17,10 @@ Projektet innehåller:
 
 Utvecklas med HTML, CSS och JavaScript.
 
+## Terminsplanering
+
+Välj **Ny planering** för att skapa en tom planering eller utgå från kårens standardplanering. En administratör väljer standardplanering för kåren under **Administration → Kårer**. Om ingen valts, eller i lokalt läge utan kår, används den första tillgängliga. Kör den uppdaterade [db/schema.sql](db/schema.sql) i varje Supabase-miljö för att aktivera inställningen. Välj målgrupp och en malltermin, ett läsår eller alla mallens terminer. Förhandsvisningen visar namn, märken och aktiviteter före sparning. Vid flera terminer är valt år och termin den tidigaste starten; mallens läsår fördelas därefter kronologiskt över kalenderåren. Mallens anteckning kopieras och en egen anteckning läggs till.
+
 ## Navigering
 
 På Hem väljer du under **Visa → Anpassa Hem** vilka sidor som visas på Hem och i flikarna och vilken ordning de har. Bortvalda sidor som du har behörighet till finns fortfarande i hamburgermenyn under **Navigering**, som alltid är utfälld. Att besöka en sådan sida ändrar inte valet. Inställningen sparas i webbläsaren.
@@ -32,6 +36,8 @@ I utskriften visas åren i fallande ordning, med sista året överst (år 3, år
 ## Inloggning och synkning
 
 Inloggningen gäller hela applikationen på samma webbplats och återställs när du byter sida. Varje vy hämtar sin data från Supabase med användarens kår och behörigheter. Utan inloggning finns det lokala läget kvar.
+
+I administrationen visas användare som väntar på kårtilldelning överst. Övriga användare grupperas efter roll i grupper som är ihopfällda från början; systemadministratörer utan kår visas bland administratörerna.
 
 Märkesanteckningar som skrivs som oinloggad gäst sparas i webbläsaren och finns kvar när du byter modul eller laddar om sidan. Att en sida startar utan inloggad session rensar inte lokala data.
 
