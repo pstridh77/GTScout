@@ -17,6 +17,10 @@ Projektet innehåller:
 
 Utvecklas med HTML, CSS och JavaScript.
 
+## Terminsplanering
+
+Välj **Ny planering** för att skapa en tom planering eller utgå från en standardplanering. Välj målgrupp och en malltermin, ett läsår eller alla mallens terminer. Förhandsvisningen visar namn, märken och aktiviteter före sparning. Vid flera terminer är valt år och termin den tidigaste starten; mallens läsår fördelas därefter kronologiskt över kalenderåren. Mallens anteckning kopieras och en egen anteckning läggs till.
+
 ## Navigering
 
 På Hem väljer du under **Visa → Anpassa Hem** vilka sidor som visas på Hem och i flikarna och vilken ordning de har. Bortvalda sidor som du har behörighet till finns fortfarande i hamburgermenyn under **Navigering**, som alltid är utfälld. Att besöka en sådan sida ändrar inte valet. Inställningen sparas i webbläsaren.

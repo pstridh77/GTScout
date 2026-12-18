@@ -6038,6 +6038,19 @@ select:focus {
     gap: 16px;
 }
 
+.group-creation-source {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.group-template-preview {
+    color: #536477;
+    font-size: .85rem;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
 #homeSettingsModal .modal-content {
     box-sizing: border-box;
     width: min(680px, calc(100vw - 24px));
@@ -6099,6 +6112,7 @@ select:focus {
 #groupModal .modal-content {
     box-sizing: border-box;
     max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
     overflow-y: auto;
 }
 

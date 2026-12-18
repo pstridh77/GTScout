@@ -62,7 +62,6 @@
                     <details class="site-menu-section">
                         <summary class="planning-menu-section-label">Funktioner</summary>
                         <button class="planning-menu-item hidden" type="button" role="menuitem" data-header-action="addGroupBtn">Skapa planering</button>
-                        <button class="planning-menu-item" type="button" role="menuitem" data-header-action="openDefaultPlanningBtn">Standardplanering</button>
                     </details>
                     <div class="planning-menu-divider" role="separator"></div>
                     <details class="site-menu-section site-menu-section--collapsed">
@@ -100,8 +99,7 @@
         </div>
         <div class="page-hero-actions">
             <input id="importPlanningInput" type="file" accept="application/json,.json" hidden>
-            <button id="addGroupBtn" class="btn-primary" type="button">+ Lägg till planering</button>
-            <button id="openDefaultPlanningBtn" class="btn-secondary" type="button">Standardplaneringar</button>
+            <button id="addGroupBtn" class="btn-primary" type="button">+ Skapa planering</button>
         </div>
     </section>
 
@@ -286,7 +284,7 @@
     <div id="groupModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="groupModalTitle">
         <div class="modal-content">
             <button class="close-popup" type="button" id="closeGroupModal">&times;</button>
-            <h2 id="groupModalTitle">Ny plannering</h2>
+            <h2 id="groupModalTitle">Ny planering</h2>
             <p id="groupLocalNotice" class="detail-note-warning hidden">Sparas lokalt i den här webbläsaren – inte i kårens databas.</p>
             <label class="modal-field">
                 <span>År</span>
@@ -300,7 +298,7 @@
                     <option value="Övrig">Övrig</option>
                 </select>
             </label>
-            <label class="modal-field">
+            <label id="groupNameField" class="modal-field">
                 <span>Namn</span>
                 <input id="groupName" type="text" placeholder="t.ex. 2026 HT">
                 <small id="groupPlanningSource" class="modal-field-hint hidden"></small>
@@ -316,9 +314,44 @@
                     <option value="Rover">Rover</option>
                 </select>
             </label>
+            <div id="groupCreationSource" class="group-creation-source">
+                <label class="modal-field">
+                    <span>Utgå från</span>
+                    <select id="groupSource">
+                        <option value="empty">Tom planering</option>
+                        <option value="template">Standardplanering</option>
+                    </select>
+                </label>
+                <div id="groupTemplateFields" class="group-creation-source hidden">
+                    <label class="modal-field">
+                        <span>Standardplanering</span>
+                        <select id="groupTemplate"></select>
+                    </label>
+                    <label class="modal-field">
+                        <span>Skapa</span>
+                        <select id="groupTemplateScope">
+                            <option value="single">En termin</option>
+                            <option value="year">Ett läsår</option>
+                            <option value="all">Alla terminer</option>
+                        </select>
+                    </label>
+                    <label id="groupTemplatePlanField" class="modal-field">
+                        <span>Termin i standardplaneringen</span>
+                        <select id="groupTemplatePlan"></select>
+                    </label>
+                    <label id="groupTemplateYearField" class="modal-field hidden">
+                        <span>Läsår i standardplaneringen</span>
+                        <select id="groupTemplateYear"></select>
+                    </label>
+                    <p class="modal-field-hint">Läsåret i standardplaneringen är inte ett kalenderår. Vid flera terminer används valt år och termin som tidigaste start.</p>
+                    <div id="groupTemplatePreview" class="group-template-preview" aria-live="polite"></div>
+                </div>
+                <p id="groupCreationError" class="detail-note-warning hidden" role="alert"></p>
+            </div>
             <label class="modal-field">
                 <span>Anteckning</span>
                 <textarea id="groupNote" rows="4" placeholder="Information om planeringen..."></textarea>
+                <small class="modal-field-hint">En anteckning i standardplaneringen kopieras och din anteckning läggs till.</small>
             </label>
             <label class="modal-field">
                 <span>Synlighet</span>
@@ -355,36 +388,6 @@
             <ul class="modal-status-list">
                 <li id="planningUpdatedInfo" class="planning-owner-info hidden"></li>
             </ul>
-        </div>
-    </div>
-
-    <!-- Modal: Standardplaneringar -->
-    <div id="defaultPlanningModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="defaultPlanningTitle">
-        <div class="modal-content">
-            <button class="close-popup" type="button" id="closeDefaultPlanningModal">&times;</button>
-            <h2 id="defaultPlanningTitle">Lägg till standardplaneringar</h2>
-            <label class="modal-field">
-                <span>Standardplanering</span>
-                <select id="defaultPlanningTemplate"></select>
-            </label>
-            <label class="modal-field">
-                <span>Målgrupp</span>
-                <select id="defaultPlanningLevel">
-                    <option value="Familjescouter">Familjescouter</option>
-                    <option value="Spårare">Spårare</option>
-                    <option value="Upptäckare">Upptäckare</option>
-                    <option value="Äventyrare">Äventyrare</option>
-                    <option value="Utmanare">Utmanare</option>
-                    <option value="Rover">Rover</option>
-                </select>
-            </label>
-            <label class="modal-field">
-                <span>Antal år</span>
-                <select id="defaultPlanningYearCount"></select>
-            </label>
-            <div class="modal-actions">
-                <button id="saveDefaultPlanningBtn" class="btn-primary" type="button">Lägg till</button>
-            </div>
         </div>
     </div>
 
