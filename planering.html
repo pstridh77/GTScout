@@ -460,17 +460,33 @@
             <h2 id="meetingSeriesModalTitle">Generera mötesserie</h2>
             <div class="meeting-form-grid">
                 <label class="modal-field">
-                    <span>Antal möten</span>
-                    <input id="meetingSeriesCount" type="number" min="1" max="52" value="10">
-                </label>
-                <label class="modal-field">
-                    <span>Startträff</span>
-                    <input id="meetingSeriesStartWeek" type="number" min="1" max="52" value="1">
-                </label>
-                <label class="modal-field" style="grid-column: 1 / -1;">
                     <span>Startdatum</span>
                     <input id="meetingSeriesStartDate" type="date">
                 </label>
+                <label class="modal-field">
+                    <span>Återkommer</span>
+                    <div class="meeting-series-interval-row">
+                        <span>Var</span>
+                        <input id="meetingSeriesInterval" type="number" min="1" max="52" value="1" aria-label="Veckointervall">
+                        <span>vecka/veckor</span>
+                    </div>
+                </label>
+                <fieldset class="modal-field meeting-series-end-field" style="grid-column: 1 / -1;">
+                    <legend>Slutar</legend>
+                    <label class="meeting-series-end-option">
+                        <input type="radio" name="meetingSeriesEndMode" value="count" checked>
+                        <span>Efter</span>
+                        <input id="meetingSeriesCount" type="number" min="1" max="30" value="10" aria-label="Antal möten">
+                        <span>möten</span>
+                    </label>
+                    <label class="meeting-series-end-option">
+                        <input type="radio" name="meetingSeriesEndMode" value="date">
+                        <span>Den</span>
+                        <input id="meetingSeriesEndDate" type="date" aria-label="Slutdatum">
+                    </label>
+                </fieldset>
+                <p id="meetingSeriesPreview" class="detail-planning-status" aria-live="polite" style="grid-column: 1 / -1;"></p>
+                <p id="meetingSeriesError" class="detail-note-warning hidden" role="alert" style="grid-column: 1 / -1;"></p>
             </div>
             <div class="modal-actions modal-actions--split">
                 <button id="closeMeetingSeriesBtn" class="btn-secondary" type="button">Avbryt</button>

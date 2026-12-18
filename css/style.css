@@ -6363,6 +6363,47 @@ select:focus {
     gap: 12px;
 }
 
+.meeting-series-end-field {
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    margin: 0;
+    padding: 10px 12px;
+}
+
+.meeting-series-end-field legend {
+    color: #536477;
+    font-size: .84rem;
+    font-weight: 600;
+}
+
+.meeting-series-end-option,
+.meeting-series-interval-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.meeting-series-end-option {
+    margin: 8px 0;
+}
+
+.meeting-series-end-option input[type="number"],
+.meeting-series-end-option input[type="date"],
+.meeting-series-interval-row input[type="number"] {
+    width: auto;
+    min-width: 90px;
+}
+
+@media (max-width: 600px) {
+    .meeting-form-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .meeting-series-end-option {
+        flex-wrap: wrap;
+    }
+}
+
 #meetingLocation.meeting-location-empty-readonly:disabled {
     border-color: #d0d7de;
     background: #f8fafc;

@@ -3634,8 +3634,13 @@ function openMeetingModal(groupId, meetingId = null, readOnly = false) {
     document.getElementById("generateMeetingSeriesBtn").classList.toggle("hidden", viewOnly);
     document.getElementById("saveMeetingBtn").classList.toggle("hidden", viewOnly);
     document.getElementById("meetingSeriesCount").value = "10";
-    document.getElementById("meetingSeriesStartWeek").value = "1";
-    document.getElementById("meetingSeriesStartDate").value = "";
+    document.getElementById("meetingSeriesCount").disabled = false;
+    document.getElementById("meetingSeriesEndDate").value = "";
+    delete document.getElementById("meetingSeriesEndDate").dataset.userEdited;
+    document.getElementById("meetingSeriesEndDate").disabled = true;
+    document.querySelector('input[name="meetingSeriesEndMode"][value="count"]').checked = true;
+    document.getElementById("meetingSeriesInterval").value = "1";
+    document.getElementById("meetingSeriesStartDate").value = document.getElementById("meetingDate").value || "";
     activityList.onchange = event => {
         if (viewOnly) return;
         const input = event.target;
@@ -3719,37 +3724,6 @@ function saveMeetingFromModal() {
     modal.classList.add("hidden");
 }
 
-function generateMeetingSeries(groupId, count, startWeek, startDate, activities = [], games = [], badgeId = "", responsible = "", notes = "") {
-    const group = groups.find(item => item.id === groupId);
-    if (!group) return;
-
-    const meetingCount = Math.max(1, Number.parseInt(count, 10) || 1);
-    const firstWeek = Math.max(1, Number.parseInt(startWeek, 10) || 1);
-    const baseDate = startDate ? new Date(`${startDate}T12:00:00`) : new Date();
-    const generatedMeetings = [];
-    const badgeIds = normalizeMeetingBadgeIds(badgeId);
-
-    for (let index = 0; index < meetingCount; index += 1) {
-        const nextDate = new Date(baseDate);
-        nextDate.setDate(baseDate.getDate() + (index * 7));
-        generatedMeetings.push({
-            id: crypto.randomUUID(),
-            week: String(firstWeek + index),
-            date: nextDate.toISOString().slice(0, 10),
-            responsible,
-            badgeIds,
-            badgeId: badgeIds[0] || "",
-            games: [...new Set(games.filter(Boolean))],
-            activities: [...new Set(activities.filter(Boolean))],
-            notes
-        });
-    }
-
-    group.meetings = normalizeMeetingList([...(Array.isArray(group.meetings) ? group.meetings : []), ...generatedMeetings]);
-    saveGroups();
-    renderPlanning();
-}
-
 function bindMeetingModalActions() {
     const modal = document.getElementById("meetingModal");
     const seriesModal = document.getElementById("meetingSeriesModal");
@@ -3764,7 +3738,8 @@ function bindMeetingModalActions() {
         if (!groupId || !group || !canEditGroup(group) || modal.dataset.readOnly === "true") return;
         seriesModal.dataset.groupId = groupId;
         seriesModal.classList.remove("hidden");
-        document.getElementById("meetingSeriesCount").focus();
+        updateMeetingSeriesPreview();
+        document.getElementById("meetingSeriesStartDate").focus();
     });
     document.getElementById("removeMeetingBtn").addEventListener("click", () => {
         const groupId = modal.dataset.groupId;
@@ -3781,6 +3756,34 @@ function bindMeetingModalActions() {
     seriesModal.addEventListener("click", event => {
         if (event.target === seriesModal) closeSeriesModal();
     });
+    const seriesStartDate = document.getElementById("meetingSeriesStartDate");
+    const seriesInterval = document.getElementById("meetingSeriesInterval");
+    const seriesEndDate = document.getElementById("meetingSeriesEndDate");
+    const updateDefaultEndDate = () => {
+        if (seriesEndDate.dataset.userEdited) return;
+        const result = getMeetingSeriesDates(seriesStartDate.value, seriesInterval.value, "count", "2", "");
+        const nextDate = result.dates?.[1];
+        seriesEndDate.value = nextDate
+            ? `${String(nextDate.getFullYear()).padStart(4, "0")}-${String(nextDate.getMonth() + 1).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`
+            : "";
+    };
+    seriesStartDate.addEventListener("change", updateDefaultEndDate);
+    seriesInterval.addEventListener("change", updateDefaultEndDate);
+    ["input", "change"].forEach(event => {
+        seriesEndDate.addEventListener(event, () => { seriesEndDate.dataset.userEdited = "true"; });
+    });
+    ["meetingSeriesStartDate", "meetingSeriesInterval", "meetingSeriesCount", "meetingSeriesEndDate"].forEach(id => {
+        document.getElementById(id).addEventListener("change", updateMeetingSeriesPreview);
+    });
+    document.querySelectorAll('input[name="meetingSeriesEndMode"]').forEach(input => {
+        input.addEventListener("change", () => {
+            const mode = document.querySelector('input[name="meetingSeriesEndMode"]:checked')?.value || "count";
+            document.getElementById("meetingSeriesCount").disabled = mode !== "count";
+            if (mode === "date") updateDefaultEndDate();
+            seriesEndDate.disabled = mode !== "date";
+            updateMeetingSeriesPreview();
+        });
+    });
     document.getElementById("confirmMeetingSeriesBtn").addEventListener("click", () => {
         const groupId = seriesModal.dataset.groupId;
         if (!groupId) return;
@@ -3788,17 +3791,12 @@ function bindMeetingModalActions() {
             .map(input => input.value);
         const selectedGames = [...document.querySelectorAll("#meetingGameList input:checked")]
             .map(input => input.value);
-        generateMeetingSeries(
-            groupId,
-            document.getElementById("meetingSeriesCount").value,
-            document.getElementById("meetingSeriesStartWeek").value,
-            document.getElementById("meetingSeriesStartDate").value,
-            selectedActivities,
-            selectedGames,
+        const plan = getMeetingSeriesPlan();
+        if (!plan) return;
+        generateMeetingSeries(groupId, plan, selectedActivities, selectedGames,
             document.getElementById("meetingBadge").value,
             document.getElementById("meetingResponsible").value.trim(),
-            document.getElementById("meetingNotes").value.trim()
-        );
+            document.getElementById("meetingNotes").value.trim());
         closeSeriesModal();
         modal.classList.add("hidden");
     });
@@ -3899,28 +3897,103 @@ function getMeetingsForGroup(groupId) {
     return normalizeMeetingList(group.meetings || []);
 }
 
-function generateMeetingSeries(groupId, count, startWeek, startDate, activities = [], games = [], badgeId = "", responsible = "", notes = "") {
-    const group = groups.find(item => item.id === groupId);
-    if (!group) return;
-    const meetingCount = Math.max(1, Number.parseInt(count, 10) || 1);
-    const firstWeek = Math.max(1, Number.parseInt(startWeek, 10) || 1);
-    const baseDate = startDate ? new Date(`${startDate}T12:00:00`) : new Date();
-    const meetingsToAdd = [];
+function getIsoWeek(date) {
+    const utc = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+    utc.setUTCDate(utc.getUTCDate() + 4 - (utc.getUTCDay() || 7));
+    const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+    return Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
+}
 
-    for (let index = 0; index < meetingCount; index += 1) {
-        const date = new Date(baseDate);
-        date.setDate(baseDate.getDate() + (index * 7));
-        meetingsToAdd.push({
-            id: crypto.randomUUID(),
-            week: String(firstWeek + index),
-            date: date.toISOString().slice(0, 10),
-            badgeId,
-            games: [...new Set(games.filter(Boolean))],
-            activities: [...new Set(activities.filter(Boolean))],
-            responsible,
-            notes
-        });
+function getMeetingSeriesDates(startDateValue, interval, endMode, countValue, endDateValue) {
+    if (!startDateValue) return { error: "Välj ett startdatum." };
+    const baseDate = new Date(`${startDateValue}T12:00:00`);
+    if (!Number.isFinite(baseDate.getTime())) return { error: "Ogiltigt startdatum." };
+
+    const weekInterval = Math.max(1, Math.min(52, Number.parseInt(interval, 10) || 1));
+    const dates = [];
+    if (endMode === "count") {
+        const count = Number.parseInt(countValue, 10);
+        if (!Number.isInteger(count) || count < 1) return { error: "Antalet möten måste vara minst 1." };
+        if (count > 30) return { error: "Max 30 möten får genereras åt gången." };
+        for (let index = 0; index < count; index += 1) {
+            const date = new Date(baseDate);
+            date.setDate(baseDate.getDate() + (index * 7 * weekInterval));
+            dates.push(date);
+        }
+    } else if (endMode === "date") {
+        if (!endDateValue) return { error: "Välj ett slutdatum." };
+        const endDate = new Date(`${endDateValue}T12:00:00`);
+        if (!Number.isFinite(endDate.getTime())) return { error: "Ogiltigt slutdatum." };
+        if (endDate < baseDate) return { error: "Slutdatumet får inte vara före startdatumet." };
+        for (let index = 0; dates.length < 30; index += 1) {
+            const date = new Date(baseDate);
+            date.setDate(baseDate.getDate() + (index * 7 * weekInterval));
+            if (date > endDate) break;
+            dates.push(date);
+        }
+        if (dates.length === 30) {
+            const lastDate = new Date(baseDate);
+            lastDate.setDate(baseDate.getDate() + (30 * 7 * weekInterval));
+            if (lastDate <= endDate) return { error: "Serien skulle ge fler än 30 möten. Maxgränsen är 30 möten." };
+        }
+    } else {
+        return { error: "Välj hur mötesserien ska sluta." };
     }
+    return { dates };
+}
+
+function getMeetingSeriesPlan() {
+    const startDate = document.getElementById("meetingSeriesStartDate").value;
+    const interval = document.getElementById("meetingSeriesInterval").value;
+    const endMode = document.querySelector('input[name="meetingSeriesEndMode"]:checked')?.value;
+    const count = document.getElementById("meetingSeriesCount").value;
+    const endDate = document.getElementById("meetingSeriesEndDate").value;
+    const result = getMeetingSeriesDates(startDate, interval, endMode, count, endDate);
+    const error = document.getElementById("meetingSeriesError");
+    if (result.error) {
+        error.textContent = result.error;
+        error.classList.remove("hidden");
+        return null;
+    }
+    error.classList.add("hidden");
+    return { dates: result.dates, interval: Number.parseInt(interval, 10) || 1 };
+}
+
+function updateMeetingSeriesPreview() {
+    const preview = document.getElementById("meetingSeriesPreview");
+    if (!preview) return;
+    const plan = getMeetingSeriesPlan();
+    if (!plan) {
+        preview.textContent = "";
+        return;
+    }
+    const start = plan.dates[0];
+    const end = plan.dates[plan.dates.length - 1];
+    const format = date => date.toLocaleDateFormat
+        ? date.toLocaleDateFormat("sv-SE")
+        : date.toLocaleDateString("sv-SE");
+    const weekday = start.toLocaleDateString("sv-SE", { weekday: "long" });
+    const recurrenceText = plan.interval === 1
+        ? `Varje ${weekday}`
+        : `Var ${plan.interval}:e ${weekday}`;
+    preview.textContent = `${recurrenceText}, ${plan.dates.length} möten från ${format(start)} till ${format(end)}.`;
+}
+
+function generateMeetingSeries(groupId, plan, activities = [], games = [], badgeId = "", responsible = "", notes = "") {
+    const group = groups.find(item => item.id === groupId);
+    if (!group || !plan?.dates?.length) return;
+    const badgeIds = normalizeMeetingBadgeIds(badgeId);
+    const meetingsToAdd = plan.dates.map(date => ({
+        id: crypto.randomUUID(),
+        week: `Vecka ${getIsoWeek(date)}`,
+        date: date.toISOString().slice(0, 10),
+        badgeIds,
+        badgeId: badgeIds[0] || "",
+        games: [...new Set(games.filter(Boolean))],
+        activities: [...new Set(activities.filter(Boolean))],
+        responsible,
+        notes
+    }));
 
     group.meetings = normalizeMeetingList([...(Array.isArray(group.meetings) ? group.meetings : []), ...meetingsToAdd]);
     saveGroups();
