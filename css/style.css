@@ -1718,6 +1718,35 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     gap: 8px;
 }
 
+.admin-user-pending,
+.admin-user-group {
+    min-width: 0;
+    padding: 10px;
+    border: 1px solid #d0d7de;
+    border-radius: 8px;
+}
+
+.admin-user-pending {
+    border-color: #dbb874;
+    background: #fffbf2;
+}
+
+.admin-user-pending h4 {
+    margin: 0 0 8px;
+    color: #92400e;
+    font-size: .95rem;
+}
+
+.admin-user-group > summary {
+    color: #003660;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.admin-user-group[open] > summary {
+    margin-bottom: 10px;
+}
+
 .admin-row {
     display: grid;
     grid-template-columns: minmax(0, max-content) minmax(0, max-content) 1fr;

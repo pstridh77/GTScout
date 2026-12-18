@@ -37,6 +37,8 @@ I utskriften visas åren i fallande ordning, med sista året överst (år 3, år
 
 Inloggningen gäller hela applikationen på samma webbplats och återställs när du byter sida. Varje vy hämtar sin data från Supabase med användarens kår och behörigheter. Utan inloggning finns det lokala läget kvar.
 
+I administrationen visas användare som väntar på kårtilldelning överst. Övriga användare grupperas efter roll i grupper som är ihopfällda från början; systemadministratörer utan kår visas bland administratörerna.
+
 Märkesanteckningar som skrivs som oinloggad gäst sparas i webbläsaren och finns kvar när du byter modul eller laddar om sidan. Att en sida startar utan inloggad session rensar inte lokala data.
 
 Märkningen **Lokal** visas bara för en befintlig anteckning som ännu inte sparats i databasen. Märkeskort och öppna märkesdialoger uppdateras direkt när en anteckning sparas, tas bort, synkas eller raderas vid utloggning. Ändringar från en annan flik uppdaterar också märkningen.

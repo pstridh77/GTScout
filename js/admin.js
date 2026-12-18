@@ -18,6 +18,7 @@
     let planningTemplateNames = [];
     let karPlanningSettings = new Map();
     let planningSettingsError = "";
+    let renderedUsersContext = "";
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient() || null;
@@ -362,16 +363,21 @@
 
     function renderUsers() {
         const list = document.getElementById("adminUserList");
+        const ownKarId = auth().getState().karId;
+        const ownUserId = auth().getUser()?.id;
+        const context = JSON.stringify([ownUserId || null, ownKarId || null]);
+        const openRoles = new Set(context === renderedUsersContext
+            ? [...list.querySelectorAll("details[data-user-role]")].filter(group => group.open).map(group => group.dataset.userRole)
+            : []);
+        renderedUsersContext = context;
         if (!profiles.length) {
             list.innerHTML = `<p class="admin-empty">Inga användare synliga för din kår.</p>`;
             return;
         }
-        const ownKarId = auth().getState().karId;
-        const ownUserId = auth().getUser()?.id;
         const viewerIsSystemAdmin = isSystemAdmin();
         const karOptions = viewerIsSystemAdmin ? karer : karer.filter(kar => kar.id === ownKarId);
 
-        list.innerHTML = profiles.map(profile => {
+        const renderUser = profile => {
             const isProfileSystemAdmin = profile.role === "admin" && !profile.kar_id;
             const isOwnProfile = profile.id === ownUserId;
             // Systemadmins syns för kårens admin men får bara ses, inte redigeras.
@@ -423,6 +429,28 @@
                 </span>
             </div>
         `;
+        };
+        const pending = profiles.filter(profile => !profile.kar_id && profile.role !== "admin");
+        const assigned = profiles.filter(profile => profile.kar_id || profile.role === "admin");
+        const roleGroups = [
+            { value: "gast", label: "Gäster" },
+            { value: "ledare", label: "Ledare" },
+            { value: "admin", label: "Administratörer" },
+            { value: "other", label: "Övriga" }
+        ];
+        list.innerHTML = (pending.length ? `
+            <section class="admin-user-pending" aria-labelledby="adminPendingUsersTitle">
+                <h4 id="adminPendingUsersTitle">Väntar på tilldelning (${pending.length})</h4>
+                <div class="admin-list">${pending.map(renderUser).join("")}</div>
+            </section>` : "") + roleGroups.map(group => {
+            const users = assigned.filter(profile => group.value === "other"
+                ? !ROLE_OPTIONS.some(role => role.value === profile.role)
+                : profile.role === group.value);
+            if (!users.length) return "";
+            return `<details class="admin-user-group" data-user-role="${group.value}"${openRoles.has(group.value) ? " open" : ""}>
+                <summary>${group.label} (${users.length})</summary>
+                <div class="admin-list">${users.map(renderUser).join("")}</div>
+            </details>`;
         }).join("");
     }
 
