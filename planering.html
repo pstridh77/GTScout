@@ -465,12 +465,43 @@
                 </label>
                 <label class="modal-field">
                     <span>Återkommer</span>
+                    <select id="meetingSeriesFrequency">
+                        <option value="weekly">Veckovis</option>
+                        <option value="monthly">Månadsvis</option>
+                    </select>
+                </label>
+                <div id="meetingSeriesIntervalField" class="modal-field">
+                    <span>Intervall</span>
                     <div class="meeting-series-interval-row">
                         <span>Var</span>
                         <input id="meetingSeriesInterval" type="number" min="1" max="52" value="1" aria-label="Veckointervall">
                         <span>vecka/veckor</span>
                     </div>
+                </div>
+                <label id="meetingSeriesOrdinalField" class="modal-field hidden">
+                    <span>Vecka i månaden</span>
+                    <select id="meetingSeriesOrdinal">
+                        <option value="1">Första</option>
+                        <option value="2">Andra</option>
+                        <option value="3">Tredje</option>
+                        <option value="4">Fjärde</option>
+                        <option value="last">Sista</option>
+                    </select>
                 </label>
+                <label class="modal-field">
+                    <span>Veckodag</span>
+                    <select id="meetingSeriesWeekday">
+                        <option value="">Samma veckodag som startdatum</option>
+                        <option value="1">Måndag</option>
+                        <option value="2">Tisdag</option>
+                        <option value="3">Onsdag</option>
+                        <option value="4">Torsdag</option>
+                        <option value="5">Fredag</option>
+                        <option value="6">Lördag</option>
+                        <option value="0">Söndag</option>
+                    </select>
+                </label>
+                <p class="modal-field-hint" style="grid-column: 1 / -1;">Första träffen blir det första tillfället enligt valet på eller efter startdatumet.</p>
                 <fieldset class="modal-field meeting-series-end-field" style="grid-column: 1 / -1;">
                     <legend>Slutar</legend>
                     <label class="meeting-series-end-option">

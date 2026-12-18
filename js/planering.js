@@ -1453,11 +1453,15 @@ function formatShortDateSv(dateStr) {
     return `${day}/${month}`;
 }
 
-function getShortWeekdaySv(dateStr) {
+function getWeekdaySv(dateStr) {
     if (!dateStr) return "";
     const date = new Date(`${dateStr}T00:00:00`);
     if (Number.isNaN(date.getTime())) return "";
-    const weekday = date.toLocaleDateString("sv-SE", { weekday: "long" });
+    return date.toLocaleDateString("sv-SE", { weekday: "long" });
+}
+
+function getShortWeekdaySv(dateStr) {
+    const weekday = getWeekdaySv(dateStr);
     return weekday.charAt(0).toUpperCase() + weekday.charAt(1);
 }
 
@@ -2762,6 +2766,7 @@ function renderGroupBadges(group, openActivityGroupIds = new Set(), openMeetingG
                     .filter(Boolean),
                 Array.isArray(group.badges) ? group.badges : []
             );
+            const weekday = getWeekdaySv(meeting.date);
             return `<div class="planned-meeting" data-group-id="${group.id}" data-meeting-id="${meeting.id}" role="button" tabindex="0" aria-label="Visa träff ${escapeHtml(meeting.week || "-")}">
                     <div class="planned-meeting-header">
                         <strong>Träff ${escapeHtml(meeting.week || "-")}</strong>
@@ -2771,7 +2776,7 @@ function renderGroupBadges(group, openActivityGroupIds = new Set(), openMeetingG
                                 : `<button class="activity-info-button view-meeting-btn" type="button" data-group-id="${group.id}" data-meeting-id="${meeting.id}" title="Visa mötesinformation" aria-label="Visa information om träff ${escapeHtml(meeting.week || "-")}">i</button>`}
                         </div>
                     </div>
-                    ${meeting.date ? `<small>${escapeHtml(meeting.date)}${meeting.location ? ` &middot; ${escapeHtml(meeting.location)}` : ""}${calculateSunsetTime(meeting.date) ? ` &middot; <span class="meeting-sunset-hint">${SUNSET_ICON_SVG}${escapeHtml(calculateSunsetTime(meeting.date))}</span>` : ""}</small>` : ""}
+                    ${meeting.date ? `<small>${escapeHtml(meeting.date)}${weekday ? ` &middot; ${escapeHtml(weekday)}` : ""}${meeting.location ? ` &middot; ${escapeHtml(meeting.location)}` : ""}${calculateSunsetTime(meeting.date) ? ` &middot; <span class="meeting-sunset-hint">${SUNSET_ICON_SVG}${escapeHtml(calculateSunsetTime(meeting.date))}</span>` : ""}</small>` : ""}
                     ${meeting.responsible ? `<div><strong>Ansvarig:</strong> ${escapeHtml(meeting.responsible)}</div>` : ""}
                     ${meeting.notes ? `<p>${escapeHtml(meeting.notes)}</p>` : ""}
                     ${meetingBadges.length > 0 ? `<div class="planned-meeting-badges">${meetingBadges.map(badge => `<div class="planned-meeting-badge" title="${escapeHtml(badge.namn)}"><img src="${escapeHtml(badge.bild)}" alt="${escapeHtml(badge.namn)}"></div>`).join("")}</div>` : ""}
@@ -3639,7 +3644,12 @@ function openMeetingModal(groupId, meetingId = null, readOnly = false) {
     delete document.getElementById("meetingSeriesEndDate").dataset.userEdited;
     document.getElementById("meetingSeriesEndDate").disabled = true;
     document.querySelector('input[name="meetingSeriesEndMode"][value="count"]').checked = true;
+    document.getElementById("meetingSeriesFrequency").value = "weekly";
     document.getElementById("meetingSeriesInterval").value = "1";
+    document.getElementById("meetingSeriesWeekday").value = "";
+    document.getElementById("meetingSeriesOrdinal").value = "1";
+    document.getElementById("meetingSeriesIntervalField").classList.remove("hidden");
+    document.getElementById("meetingSeriesOrdinalField").classList.add("hidden");
     document.getElementById("meetingSeriesStartDate").value = document.getElementById("meetingDate").value || "";
     activityList.onchange = event => {
         if (viewOnly) return;
@@ -3757,22 +3767,30 @@ function bindMeetingModalActions() {
         if (event.target === seriesModal) closeSeriesModal();
     });
     const seriesStartDate = document.getElementById("meetingSeriesStartDate");
+    const seriesFrequency = document.getElementById("meetingSeriesFrequency");
     const seriesInterval = document.getElementById("meetingSeriesInterval");
+    const seriesWeekday = document.getElementById("meetingSeriesWeekday");
+    const seriesOrdinal = document.getElementById("meetingSeriesOrdinal");
     const seriesEndDate = document.getElementById("meetingSeriesEndDate");
     const updateDefaultEndDate = () => {
         if (seriesEndDate.dataset.userEdited) return;
-        const result = getMeetingSeriesDates(seriesStartDate.value, seriesInterval.value, "count", "2", "");
+        const result = getMeetingSeriesDates({ ...getMeetingSeriesValues(), endMode: "count", count: "2" });
         const nextDate = result.dates?.[1];
-        seriesEndDate.value = nextDate
-            ? `${String(nextDate.getFullYear()).padStart(4, "0")}-${String(nextDate.getMonth() + 1).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`
-            : "";
+        seriesEndDate.value = nextDate ? formatMeetingSeriesDate(nextDate) : "";
     };
-    seriesStartDate.addEventListener("change", updateDefaultEndDate);
-    seriesInterval.addEventListener("change", updateDefaultEndDate);
+    [seriesStartDate, seriesInterval, seriesWeekday, seriesOrdinal].forEach(field => {
+        field.addEventListener("change", updateDefaultEndDate);
+    });
+    seriesFrequency.addEventListener("change", () => {
+        const monthly = seriesFrequency.value === "monthly";
+        document.getElementById("meetingSeriesIntervalField").classList.toggle("hidden", monthly);
+        document.getElementById("meetingSeriesOrdinalField").classList.toggle("hidden", !monthly);
+        updateDefaultEndDate();
+    });
     ["input", "change"].forEach(event => {
         seriesEndDate.addEventListener(event, () => { seriesEndDate.dataset.userEdited = "true"; });
     });
-    ["meetingSeriesStartDate", "meetingSeriesInterval", "meetingSeriesCount", "meetingSeriesEndDate"].forEach(id => {
+    ["meetingSeriesStartDate", "meetingSeriesFrequency", "meetingSeriesInterval", "meetingSeriesWeekday", "meetingSeriesOrdinal", "meetingSeriesCount", "meetingSeriesEndDate"].forEach(id => {
         document.getElementById(id).addEventListener("change", updateMeetingSeriesPreview);
     });
     document.querySelectorAll('input[name="meetingSeriesEndMode"]').forEach(input => {
@@ -3904,51 +3922,87 @@ function getIsoWeek(date) {
     return Math.ceil((((utc - yearStart) / 86400000) + 1) / 7);
 }
 
-function getMeetingSeriesDates(startDateValue, interval, endMode, countValue, endDateValue) {
-    if (!startDateValue) return { error: "Välj ett startdatum." };
-    const baseDate = new Date(`${startDateValue}T12:00:00`);
-    if (!Number.isFinite(baseDate.getTime())) return { error: "Ogiltigt startdatum." };
+function formatMeetingSeriesDate(date) {
+    return `${String(date.getFullYear()).padStart(4, "0")}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 
-    const weekInterval = Math.max(1, Math.min(52, Number.parseInt(interval, 10) || 1));
-    const dates = [];
+function getMeetingSeriesDates({ startDate, frequency, interval, weekday, ordinal, endMode, count, endDate }) {
+    if (!startDate) return { error: "Välj ett startdatum." };
+    const baseDate = new Date(`${startDate}T12:00:00`);
+    if (!Number.isFinite(baseDate.getTime()) || formatMeetingSeriesDate(baseDate) !== startDate) {
+        return { error: "Ogiltigt startdatum." };
+    }
+    if (!["weekly", "monthly"].includes(frequency)) return { error: "Välj hur ofta serien ska återkomma." };
+    const weekInterval = Number(interval);
+    if (frequency === "weekly" && (!Number.isInteger(weekInterval) || weekInterval < 1 || weekInterval > 52)) {
+        return { error: "Ange ett veckointervall mellan 1 och 52." };
+    }
+    const day = weekday === "" ? baseDate.getDay() : Number(weekday);
+    if (!Number.isInteger(day) || day < 0 || day > 6) return { error: "Välj en veckodag." };
+    if (frequency === "monthly" && !["1", "2", "3", "4", "last"].includes(ordinal)) {
+        return { error: "Välj vecka i månaden." };
+    }
+
+    let limit;
+    let lastDate;
     if (endMode === "count") {
-        const count = Number.parseInt(countValue, 10);
-        if (!Number.isInteger(count) || count < 1) return { error: "Antalet möten måste vara minst 1." };
-        if (count > 30) return { error: "Max 30 möten får genereras åt gången." };
-        for (let index = 0; index < count; index += 1) {
-            const date = new Date(baseDate);
-            date.setDate(baseDate.getDate() + (index * 7 * weekInterval));
-            dates.push(date);
-        }
+        limit = Number(count);
+        if (!Number.isInteger(limit) || limit < 1) return { error: "Antalet möten måste vara minst 1." };
+        if (limit > 30) return { error: "Max 30 möten får genereras åt gången." };
     } else if (endMode === "date") {
-        if (!endDateValue) return { error: "Välj ett slutdatum." };
-        const endDate = new Date(`${endDateValue}T12:00:00`);
-        if (!Number.isFinite(endDate.getTime())) return { error: "Ogiltigt slutdatum." };
-        if (endDate < baseDate) return { error: "Slutdatumet får inte vara före startdatumet." };
-        for (let index = 0; dates.length < 30; index += 1) {
-            const date = new Date(baseDate);
-            date.setDate(baseDate.getDate() + (index * 7 * weekInterval));
-            if (date > endDate) break;
-            dates.push(date);
+        if (!endDate) return { error: "Välj ett slutdatum." };
+        lastDate = new Date(`${endDate}T12:00:00`);
+        if (!Number.isFinite(lastDate.getTime()) || formatMeetingSeriesDate(lastDate) !== endDate) {
+            return { error: "Ogiltigt slutdatum." };
         }
-        if (dates.length === 30) {
-            const lastDate = new Date(baseDate);
-            lastDate.setDate(baseDate.getDate() + (30 * 7 * weekInterval));
-            if (lastDate <= endDate) return { error: "Serien skulle ge fler än 30 möten. Maxgränsen är 30 möten." };
-        }
+        if (lastDate < baseDate) return { error: "Slutdatumet får inte vara före startdatumet." };
+        limit = 31;
     } else {
         return { error: "Välj hur mötesserien ska sluta." };
     }
+
+    const dates = [];
+    for (let index = 0; dates.length < limit; index++) {
+        const date = new Date(baseDate);
+        if (frequency === "weekly") {
+            date.setDate(baseDate.getDate() + (day - baseDate.getDay() + 7) % 7 + index * 7 * weekInterval);
+        } else {
+            date.setDate(1);
+            date.setMonth(baseDate.getMonth() + index);
+            if (ordinal === "last") {
+                date.setMonth(date.getMonth() + 1, 0);
+                date.setDate(date.getDate() - (date.getDay() - day + 7) % 7);
+            } else {
+                date.setDate(1 + (day - date.getDay() + 7) % 7 + (Number(ordinal) - 1) * 7);
+            }
+        }
+        if (!Number.isFinite(date.getTime()) || date.getFullYear() > 9999) {
+            return { error: "Mötesserien sträcker sig utanför kalenderns datumintervall." };
+        }
+        if (lastDate && date > lastDate) break;
+        if (date >= baseDate) dates.push(date);
+    }
+    if (dates.length > 30) return { error: "Serien skulle ge fler än 30 möten. Maxgränsen är 30 möten." };
+    if (!dates.length) return { error: "Inga möten infaller mellan start- och slutdatum." };
     return { dates };
 }
 
+function getMeetingSeriesValues() {
+    return {
+        startDate: document.getElementById("meetingSeriesStartDate").value,
+        frequency: document.getElementById("meetingSeriesFrequency").value,
+        interval: document.getElementById("meetingSeriesInterval").value,
+        weekday: document.getElementById("meetingSeriesWeekday").value,
+        ordinal: document.getElementById("meetingSeriesOrdinal").value,
+        endMode: document.querySelector('input[name="meetingSeriesEndMode"]:checked')?.value,
+        count: document.getElementById("meetingSeriesCount").value,
+        endDate: document.getElementById("meetingSeriesEndDate").value
+    };
+}
+
 function getMeetingSeriesPlan() {
-    const startDate = document.getElementById("meetingSeriesStartDate").value;
-    const interval = document.getElementById("meetingSeriesInterval").value;
-    const endMode = document.querySelector('input[name="meetingSeriesEndMode"]:checked')?.value;
-    const count = document.getElementById("meetingSeriesCount").value;
-    const endDate = document.getElementById("meetingSeriesEndDate").value;
-    const result = getMeetingSeriesDates(startDate, interval, endMode, count, endDate);
+    const values = getMeetingSeriesValues();
+    const result = getMeetingSeriesDates(values);
     const error = document.getElementById("meetingSeriesError");
     if (result.error) {
         error.textContent = result.error;
@@ -3956,7 +4010,7 @@ function getMeetingSeriesPlan() {
         return null;
     }
     error.classList.add("hidden");
-    return { dates: result.dates, interval: Number.parseInt(interval, 10) || 1 };
+    return { dates: result.dates, frequency: values.frequency, interval: Number(values.interval), ordinal: values.ordinal };
 }
 
 function updateMeetingSeriesPreview() {
@@ -3969,13 +4023,11 @@ function updateMeetingSeriesPreview() {
     }
     const start = plan.dates[0];
     const end = plan.dates[plan.dates.length - 1];
-    const format = date => date.toLocaleDateFormat
-        ? date.toLocaleDateFormat("sv-SE")
-        : date.toLocaleDateString("sv-SE");
+    const format = date => formatMeetingSeriesDate(date);
     const weekday = start.toLocaleDateString("sv-SE", { weekday: "long" });
-    const recurrenceText = plan.interval === 1
-        ? `Varje ${weekday}`
-        : `Var ${plan.interval}:e ${weekday}`;
+    const recurrenceText = plan.frequency === "monthly"
+        ? `${({ "1": "Första", "2": "Andra", "3": "Tredje", "4": "Fjärde", last: "Sista" })[plan.ordinal]} ${weekday}en varje månad`
+        : plan.interval === 1 ? `Varje ${weekday}` : `Var ${plan.interval}:e vecka på ${weekday}ar`;
     preview.textContent = `${recurrenceText}, ${plan.dates.length} möten från ${format(start)} till ${format(end)}.`;
 }
 
@@ -3986,7 +4038,7 @@ function generateMeetingSeries(groupId, plan, activities = [], games = [], badge
     const meetingsToAdd = plan.dates.map(date => ({
         id: crypto.randomUUID(),
         week: `Vecka ${getIsoWeek(date)}`,
-        date: date.toISOString().slice(0, 10),
+        date: formatMeetingSeriesDate(date),
         badgeIds,
         badgeId: badgeIds[0] || "",
         games: [...new Set(games.filter(Boolean))],
