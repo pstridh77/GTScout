@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null, savedOrder = null, navLinks = [], menus = []) {
+function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null, savedOrder = null, navLinks = [], menus = [], narrowScreen = false) {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "nav-preferences.js"), "utf8");
     const values = {
         gtscout_nav_preferences: stored,
@@ -104,6 +104,7 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
                 resetUpcomingSettings: modal => dialogTest?.onHomeReset?.(modal),
                 saveUpcomingSettings: modal => dialogTest?.onHomeSave?.(modal)
             },
+            matchMedia: query => ({ matches: query === "(max-width: 600px)" && narrowScreen, addEventListener() {} }),
             location: { reload: () => dialogTest?.onReload?.(values) }
         },
         document: {
@@ -269,6 +270,42 @@ test("applying preferences reorders each navigation link group", () => {
     );
     nav.applyNavVisibility("admin");
     assert.deepEqual(parent.children.map(link => link.dataset.navPage), ["index", "planering", "marken"]);
+});
+
+test("navigation group is closed by default on narrow screens", () => {
+    const menu = makeMenu(["index", "marken", "aktiviteter"]);
+    const nav = loadNavPreferences(
+        JSON.stringify(["index", "marken", "aktiviteter"]),
+        "admin",
+        true,
+        true,
+        null,
+        null,
+        [],
+        [menu],
+        true
+    );
+    nav.applyNavVisibility("admin");
+
+    assert.equal(menu.navigation.open, false);
+});
+
+test("navigation group stays open by default on wide screens", () => {
+    const menu = makeMenu(["index", "marken", "aktiviteter"]);
+    const nav = loadNavPreferences(
+        JSON.stringify(["index", "marken", "aktiviteter"]),
+        "admin",
+        true,
+        true,
+        null,
+        null,
+        [],
+        [menu],
+        false
+    );
+    nav.applyNavVisibility("admin");
+
+    assert.equal(menu.navigation.open, true);
 });
 
 test("menu groups show every allowed page independently of the visible tabs", () => {

@@ -140,12 +140,16 @@
         });
     }
 
+    function isNarrowNavigation() {
+        return Boolean(window.matchMedia?.("(max-width: 600px)").matches);
+    }
+
     function applyMenuVisibility(allowed) {
         const positions = new Map(getPageOrder().map((id, index) => [id, index]));
         document.querySelectorAll(".site-menu-dropdown, .planning-actions-dropdown").forEach(menu => {
             const navigation = menu.querySelector(".site-menu-section");
             if (!navigation || !navigation.querySelector("[data-nav-page]")) return;
-            navigation.open = true;
+            navigation.open = !isNarrowNavigation();
             const navigationLabel = navigation.querySelector("summary");
             if (navigationLabel) navigationLabel.textContent = "Navigering";
             const groups = MENU_GROUPS.map(definition => {
@@ -386,4 +390,14 @@
         applyNavVisibility,
         openPreferencesDialog
     };
+
+    const narrowNavigationMedia = window.matchMedia?.("(max-width: 600px)");
+    narrowNavigationMedia?.addEventListener?.("change", event => {
+        document.querySelectorAll(".site-menu-dropdown, .planning-actions-dropdown").forEach(menu => {
+            const navigation = menu.querySelector(".site-menu-section");
+            if (navigation?.querySelector("[data-nav-page]")) {
+                navigation.open = !event.matches;
+            }
+        });
+    });
 })();
