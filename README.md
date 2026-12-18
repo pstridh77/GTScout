@@ -39,6 +39,8 @@ Inloggningen gäller hela applikationen på samma webbplats och återställs nä
 
 I administrationen visas användare som väntar på kårtilldelning överst. Övriga användare grupperas efter roll i grupper som är ihopfällda från början; systemadministratörer utan kår visas bland administratörerna.
 
+Overifierade e-postadresser markeras i användarlistan. Efter en varning kan administratören bekräfta adressen utan verifieringsmejl; detta bevisar inte att användaren äger adressen. Kåradministratörer kan bekräfta konton i den egna kåren och otilldelade konton som ansökt till den. Andra otilldelade konton måste först tilldelas kåren; systemadministratörer kan bekräfta alla konton. Kör den uppdaterade [db/schema.sql](db/schema.sql) och distribuera Supabase Edge Function `confirm-user-email` i varje miljö, exempelvis med `supabase functions deploy confirm-user-email --project-ref PROJEKTREF`. Funktionen använder Supabases servermiljös `SUPABASE_SERVICE_ROLE_KEY`; den nyckeln får aldrig läggas i klienten. En bekräftelse loggas i funktionens serverlogg med administratörens och användarens ID.
+
 Märkesanteckningar som skrivs som oinloggad gäst sparas i webbläsaren och finns kvar när du byter modul eller laddar om sidan. Att en sida startar utan inloggad session rensar inte lokala data.
 
 Märkningen **Lokal** visas bara för en befintlig anteckning som ännu inte sparats i databasen. Märkeskort och öppna märkesdialoger uppdateras direkt när en anteckning sparas, tas bort, synkas eller raderas vid utloggning. Ändringar från en annan flik uppdaterar också märkningen.

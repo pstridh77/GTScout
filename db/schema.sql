@@ -244,6 +244,32 @@ $$;
 revoke all on function public.delete_user_by_admin(uuid) from public;
 grant execute on function public.delete_user_by_admin(uuid) to authenticated;
 
+-- Endast administratörer får se verifieringsstatus för profiler de kan hantera.
+create or replace function public.admin_email_confirmation_status()
+returns table (user_id uuid, auth_email text, email_confirmed boolean)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    if auth.uid() is null or public.current_user_role() <> 'admin' then
+        raise exception 'Endast administratörer kan se verifieringsstatus.';
+    end if;
+
+    return query
+    select p.id, u.email::text, u.email_confirmed_at is not null
+    from public.profiles p
+    join auth.users u on u.id = p.id
+    where public.current_user_is_system_admin()
+       or p.kar_id is null
+       or p.kar_id = public.current_user_kar_id()
+       or p.requested_kar_id = public.current_user_kar_id();
+end;
+$$;
+
+revoke all on function public.admin_email_confirmation_status() from public, anon;
+grant execute on function public.admin_email_confirmation_status() to authenticated;
+
 -- ── Planeringar ──────────────────────────────────────────────────────────────
 -- Varje planering sparas som ett JSON-dokument så att klientens datamodell kan
 -- utvecklas utan schemaändringar. Kolumnerna utanför data är till för filtrering.

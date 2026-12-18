@@ -1809,6 +1809,10 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     align-self: start;
 }
 
+.admin-row--user .admin-row-actions {
+    flex-wrap: wrap;
+}
+
 .admin-permissions {
     display: flex;
     align-items: center;

@@ -19,6 +19,9 @@
     let karPlanningSettings = new Map();
     let planningSettingsError = "";
     let renderedUsersContext = "";
+    let emailConfirmationStatus = new Map();
+    let emailConfirmationStatusError = "";
+    let dataRevision = 0;
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient() || null;
@@ -67,27 +70,34 @@
 
     /* ── Data ────────────────────────────────────────────────────────────── */
 
-    async function loadData() {
+    async function loadData(isCurrent) {
         const db = client();
-        if (!db) return;
+        if (!db) throw new Error("Databaskoppling saknas.");
 
-        const [karResult, profileResult, settingResult, templateResult] = await Promise.all([
+        const [karResult, profileResult, settingResult, templateResult, emailResult] = await Promise.all([
             selectKarer(db),
             db.from("profiles").select("id, email, full_name, role, scout_read, scout_write, kar_id, requested_kar_id").order("email"),
             db.from("kar").select("id, default_planning_template"),
-            loadPlanningTemplateNames()
+            loadPlanningTemplateNames(),
+            db.rpc("admin_email_confirmation_status")
         ]);
 
         if (karResult.error) throw karResult.error;
         if (profileResult.error) throw profileResult.error;
+        if (!isCurrent()) return false;
 
         karer = karResult.data || [];
         profiles = profileResult.data || [];
+        emailConfirmationStatus = new Map((emailResult.data || []).map(row => [row.user_id, row]));
+        emailConfirmationStatusError = emailResult.error
+            ? "E-postens verifieringsstatus kunde inte hämtas. Kontrollera anslutningen och kör den uppdaterade db/schema.sql."
+            : "";
         planningTemplateNames = templateResult.names;
         karPlanningSettings = new Map((settingResult.data || []).map(row => [row.id, row.default_planning_template]));
         planningSettingsError = settingResult.error
             ? "Kunde inte hämta kårernas standardplaneringar. Kontrollera anslutningen och kör den uppdaterade db/schema.sql."
             : templateResult.error;
+        return true;
     }
 
     async function loadPlanningTemplateNames() {
@@ -311,6 +321,62 @@
         await refresh("Användaren togs bort.");
     }
 
+    async function confirmUserEmail(id, button) {
+        const profile = profiles.find(item => item.id === id);
+        const status = emailConfirmationStatus.get(id);
+        const currentAuth = auth();
+        const db = client();
+        const state = currentAuth?.getState?.();
+        const userId = currentAuth?.getUser?.()?.id;
+        const karId = state?.karId || null;
+        const allowed = currentAuth?.isAdmin?.() && profile && (
+            !karId || profile.kar_id === karId
+            || (!profile.kar_id && profile.role !== "admin" && profile.requested_kar_id === karId)
+        );
+        if (!db || !userId || !allowed || status?.email_confirmed !== false || !status.auth_email) {
+            setMessage("E-postadressen kan inte bekräftas med den aktuella inloggningen eller statusen.", true);
+            return;
+        }
+        if (!window.confirm(`Bekräfta e-postadressen ${status.auth_email}?\n\nDetta kringgår e-postverifieringen och kontrollerar inte vem som äger adressen. Kontot kan sedan logga in utan att öppna verifieringsmejlet. Fortsätt bara om du litar på användaren.`)) return;
+        const guard = () => client() === db && auth()?.getUser()?.id === userId
+            && auth()?.isAdmin?.() && (auth()?.getState()?.karId || null) === karId;
+        button.disabled = true;
+        try {
+            await window.GTScoutSyncRetry.withRetry(async () => {
+                if (!guard()) throw new Error("Inloggningen eller kåren har ändrats.");
+                const { data, error } = await db.functions.invoke("confirm-user-email", {
+                    body: { userId: id, email: status.auth_email }
+                });
+                if (error) {
+                    let message = error.message || "E-postadressen kunde inte bekräftas.";
+                    if (error.context?.headers?.get("content-type")?.includes("application/json")) {
+                        try {
+                            const details = await error.context.json();
+                            if (typeof details?.error === "string") message = details.error;
+                        } catch (parseError) {
+                            console.error("Kunde inte läsa felet från e-postbekräftelsen", parseError);
+                        }
+                    }
+                    throw new Error(message);
+                }
+                if (data?.confirmed !== true) throw new Error("Servern bekräftade inte att e-postadressen uppdaterades.");
+            }, guard);
+            if (!guard()) return;
+            status.email_confirmed = true;
+            const label = button.closest("[data-profile-row]")?.querySelector("[data-email-confirmation-status]");
+            if (label) label.textContent = "E-post bekräftad";
+            button.remove();
+            setMessage("E-postadressen är bekräftad.", false);
+        } catch (error) {
+            if (guard()) {
+                button.disabled = false;
+                setMessage(error.message || "E-postadressen kunde inte bekräftas.", true);
+            } else {
+                console.warn("E-postbekräftelsen avbröts efter ändrad inloggning eller kår.", error);
+            }
+        }
+    }
+
     /* ── Rendering ───────────────────────────────────────────────────────── */
 
     // Admin utan egen kår är systemadmin och hanterar alla kårer.
@@ -382,6 +448,11 @@
             const isOwnProfile = profile.id === ownUserId;
             // Systemadmins syns för kårens admin men får bara ses, inte redigeras.
             const readOnly = isProfileSystemAdmin && !viewerIsSystemAdmin;
+            const emailStatus = emailConfirmationStatus.get(profile.id);
+            const unconfirmed = emailStatus?.email_confirmed === false;
+            const canConfirmEmail = !readOnly
+                && (viewerIsSystemAdmin || profile.kar_id === ownKarId
+                    || (!profile.kar_id && profile.role !== "admin" && profile.requested_kar_id === ownKarId));
             const nameSpan = `
                 <span class="admin-user-name">
                     ${escapeHtml(profile.email)}
@@ -390,6 +461,10 @@
                         ? `<small class="admin-user-request">Ansöker om ${escapeHtml(karName(profile.requested_kar_id))}</small>`
                         : ""}
                     ${isProfileSystemAdmin ? `<small class="admin-user-request">Systemadmin</small>` : ""}
+                    ${unconfirmed ? `<small class="admin-user-request" data-email-confirmation-status>E-post inte verifierad${emailStatus.auth_email && emailStatus.auth_email !== profile.email ? `: ${escapeHtml(emailStatus.auth_email)}` : ""}</small>` : ""}
+                    ${unconfirmed && !emailStatus.auth_email ? `<small class="admin-user-request">Kontot saknar e-postadress för inloggning.</small>` : ""}
+                    ${unconfirmed && emailStatus.auth_email && !canConfirmEmail ? `<small class="admin-user-request">${isProfileSystemAdmin ? "Endast systemadministratörer kan bekräfta kontot." : (!profile.kar_id ? "Tilldela först användaren till din kår, eller kontakta en systemadministratör." : "Endast användarens kåradministratör eller en systemadministratör kan bekräfta kontot.")}</small>` : ""}
+                    ${!emailConfirmationStatusError && !emailStatus ? `<small class="admin-user-request">E-poststatus kunde inte hämtas.</small>` : ""}
                 </span>`;
 
             if (readOnly) {
@@ -422,6 +497,7 @@
                     <label class="admin-permission"><input type="checkbox" data-field="scout-access" title="Ger läs- och skrivåtkomst till scoutregistret" ${profile.scout_read || profile.scout_write || profile.role === "admin" ? "checked" : ""} ${profile.role === "gast" ? "disabled" : ""}> Scouter</label>
                 </span>
                 <span class="admin-row-actions">
+                    ${unconfirmed && emailStatus.auth_email && canConfirmEmail ? `<button class="btn-secondary" type="button" data-action="confirm-email" data-id="${escapeHtml(profile.id)}">Bekräfta e-post</button>` : ""}
                     <button class="btn-secondary" type="button" data-action="save-profile" data-id="${escapeHtml(profile.id)}" disabled>Spara</button>
                     ${viewerIsSystemAdmin || profile.kar_id === ownKarId
                         ? `<button class="arrangement-delete-icon" type="button" data-action="delete-profile" data-id="${escapeHtml(profile.id)}" aria-label="Ta bort ${escapeHtml(profile.email)}" title="Ta bort användare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v7h2v-7H9Zm4 0v7h2v-7h-2Z"/></svg></button>`
@@ -438,7 +514,7 @@
             { value: "admin", label: "Administratörer" },
             { value: "other", label: "Övriga" }
         ];
-        list.innerHTML = (pending.length ? `
+        list.innerHTML = (emailConfirmationStatusError ? `<p class="auth-message--error" role="alert">${escapeHtml(emailConfirmationStatusError)}</p>` : "") + (pending.length ? `
             <section class="admin-user-pending" aria-labelledby="adminPendingUsersTitle">
                 <h4 id="adminPendingUsersTitle">Väntar på tilldelning (${pending.length})</h4>
                 <div class="admin-list">${pending.map(renderUser).join("")}</div>
@@ -476,6 +552,7 @@
         if (!button) return;
         if (button.dataset.action === "save-profile") saveProfile(button.dataset.id);
         if (button.dataset.action === "delete-profile") deleteProfile(button.dataset.id);
+        if (button.dataset.action === "confirm-email") confirmUserEmail(button.dataset.id, button);
     }
 
     function onUserListChange(event) {
@@ -492,13 +569,21 @@
     }
 
     async function refresh(message) {
+        const revision = ++dataRevision;
+        const db = client();
+        const userId = auth()?.getUser()?.id;
+        const karId = auth()?.getState()?.karId || null;
+        const isCurrent = () => revision === dataRevision && client() === db
+            && auth()?.isAdmin?.() && auth()?.getUser()?.id === userId
+            && (auth()?.getState()?.karId || null) === karId;
         try {
-            await loadData();
+            if (!await loadData(isCurrent) || !isCurrent()) return;
             renderKarer();
             renderUsers();
             setMessage(message || "", false);
         } catch (error) {
-            setMessage(error.message || "Kunde inte hämta data.", true);
+            if (isCurrent()) setMessage(error.message || "Kunde inte hämta data.", true);
+            else console.warn("Hämtning av administrationsdata avbröts efter ändrad inloggning eller kår.", error);
         }
     }
 
@@ -512,7 +597,10 @@
         const isAdmin = state.role === "admin";
         content.classList.toggle("hidden", state.loading || !isAdmin);
         denied.classList.toggle("hidden", state.loading || isAdmin);
-        if (state.loading || !isAdmin) return;
+        if (state.loading || !isAdmin) {
+            dataRevision++;
+            return;
+        }
 
         setMessage("Hämtar data...", false);
         await refresh("");

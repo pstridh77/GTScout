@@ -33,6 +33,7 @@ function setup() {
         }[char])),
         karName: () => "Testkår",
         karer: [{ id: "kar-1", namn: "Testkår" }], profiles,
+        emailConfirmationStatus: new Map(), emailConfirmationStatusError: "",
         ROLE_OPTIONS: [{ value: "gast", label: "Gäst" }, { value: "ledare", label: "Ledare" }, { value: "admin", label: "Admin" }],
         renderedUsersContext: ""
     });
@@ -80,4 +81,33 @@ test("a newly assigned user moves into their collapsed role group", () => {
     const guestGroup = list.innerHTML.slice(list.innerHTML.indexOf('data-user-role="gast"'));
     assert.match(guestGroup, /Gäster \(2\)/);
     assert.match(guestGroup, /pending@example\.test/);
+});
+
+test("unverified emails are identified and only eligible accounts get the confirm button", () => {
+    const { context, list, profiles } = setup();
+    profiles.push({ id: "other", email: "other@example.test", role: "gast", kar_id: null });
+    context.emailConfirmationStatus = new Map([
+        ["pending", { auth_email: "pending@example.test", email_confirmed: false }],
+        ["guest", { auth_email: "changed@example.test", email_confirmed: false }],
+        ["other", { auth_email: "other@example.test", email_confirmed: false }],
+        ["system", { auth_email: "system@example.test", email_confirmed: false }],
+        ["leader", { auth_email: "leader@example.test", email_confirmed: true }]
+    ]);
+    context.renderUsers();
+    const pending = list.innerHTML.slice(0, list.innerHTML.indexOf('data-user-role="gast"'));
+    assert.match(pending, /E-post inte verifierad/);
+    assert.match(pending, /data-action="confirm-email" data-id="pending"/);
+    assert.doesNotMatch(pending, /data-action="confirm-email" data-id="other"/);
+    assert.match(list.innerHTML, /E-post inte verifierad: changed@example\.test/);
+    assert.match(list.innerHTML, /data-action="confirm-email" data-id="guest"/);
+    assert.doesNotMatch(list.innerHTML, /data-action="confirm-email" data-id="system"/);
+    assert.doesNotMatch(list.innerHTML, /data-action="confirm-email" data-id="leader"/);
+});
+
+test("unknown verification status is shown as an error without confirmation controls", () => {
+    const { context, list } = setup();
+    context.emailConfirmationStatusError = "E-poststatus kunde inte hämtas.";
+    context.renderUsers();
+    assert.match(list.innerHTML, /role="alert">E-poststatus kunde inte hämtas/);
+    assert.doesNotMatch(list.innerHTML, /data-action="confirm-email"/);
 });
