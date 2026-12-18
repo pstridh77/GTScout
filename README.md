@@ -9,6 +9,7 @@ Projektet innehåller:
 - Filtrering
 - Progression
 - Ledarstöd
+- Ledardokument
 - Aktivitetsbibliotek
 - Lägerbål med sånger
 - Terminsplanering
@@ -52,11 +53,21 @@ Kör regressionstesterna med Node.js: `node --test tests/auth-sync.test.js`. Tes
 
 Dialogerna och deras val testas med `node --test tests/local-changes-dialog.test.js tests/auth-sync.test.js tests/arshjul-sync.test.js tests/kokbok-sync.test.js`.
 
+## Ledardokument
+
+**Ledardokument** är en kårspecifik bokhylla med länkar till brev, dokument och bilagor. Endast inloggade ledare och administratörer i den egna kåren kan läsa länkarna. Administratören lägger till och redigerar dem direkt på sidan **Ledardokument** och kan valfritt ladda upp en omslagsbild (JPEG, PNG eller WebP, högst 5 MB). Omslagsbilderna lagras i en privat Supabase Storage-bucket och visas med tidsbegränsade länkar. Själva dokumenten ligger kvar i Teams, så Teams-behörigheten måste också begränsas till rätt personer.
+
+Administratören anger namn och typ och väljer en befintlig kategori eller skriver en ny för varje dokument. Kategorierna på dokumentsidan kan fällas ihop. Med **Sortera** kan administratören flytta kategorier, dokument och bilagor med pilarna; ordningen sparas för hela kåren. En systemadministratör utan egen kår väljer först vilken kår som ska hanteras.
+
+En bilaga kopplas till ett dokument i samma kår och visas i en ihopfälld bilagelista under dokumentet, i dokumentets kategori. Bilagornas namn syns även när listan är ihopfälld. Bilagorna kan sorteras var för sig under dokumentet. Befintliga bilagor utan koppling visas under **Bilagor utan dokument** och kan kopplas genom redigering. Om ett dokument tas bort behålls dess bilagor utan koppling.
+
+Kör eller kör om [db/leader-documents.sql](db/leader-documents.sql) efter [db/schema.sql](db/schema.sql) i varje Supabase-miljö. Skriptet uppdaterar äldre dokumenttyper och deras sparade sortering, skapar den privata lagringsbucketen och sätter åtkomstregler för länkar och omslagsbilder. Row Level Security skyddar dem per kår; sidans meny och inloggningskontroll är inte den enda åtkomstspärren.
+
 ## Kårens säkerhetskopia
 
 En inloggad administratör med kårtillhörighet kan under **Administration → Kårens säkerhetskopia** exportera kårens databasuppgifter och uppladdade märkesbilder till en JSON-fil. Backupen innehåller bland annat scouter och privata planeringar: filen är inte krypterad och ska förvaras säkert. Kontrollera att nedladdningen verkligen har slutförts. Saknas en märkesbild avbryts exporten.
 
-Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
+Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/leader-documents.sql](db/leader-documents.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
 
 För återställning skapar en systemadministratör först en kår och ett administratörskonto i den nya miljön. Logga in som den kåradministratören, välj backupfilen och granska sammanställningen. Målkåren måste vara tom. Kårens befintliga namn, ort och koordinater behålls; uppgifterna i backupen visas som källa men ersätter dem inte. Den importerande administratören blir ägare till planeringarna; tidigare skapare och registrerare återställs inte. Delningstoken tas bort, så nya delningslänkar måste skapas.
 

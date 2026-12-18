@@ -20,6 +20,7 @@
         { id: "lagerbal", label: "Lägerbål", description: "Sånger att sjunga tillsammans vid lägerbålet.", href: "lagerbal.html", icon: '<img src="images/marken/elda.png" alt="">' },
         { id: "kokbok", label: "Recept", description: "Kårens kokbok med skalbara recept.", href: "kokbok.html", icon: '<img src="images/marken/matettan.png" alt="">' },
         { id: "utvecklingstrappa", label: "Utvecklingstrappa", description: "Utvecklingstrappan för scouter.", href: "utvecklingstrappa.html", icon: '<img src="images/marken/budgetera.png" alt="">' },
+        { id: "ledardokument", label: "Ledardokument", description: "Brev, handböcker och viktigt stöd för ledare.", href: "ledardokument.html", icon: '<img src="images/marken/overlevnad.png" alt="">' },
         { id: "planering", label: "Planeringar", description: "Terminsplaneringar med möten och märken.", href: "planering.html", icon: '<img src="images/marken/karta.png" alt="">' },
         { id: "arrangemang", label: "Arrangemang", description: "Hajker, övernattningar och läger.", href: "arrangemang.html", icon: '<img src="images/marken/bygga_permanent.png" alt="">' },
         { id: "arshjul", label: "Årshjul", description: "Årshjulet med återkommande händelser.", href: "arshjul.html", icon: '<img src="images/marken/hallbarhet.png" alt="">' },

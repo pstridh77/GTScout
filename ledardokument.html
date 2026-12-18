@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ledardokument – GTScout</title>
+    <link rel="icon" type="image/png" href="images/marken/overlevnad.png">
+    <link rel="stylesheet" href="css/style.css">
+    <script src="js/supabase-config.js"></script>
+    <script src="js/supabase-config.local.js"></script>
+    <script src="js/auth.js"></script>
+</head>
+<body>
+    <header class="site-header site-header--planning">
+        <div class="utility-bar"><span class="utility-spacer" aria-hidden="true"></span><nav class="utility-nav" aria-label="Externa länkar"><a href="https://www.scouterna.se/" target="_blank" rel="noreferrer">Scouterna</a><a href="https://www.scoutnet.se/" target="_blank" rel="noreferrer">Scoutnet</a><a href="https://www.scoutshop.se/" target="_blank" rel="noreferrer">Scoutshop</a></nav><div id="authArea" class="auth-area"></div><script>window.GTScoutAuth?.renderPreview();</script></div>
+        <div class="header-main">
+            <a class="site-brand" href="index.html" aria-label="Gullbrandstorps scoutkår"><img src="images/icons/GTorp_banner.png" alt="Gullbrandstorps Scoutkår" class="site-brand-banner"></a>
+            <nav class="main-nav" aria-label="Huvudnavigation"><a href="index.html" class="nav-link" data-nav-page="index">Start</a><a href="marken.html" class="nav-link" data-nav-page="marken">Märken</a><a href="aktiviteter.html" class="nav-link" data-nav-page="aktiviteter">Aktiviteter</a><a href="lagerbal.html" class="nav-link" data-nav-page="lagerbal">Lägerbål</a><a href="kokbok.html" class="nav-link" data-nav-page="kokbok">Recept</a><a href="utvecklingstrappa.html" class="nav-link" data-nav-page="utvecklingstrappa">Utvecklingstrappa</a><a href="planering.html" class="nav-link" data-nav-page="planering">Planeringar</a><a href="arrangemang.html" class="nav-link" data-nav-page="arrangemang">Arrangemang</a><a href="arshjul.html" class="nav-link" data-nav-page="arshjul">Årshjul</a><a href="scouter.html" class="nav-link" data-nav-page="scouter" data-scout-navigation>Scouter</a><a href="admin.html" class="nav-link hidden" data-nav-page="admin" data-admin-panel>Administration</a></nav>
+            <div class="library-header-actions">
+                <div class="planning-actions-menu">
+                    <button id="planningActionsBtn" class="header-menu-button" type="button" aria-label="Meny" aria-expanded="false" aria-controls="planningActionsDropdown" title="Meny"><span></span><span></span><span></span></button>
+                    <div id="planningActionsDropdown" class="planning-actions-dropdown hidden" role="menu">
+                        <a href="index.html" class="site-menu-item" data-nav-page="index" role="menuitem">Start</a>
+                        <details class="site-menu-section"><summary class="planning-menu-section-label">Sidor</summary><a href="marken.html" class="site-menu-item" data-nav-page="marken" role="menuitem">Märken</a><a href="aktiviteter.html" class="site-menu-item" data-nav-page="aktiviteter" role="menuitem">Aktiviteter</a><a href="lagerbal.html" class="site-menu-item" data-nav-page="lagerbal" role="menuitem">Lägerbål</a><a href="kokbok.html" class="site-menu-item" data-nav-page="kokbok" role="menuitem">Recept</a><a href="utvecklingstrappa.html" class="site-menu-item" data-nav-page="utvecklingstrappa" role="menuitem">Utvecklingstrappa</a><a href="planering.html" class="site-menu-item" data-nav-page="planering" role="menuitem">Planeringar</a><a href="arrangemang.html" class="site-menu-item" data-nav-page="arrangemang" role="menuitem">Arrangemang</a><a href="arshjul.html" class="site-menu-item" data-nav-page="arshjul" role="menuitem">Årshjul</a><a href="scouter.html" class="site-menu-item" data-nav-page="scouter" role="menuitem" data-scout-navigation>Scouter</a><a href="admin.html" class="site-menu-item" data-nav-page="admin" role="menuitem" data-admin-panel>Administration</a></details>
+                        <details class="site-menu-section">
+                            <summary class="planning-menu-section-label">Visa</summary>
+                            <button id="leaderDocumentsCollapseAllMenu" class="planning-menu-item section-collapse-menu-item" type="button" role="menuitem" aria-expanded="true" disabled>Fäll ihop alla dokumentgrupper</button>
+                        </details>
+                        <div class="planning-menu-divider" role="separator"></div>
+                        <div class="site-menu-environment-note database-environment"></div>
+                        <div class="site-menu-version-note"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <main id="leaderDocumentsAccess" class="leader-documents-access hidden" aria-live="polite">
+        <div class="leader-documents-access-card">
+            <span class="leader-documents-lock" aria-hidden="true">✦</span>
+            <h1>Ledardokument</h1>
+            <p id="leaderDocumentsAccessMessage">Kontrollerar behörighet …</p>
+            <button id="leaderDocumentsLogin" class="btn-primary hidden" type="button">Logga in</button>
+        </div>
+    </main>
+
+    <main id="leaderDocumentsPage" class="leader-documents-page hidden">
+        <section class="page-hero leader-documents-intro" aria-labelledby="leaderDocumentsTitle">
+            <div>
+                <p class="page-kicker">Ledarstöd</p>
+                <h1 id="leaderDocumentsTitle">Ledardokument</h1>
+                <p>Brev, handböcker och viktigt stöd för ledare i kåren.</p>
+            </div>
+            <div id="leaderDocumentsAdminActions" class="page-hero-actions hidden">
+                <button id="leaderDocumentsSort" class="btn-secondary" type="button">Sortera</button>
+                <button id="leaderDocumentsAdd" class="btn-primary" type="button">+ Lägg till dokument</button>
+            </div>
+        </section>
+        <div id="leaderDocumentsAdminSection" class="hidden">
+            <label class="modal-field hidden leader-document-kar-field" id="leaderDocumentKarField">
+                <span>Kår</span>
+                <select id="leaderDocumentKar"></select>
+            </label>
+            <p id="leaderDocumentAdminStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+
+            <div id="leaderDocumentFormModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="leaderDocumentFormTitle">
+                <div class="modal-content modal-content--wide leader-document-dialog">
+                    <button id="leaderDocumentFormClose" class="close-popup" type="button" aria-label="Stäng">&times;</button>
+                    <h2 id="leaderDocumentFormTitle">Lägg till dokument</h2>
+                    <p class="auth-note">Lägg till en länk till kårens dokument i Teams.</p>
+                    <form id="leaderDocumentForm" class="leader-document-admin-form">
+                        <input id="leaderDocumentId" type="hidden">
+                        <label class="modal-field">
+                            <span>Dokumenttyp</span>
+                            <select id="leaderDocumentKind" required>
+                                <option value="brev">Brev</option>
+                                <option value="dokument">Dokument</option>
+                                <option value="bilaga">Bilaga</option>
+                            </select>
+                        </label>
+                        <label class="modal-field" id="leaderDocumentTitleField">
+                            <span>Dokumentets namn</span>
+                            <input id="leaderDocumentTitle" type="text" maxlength="120" required placeholder="T.ex. Ledarpolicy">
+                        </label>
+                        <label class="modal-field hidden" id="leaderDocumentParentField">
+                            <span>Bilaga till</span>
+                            <select id="leaderDocumentParent"><option value="">Välj dokument</option></select>
+                            <small class="modal-field-hint">Bilagan visas under dokumentet. Skapa ett dokument först om listan är tom.</small>
+                        </label>
+                        <label class="modal-field">
+                            <span>Teams-länk</span>
+                            <input id="leaderDocumentUrl" type="url" required placeholder="https://...">
+                        </label>
+                        <label class="modal-field" id="leaderDocumentGroupField">
+                            <span>Kategori</span>
+                            <input id="leaderDocumentGroup" type="text" maxlength="80" list="leaderDocumentGroups" required placeholder="Välj eller skriv en kategori">
+                            <datalist id="leaderDocumentGroups"></datalist>
+                            <small class="modal-field-hint">Kategorier visas som grupper på ledardokumentssidan.</small>
+                        </label>
+                        <label class="modal-field">
+                            <span>Kort beskrivning <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
+                            <input id="leaderDocumentDescription" type="text" maxlength="240" placeholder="Kort hjälptext">
+                        </label>
+                        <label class="modal-field">
+                            <span>Omslagsbild <small class="modal-field-hint modal-field-hint--inline">Valfritt</small></span>
+                            <input id="leaderDocumentCover" type="file" accept="image/jpeg,image/png,image/webp">
+                            <small class="modal-field-hint">JPEG, PNG eller WebP · högst 5 MB</small>
+                        </label>
+                        <div id="leaderDocumentCoverPreview" class="leader-document-cover-preview hidden">
+                            <img id="leaderDocumentCoverPreviewImage" alt="Förhandsvisning av omslagsbild">
+                            <span id="leaderDocumentCoverPreviewName"></span>
+                        </div>
+                        <label class="leader-document-cover-remove hidden" id="leaderDocumentCoverRemoveField">
+                            <input id="leaderDocumentCoverRemove" type="checkbox">
+                            <span>Ta bort befintlig omslagsbild</span>
+                        </label>
+                        <div class="leader-document-admin-actions">
+                            <button id="leaderDocumentDelete" class="btn-danger hidden" type="button">Ta bort</button>
+                            <div class="leader-document-admin-primary-actions">
+                                <button id="leaderDocumentCancel" class="btn-secondary" type="button">Avbryt</button>
+                                <button id="leaderDocumentSubmit" class="btn-primary" type="submit">Lägg till länk</button>
+                            </div>
+                        </div>
+                    </form>
+                    <p id="leaderDocumentFormStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+                </div>
+            </div>
+            <div id="leaderDocumentSortModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="leaderDocumentSortTitle">
+                <div class="modal-content modal-content--wide leader-document-dialog">
+                    <button id="leaderDocumentSortClose" class="close-popup" type="button" aria-label="Stäng">&times;</button>
+                    <h2 id="leaderDocumentSortTitle">Sortera dokument</h2>
+                    <p class="auth-note">Flytta kategorier, dokument och bilagor med pilarna. Ordningen sparas för hela kåren.</p>
+                    <p id="leaderDocumentSortStatus" class="auth-message hidden" role="status" aria-live="polite"></p>
+                    <div id="leaderDocumentAdminList" class="admin-list"></div>
+                </div>
+            </div>
+        </div>
+        <p id="leaderDocumentsStatus" class="leader-documents-status hidden" role="status" aria-live="polite"></p>
+        <div class="section-collapse-controls"><button id="leaderDocumentsCollapseAll" class="section-collapse-toggle" type="button" aria-expanded="true" disabled>Fäll ihop alla dokumentgrupper</button></div>
+        <section id="leaderDocumentsBooks" class="leader-documents-groups" aria-label="Kårens dokument"></section>
+    </main>
+
+    <footer class="site-footer" aria-label="Sidfot och version"><div class="site-footer-content"><span class="site-footer-title">GTScout</span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-version"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="site-footer-build"></span><span class="site-footer-dot" aria-hidden="true">•</span><span class="database-environment"></span></div></footer>
+    <script src="js/sync-retry.js"></script>
+    <script src="js/nav-preferences.js"></script>
+    <script src="js/version.js"></script>
+    <script src="js/header-controls.js"></script>
+    <script src="js/leader-documents-order.js"></script>
+    <script src="js/leader-documents.js"></script>
+    <script src="js/leader-documents-admin.js"></script>
+</body>
+</html>
