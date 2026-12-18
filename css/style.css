@@ -5050,7 +5050,7 @@ select:focus {
 
 .level-row-cards {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 420px));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(420px, (100% - 12px) / 2)), 1fr));
     align-items: flex-start;
     gap: 12px;
 }
@@ -5537,7 +5537,7 @@ select:focus {
     display: flex;
     flex-direction: column;
     gap: 6px;
-    max-width: 420px;
+    min-width: 0;
     padding: 8px 10px;
     border-radius: 8px;
     background: #f1f5f9;

@@ -141,6 +141,11 @@ function normalizePlanningTerm(value) {
     return "Övrig";
 }
 
+function formatPlanningName(yearValue, termValue) {
+    const year = Number.parseInt(yearValue, 10);
+    return [Number.isFinite(year) ? String(year) : "", normalizePlanningTerm(termValue)].filter(Boolean).join(" ");
+}
+
 function stripPlanningYearPrefix(value) {
     return String(value ?? "").replace(/^\s*År\s+/i, "").trim();
 }
@@ -4486,17 +4491,31 @@ importPlanningInput.addEventListener("change", event => {
     if (file) importPlannings(file);
 });
 
+function updateNewGroupName() {
+    if (groupModal.dataset.editingGroupId) return;
+    const nameInput = document.getElementById("groupName");
+    if (nameInput.dataset.autoName !== undefined && nameInput.value !== nameInput.dataset.autoName) return;
+    const name = formatPlanningName(document.getElementById("groupYear").value, document.getElementById("groupTerm").value);
+    nameInput.value = name;
+    nameInput.dataset.autoName = name;
+}
+
+["input", "change"].forEach(event => document.getElementById("groupYear").addEventListener(event, updateNewGroupName));
+document.getElementById("groupTerm").addEventListener("change", updateNewGroupName);
+
 document.getElementById("addGroupBtn").addEventListener("click", () => {
     if (!canEditPlannings()) return;
     resetGroupModalState();
     document.getElementById("groupName").value = "";
+    delete document.getElementById("groupName").dataset.autoName;
     document.getElementById("groupYear").value = new Date().getFullYear();
     document.getElementById("groupTerm").value = "HT";
+    updateNewGroupName();
     document.getElementById("groupNote").value = "";
     const willBeLocal = Boolean(window.GTScoutAuth?.isOnline?.() && !window.GTScoutPlanningSync?.canWrite?.());
     document.getElementById("groupLocalNotice").classList.toggle("hidden", !willBeLocal);
     groupModal.classList.remove("hidden");
-    document.getElementById("groupName").focus();
+    document.getElementById("groupYear").focus();
 });
 document.getElementById("closeGroupModal").addEventListener("click", () => {
     groupModal.classList.add("hidden");
@@ -4611,10 +4630,7 @@ document.getElementById("saveGroupBtn").addEventListener("click", () => {
     const yearValue = document.getElementById("groupYear").value.trim();
     const termValue = normalizePlanningTerm(document.getElementById("groupTerm").value);
     const noteValue = document.getElementById("groupNote").value.trim();
-    const resolvedName = name || [
-        Number.isFinite(Number.parseInt(yearValue, 10)) ? `${Number.parseInt(yearValue, 10)}` : "",
-        termValue
-    ].filter(Boolean).join(" ");
+    const resolvedName = name || formatPlanningName(yearValue, termValue);
     if (!resolvedName) {
         document.getElementById("groupName").focus();
         return;
