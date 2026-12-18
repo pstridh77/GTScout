@@ -135,7 +135,10 @@ let planningBadgeActivityKarFilter = "Alla";
 function normalizePlanningTerm(value) {
     const normalized = String(value ?? "").trim();
     if (!normalized) return "";
-    return /^(ht|vt)$/i.test(normalized) ? normalized.toUpperCase() : normalized;
+    if (/^vt$/i.test(normalized)) return "VT";
+    if (/^ht$/i.test(normalized)) return "HT";
+    if (/^övrig$/i.test(normalized)) return "Övrig";
+    return "Övrig";
 }
 
 function stripPlanningYearPrefix(value) {
@@ -2877,7 +2880,7 @@ function openGroupEditor(groupId) {
     sourceInfo.textContent = sourceLabel;
     sourceInfo.classList.toggle("hidden", !sourceLabel);
     document.getElementById("groupYear").value = Number.isFinite(getGroupYearValue(group)) ? getGroupYearValue(group) : "";
-    document.getElementById("groupTerm").value = getGroupTermValue(group) || "";
+    document.getElementById("groupTerm").value = getGroupTermValue(group) || "Övrig";
     document.getElementById("groupNote").value = typeof group.note === "string" ? group.note : "";
     document.getElementById("groupLevel").value = group.level || "Familjescouter";
 
