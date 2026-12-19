@@ -18,6 +18,16 @@ test("badge menu keeps the development ladder and target group view without the 
     assert.match(html, /id="showKarShirtGuideBtn"[^>]*>Märkesplacering<\/button>\s*<button[^>]*data-create-custom-badge/);
 });
 
+test("shirt guide explains the kår recommendation and links to Scouterna", () => {
+    const html = fs.readFileSync(path.join(__dirname, "..", "marken.html"), "utf8");
+    const dialog = html.match(/<dialog id="shirtGuideDialog"[\s\S]*?<\/dialog>/)?.[0];
+    assert.ok(dialog);
+    assert.match(dialog, /id="shirtGuideDialogTitle">Märkesplacering enligt kåren/);
+    assert.match(dialog, /Bilden visar kårens rekommendation/);
+    assert.match(dialog, /Scouterna har en egen rekommendation som kan skilja sig/);
+    assert.match(dialog, /href="https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\/"/);
+});
+
 test("catalogue badges have a recommended placement and the detail renderer links to Scouterna", () => {
     const badgesJson = fs.readFileSync(path.join(__dirname, "..", "data", "marken.json"), "utf8").replace(/^\uFEFF/, "");
     const badges = JSON.parse(badgesJson);
@@ -90,6 +100,40 @@ test("activity details open above the badge description", () => {
     loadFunctions(context, "function createActivityPopup() {", "const activityPopup = createActivityPopup();");
 
     assert.equal(context.createActivityPopup().style.zIndex, "1450");
+});
+
+test("badge details display the badge type for catalogue and custom badges", () => {
+    const body = {};
+    const button = { addEventListener() {} };
+    const popup = {
+        querySelector(selector) {
+            if (selector === ".popup-body") return body;
+            return ["#editBadgeNoteBtn", "#shareBadgeBtn", "#addBadgeToPlanningBtn"].includes(selector) ? button : null;
+        },
+        querySelectorAll: () => [],
+        classList: { remove() {} }
+    };
+    const context = vm.createContext({
+        popup, window: {}, activePopupBadge: null, badgeActivityKarFilter: "Alla",
+        escapeHtml: value => String(value).replace(/</g, "&lt;").replace(/>/g, "&gt;"),
+        getCategoryIconPaths: () => [], formatTargetGroups: () => "Alla",
+        getBadgePlannings: () => [], loadBadgeNotes: () => ({}), getActivitiesForBadge: () => [],
+        isActivityVisibleForKarFilter: () => true, renderBadgePlacement: () => ""
+    });
+    loadFunctions(context, "function showPopup(marke) {", 'window.addEventListener("storage"');
+    const badge = { id: "test", namn: "Test", kategori: "Friluftsliv", inledning: "Beskrivning" };
+    for (const [type, expected] of [
+        [{ Typ: "Intressemärke" }, "Intressemärke"],
+        [{ typ: "Eget <märke>", isCustom: true }, "Eget &lt;märke&gt;"],
+        [{}, "Intressemärke"]
+    ]) {
+        context.showPopup({ ...badge, ...type });
+        assert.ok(body.innerHTML.includes(`<span class="visually-hidden">Märkestyp: </span>${expected}</p>`));
+        assert.ok(body.innerHTML.indexOf('class="detail-image"') < body.innerHTML.indexOf('class="badge-detail-type"'));
+        assert.ok(body.innerHTML.indexOf('class="badge-detail-type"') < body.innerHTML.indexOf("<h2>Test</h2>"));
+        assert.ok(body.innerHTML.indexOf("<h2>Test</h2>") < body.innerHTML.indexOf('class="detail-introduction"'));
+        assert.ok(body.innerHTML.indexOf('class="detail-introduction"') < body.innerHTML.indexOf("<strong>Kategori:</strong>"));
+    }
 });
 
 for (const failure of [null, "http", "network"]) {

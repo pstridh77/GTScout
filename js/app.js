@@ -1838,18 +1838,12 @@ function showPopup(marke) {
 
     body.innerHTML = `
         ${isCustomBadge ? '<span class="activity-owner-badge activity-owner-badge--mine badge-popup-owner-badge">Min kår</span>' : ""}
-        <div class="detail-popup-top">
-            <div class="detail-popup-main">
-                <div class="detail-popup-header">
-                    <h2>${marke.namn}</h2>
-                    <button id="shareBadgeBtn" class="btn-secondary badge-share-icon-btn" type="button" aria-label="Dela märke" title="Dela märke"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M18,16.08C17.24,16.08 16.54,16.38 16,16.85L8.91,12.74C8.96,12.5 9,12.25 9,12C9,11.75 8.96,11.5 8.91,11.26L15.92,7.17C16.47,7.66 17.2,7.97 18,7.97C19.66,7.97 21,6.63 21,4.97C21,3.31 19.66,1.97 18,1.97C16.34,1.97 15,3.31 15,4.97C15,5.22 15.04,5.47 15.09,5.71L8.08,9.8C7.53,9.31 6.8,9 6,9C4.34,9 3,10.34 3,12C3,13.66 4.34,15 6,15C6.8,15 7.53,14.69 8.08,14.2L15.17,18.31C15.12,18.54 15,18.77 15,19C15,20.66 16.34,22 18,22C19.66,22 21,20.66 21,19C21,17.34 19.66,16.08 18,16.08Z" /></svg></button>
-                </div>
-                <div class="detail-image-row">
-                    <img
-                        src="${marke.bild}"
-                        alt="${marke.namn}"
-                        class="detail-image">
-                </div>
+        <div class="detail-popup-top badge-detail-top">
+            <div class="detail-image-row">
+                <img
+                    src="${marke.bild}"
+                    alt="${marke.namn}"
+                    class="detail-image">
             </div>
             ${categoryIcons.length > 0 ? `
                 <div class="detail-category-icons" aria-label="Målgrupper: ${targetGroups}">
@@ -1858,11 +1852,16 @@ function showPopup(marke) {
             ` : ""}
         </div>
 
+        <p class="badge-detail-type"><span class="visually-hidden">Märkestyp: </span>${escapeHtml(marke.Typ || marke.typ || "Intressemärke")}</p>
+        <div class="detail-popup-header">
+            <h2>${marke.namn}</h2>
+            <button id="shareBadgeBtn" class="btn-secondary badge-share-icon-btn" type="button" aria-label="Dela märke" title="Dela märke"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M18,16.08C17.24,16.08 16.54,16.38 16,16.85L8.91,12.74C8.96,12.5 9,12.25 9,12C9,11.75 8.96,11.5 8.91,11.26L15.92,7.17C16.47,7.66 17.2,7.97 18,7.97C19.66,7.97 21,6.63 21,4.97C21,3.31 19.66,1.97 18,1.97C16.34,1.97 15,3.31 15,4.97C15,5.22 15.04,5.47 15.09,5.71L8.08,9.8C7.53,9.31 6.8,9 6,9C4.34,9 3,10.34 3,12C3,13.66 4.34,15 6,15C6.8,15 7.53,14.69 8.08,14.2L15.17,18.31C15.12,18.54 15,18.77 15,19C15,20.66 16.34,22 18,22C19.66,22 21,20.66 21,19C21,17.34 19.66,16.08 18,16.08Z" /></svg></button>
+        </div>
         <div class="detail-text">
+            ${marke.inledning ? `<p class="detail-introduction">${formatCriterion(marke.inledning)}</p>` : ""}
             <div class="detail-category-row">
                 <p><strong>Kategori:</strong> ${marke.kategori}</p>
             </div>
-            ${marke.inledning ? `<p class="detail-introduction">${formatCriterion(marke.inledning)}</p>` : ""}
             
             ${criteriaList ? `
                 <div class="detail-criteria">
