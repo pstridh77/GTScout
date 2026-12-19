@@ -39,9 +39,19 @@ test("catalogue badges have a recommended placement and the detail renderer link
     assert.match(markup, /https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\//);
     assert.match(markup, /Kårer kan ha egna traditioner/);
     const karMarkup = context.renderBadgePlacement("Vänster ärm", "Kårens vänstra bröstficka", true);
-    assert.match(karMarkup, /Kårens placering:/);
+    assert.match(karMarkup, /Rekommenderad placering enligt kåren:/);
     assert.match(karMarkup, /Kårens vänstra bröstficka/);
+    assert.match(karMarkup, /Scouternas rekommendation skiljer sig: Vänster ärm/);
+    assert.match(karMarkup, /Se Scouternas placeringsguide/);
+    assert.ok(karMarkup.indexOf("Scouternas rekommendation skiljer sig")
+        < karMarkup.indexOf("Se Scouternas placeringsguide"));
     assert.match(karMarkup, /id="badgePlacementForm"/);
+    assert.match(karMarkup, /id="toggleBadgePlacementEditorBtn"/);
+    assert.match(karMarkup, /aria-label="Redigera kårens placering"/);
+    assert.doesNotMatch(karMarkup, /<details|<summary/);
+    const unsetKarMarkup = context.renderBadgePlacement("Vänster ärm", "", true);
+    assert.match(unsetKarMarkup, /id="toggleBadgePlacementEditorBtn"/);
+    assert.doesNotMatch(unsetKarMarkup, /Kårens placering:/);
     assert.doesNotMatch(context.renderBadgePlacement("Vänster ärm", "", false), /badgePlacementForm/);
     assert.match(context.renderBadgePlacement("", "", false, "offline"), /id="retryBadgePlacementBtn"/);
     assert.equal(context.renderBadgePlacement(""), "");

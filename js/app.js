@@ -341,27 +341,38 @@ function renderBadgePlacement(recommendedPlacement, karPlacement, canEditPlaceme
     return `
         <div class="badge-placement">
             ${recommendedPlacement ? `
-                <p><strong>Rekommenderad placering:</strong> ${escapeHtml(recommendedPlacement)}</p>
+                <p><strong>${karPlacement ? "Rekommenderad placering enligt kåren:" : "Rekommenderad placering:"}</strong> ${escapeHtml(karPlacement || recommendedPlacement)}</p>
+                <small>${karPlacement
+                    ? `Scouternas rekommendation skiljer sig: ${escapeHtml(recommendedPlacement)}.`
+                    : "Kårer kan ha egna traditioner för placering av märken."}</small>
                 <a href="https://www.scouterna.se/scout-ledare-kar/jag-ar-scout/marken-scoutskjorta/" target="_blank" rel="noopener noreferrer">Se Scouternas placeringsguide</a>
-                <small>Kårer kan ha egna traditioner för placering av märken.</small>
             ` : ""}
-            ${karPlacement ? `<p class="badge-placement-kar"><strong>Kårens placering:</strong> ${escapeHtml(karPlacement)}</p>` : ""}
+            ${karPlacement || canEditPlacement ? `
+                <div class="badge-placement-kar-row">
+                    ${karPlacement && !recommendedPlacement ? `<p class="badge-placement-kar"><strong>Rekommenderad placering enligt kåren:</strong> ${escapeHtml(karPlacement)}</p>` : ""}
+                    ${canEditPlacement ? `
+                        <button id="toggleBadgePlacementEditorBtn" class="badge-placement-edit-button" type="button"
+                            aria-label="${karPlacement ? "Redigera kårens placering" : "Ange kårens placering"}"
+                            title="${karPlacement ? "Redigera kårens placering" : "Ange kårens placering"}"
+                            aria-expanded="false" aria-controls="badgePlacementForm">
+                            <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zm17.71-10.04a1 1 0 0 0 0-1.42l-2.5-2.5a1 1 0 0 0-1.42 0l-1.83 1.83 3.75 3.75 2-1.66z"/></svg>
+                        </button>
+                    ` : ""}
+                </div>
+            ` : ""}
             ${isLoading ? '<small>Hämtar kårens placering...</small>' : ""}
             ${loadError ? '<small class="badge-placement-error">Kårens placering kunde inte hämtas.</small>' : ""}
             ${loadError ? '<button id="retryBadgePlacementBtn" class="btn-secondary" type="button">Försök hämta igen</button>' : ""}
             ${canEditPlacement ? `
-                <details class="badge-placement-editor">
-                    <summary>${karPlacement ? "Ändra kårens placering" : "Ange kårens placering"}</summary>
-                    <form id="badgePlacementForm">
-                        <label for="badgePlacementInput">Placering enligt kårens tradition</label>
-                        <input id="badgePlacementInput" type="text" maxlength="200" value="${escapeHtml(karPlacement)}" placeholder="Till exempel: högt upp på vänster ärm">
-                        <div class="badge-placement-actions">
-                            <button class="btn-primary" type="submit">Spara placering</button>
-                            ${karPlacement ? '<button id="clearBadgePlacementBtn" class="btn-secondary" type="button">Ta bort kårplacering</button>' : ""}
-                        </div>
-                        <small id="badgePlacementStatus" role="status" aria-live="polite"></small>
-                    </form>
-                </details>
+                <form id="badgePlacementForm" class="badge-placement-form hidden">
+                    <label for="badgePlacementInput">Placering enligt kårens tradition</label>
+                    <input id="badgePlacementInput" type="text" maxlength="200" value="${escapeHtml(karPlacement)}" placeholder="Till exempel: högt upp på vänster ärm">
+                    <div class="badge-placement-actions">
+                        <button class="btn-primary" type="submit">Spara placering</button>
+                        ${karPlacement ? '<button id="clearBadgePlacementBtn" class="btn-secondary" type="button">Ta bort kårplacering</button>' : ""}
+                    </div>
+                    <small id="badgePlacementStatus" role="status" aria-live="polite"></small>
+                </form>
             ` : ""}
         </div>
     `;
@@ -1901,6 +1912,14 @@ function showPopup(marke) {
     popup.querySelector("#retryBadgePlacementBtn")?.addEventListener("click", event => {
         event.currentTarget.disabled = true;
         badgePlacementSync.reload();
+    });
+    popup.querySelector("#toggleBadgePlacementEditorBtn")?.addEventListener("click", event => {
+        const button = event.currentTarget;
+        const form = popup.querySelector("#badgePlacementForm");
+        const isExpanded = button.getAttribute("aria-expanded") === "true";
+        form.classList.toggle("hidden", isExpanded);
+        button.setAttribute("aria-expanded", String(!isExpanded));
+        if (!isExpanded) popup.querySelector("#badgePlacementInput").focus();
     });
     const badgePlacementForm = popup.querySelector("#badgePlacementForm");
     if (badgePlacementForm) {

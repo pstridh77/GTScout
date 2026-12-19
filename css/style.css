@@ -3124,29 +3124,51 @@ select:focus {
     color: #40566d;
 }
 
-.badge-placement-kar {
-    margin: 12px 0 0;
-}
-
-.badge-placement-editor {
-    margin-top: 10px;
-    padding-top: 8px;
-    border-top: 1px solid #d0dce3;
-}
-
-.badge-placement-editor summary {
-    color: #24536a;
-    cursor: pointer;
-    font-weight: 600;
-}
-
-.badge-placement-editor form {
-    display: grid;
+.badge-placement-kar-row {
+    display: flex;
+    align-items: center;
     gap: 8px;
     margin-top: 10px;
 }
 
-.badge-placement-editor input {
+.badge-placement-kar {
+    flex: 1;
+    margin: 0;
+}
+
+.badge-placement-edit-button {
+    display: inline-flex;
+    flex: 0 0 32px;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    padding: 5px;
+    border: 1px solid #9ab5c5;
+    border-radius: 6px;
+    color: #24536a;
+    background: #fff;
+    cursor: pointer;
+}
+
+.badge-placement-edit-button:hover,
+.badge-placement-edit-button:focus-visible {
+    border-color: #1976a5;
+    background: #e3f2f8;
+}
+
+.badge-placement-edit-button svg {
+    width: 18px;
+    height: 18px;
+}
+
+.badge-placement-form {
+    display: grid;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.badge-placement-form input {
     width: 100%;
     min-width: 0;
     padding: 8px 10px;
