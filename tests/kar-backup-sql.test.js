@@ -44,6 +44,20 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.ok(cronStart >= 0 && cronEnd > cronStart);
         schema = schema.slice(0, cronStart) + schema.slice(cronEnd);
         await db.exec(schema);
+        await db.exec(`
+            drop function public.get_shared_badge(text);
+            alter table public.custom_badges add column tillhorighet text;
+            create function public.get_shared_badge(requested_id text) returns table (id text, tillhorighet text)
+                language sql stable as $$ select b.id, b.tillhorighet from public.custom_badges b where b.id = requested_id $$;
+            insert into public.kar(id, namn) values ('00000000-0000-0000-0000-000000000099', 'Tillfällig');
+            insert into public.custom_badges(id, kar_id, namn, tillhorighet)
+                values ('egen-temp', '00000000-0000-0000-0000-000000000099', 'Märke', 'Distrikt');
+        `);
+        await assert.rejects(db.exec(schema), /sparad tillhörighet/);
+        await db.exec("delete from public.kar where id = '00000000-0000-0000-0000-000000000099'");
+        await db.exec(schema);
+        assert.equal((await db.query(`select column_name from information_schema.columns
+            where table_schema = 'public' and table_name = 'custom_badges' and column_name = 'tillhorighet'`)).rows.length, 0);
         for (const file of ["arrangemang.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql", "kar-backup-copy.sql"]) {
             await db.exec(sql(file));
         }
@@ -72,7 +86,8 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             insert into public.scout_badges(scout_id, badge_id, status)
               values ('20000000-0000-0000-0000-000000000001', 'hitta', 'completed');
             insert into public.custom_badges(id, kar_id, namn, is_active)
-              values ('egen-test', '00000000-0000-0000-0000-000000000001', 'Märke', false);
+              values ('egen-test', '00000000-0000-0000-0000-000000000001', 'Märke', false),
+                     ('egen-shared', '00000000-0000-0000-0000-000000000001', 'Delat', true);
             insert into public.badge_notes(kar_id, badge_id, note, updated_by)
               values ('00000000-0000-0000-0000-000000000001', 'egen-test', 'Anteckning', '10000000-0000-0000-0000-000000000001');
             insert into public.badge_placements(kar_id, badge_id, placement, updated_by)
@@ -106,6 +121,10 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(source.tables.scout_badges.length, 1);
         assert.equal(source.tables.badge_activities[0].activity_id, "other-activity");
         assert.equal(source.tables.badge_placements[0].placement, "Kårens vänstra bröstficka");
+        assert.equal("tillhorighet" in source.tables.custom_badges.find(badge => badge.id === "egen-test"), false);
+        await db.exec("set role anon");
+        assert.equal((await db.query("select id from public.get_shared_badge('egen-shared')")).rows[0].id, "egen-shared");
+        await db.exec("set role authenticated");
         await db.exec(`
             reset role;
             insert into public.kar(id, namn) values ('00000000-0000-0000-0000-000000000003', 'Kår C');
@@ -140,7 +159,8 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(restored.tables.planeringar[0].visibility, "private");
         assert.equal(restored.tables.planeringar[0].data.share_token, undefined);
         assert.equal(restored.tables.badge_activities[0].activity_id, "other-activity");
-        assert.equal(restored.tables.custom_badges[0].is_active, false);
+        assert.equal(restored.tables.custom_badges.find(badge => badge.id === "egen-test").is_active, false);
+        assert.equal("tillhorighet" in restored.tables.custom_badges.find(badge => badge.id === "egen-test"), false);
         assert.equal(restored.tables.badge_notes[0].updated_by, null);
         assert.equal(restored.tables.badge_placements[0].updated_by, null);
         assert.equal(restored.tables.badge_placements[0].placement, "Kårens vänstra bröstficka");

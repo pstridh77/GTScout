@@ -18,7 +18,7 @@
     ];
     const IMPORTABLE = TYPES.filter(type => type[2]).map(type => type[0]);
     const FIELD_LABELS = {
-        namn: "Namn", kategori: "Kategori", malgrupp: "Målgrupper", beskrivning: "Beskrivning",
+        namn: "Namn", kategori: "Kategori", typ: "Märkestyp", malgrupp: "Målgrupper", beskrivning: "Beskrivning",
         tid: "Tid", material: "Material", genomforande: "Genomförande", ingredienser: "Ingredienser",
         ingredienser_skalningar: "Ingrediensmängder", instruktioner: "Instruktioner", portioner: "Portioner",
         svarighet: "Svårighet", data: "Lägerbålsinnehåll", "data.title": "Titel",

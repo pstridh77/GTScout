@@ -134,6 +134,8 @@ test("badge details display the badge type for catalogue and custom badges", () 
         assert.ok(body.innerHTML.indexOf("<h2>Test</h2>") < body.innerHTML.indexOf('class="detail-introduction"'));
         assert.ok(body.innerHTML.indexOf('class="detail-introduction"') < body.innerHTML.indexOf("<strong>Kategori:</strong>"));
     }
+    context.showPopup({ ...badge, Typ: "Tillhörighetsmärke", tillhorighet: "Distrikt <test>" });
+    assert.doesNotMatch(body.innerHTML, /Distrikt|Tillhörighet: /);
 });
 
 for (const failure of [null, "http", "network"]) {

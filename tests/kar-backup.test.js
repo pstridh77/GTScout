@@ -18,6 +18,7 @@ const png = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const emptyData = id => ({ kar: { id, namn: id === sourceKar ? "Källa" : "Mål" }, tables: Object.fromEntries(tables.map(table => [table, []])) });
 
 function harness(initial) {
+    initial = structuredClone(initial);
     const schema = Object.fromEntries(tables.map(table => [
         table, initial.tables[table].length ? Object.keys(initial.tables[table][0])
             : table === "scouts" ? ["id"]
@@ -113,7 +114,10 @@ function harness(initial) {
     return {
         elements, uploads, restores, api: window.GTScoutKarBackup,
         failNextRestore() { failRestore = true; },
-        setData(value) { data = { ...structuredClone(value), schema }; state = { ...state, karId: data.kar.id }; },
+        setData(value) {
+            data = { ...structuredClone(value), schema };
+            state = { ...state, karId: data.kar.id };
+        },
         setSchema(table, columns) { data.schema[table] = columns; },
         signOut() { state = { ...state, signedIn: false }; },
         async export() { await elements.karBackupExport.handlers.click(); return downloaded && JSON.parse(await downloaded.text()); },
@@ -179,6 +183,32 @@ test("backups from before shirt guides remain importable", async () => {
     assert.match(app.elements.karBackupStatus.textContent, /Återställningen är klar/);
     assert.equal(app.restores.length, 1);
     assert.deepEqual(app.restores[0].backup.tables.kar_shirt_guides, []);
+});
+
+test("backups with an empty removed affiliation remain importable without losing nonempty data", async () => {
+    const data = emptyData(sourceKar);
+    data.tables.custom_badges.push({
+        id: badgeId, bild: "images/marken/specialistmarken.png"
+    });
+    const app = harness(data);
+    const archive = await app.export();
+    const legacy = structuredClone(archive);
+    legacy.payload.data.tables.custom_badges[0].tillhorighet = null;
+    legacy.payload.data.schema.custom_badges.push("tillhorighet");
+    legacy.sha256 = Buffer.from(await webcrypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(JSON.stringify(legacy.payload))
+    )).toString("hex");
+    app.setData(emptyData(targetKar));
+    await app.import(legacy);
+    assert.equal("tillhorighet" in app.restores[0].backup.tables.custom_badges[0], false);
+
+    legacy.payload.data.tables.custom_badges[0].tillhorighet = "Distrikt";
+    legacy.sha256 = Buffer.from(await webcrypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(JSON.stringify(legacy.payload))
+    )).toString("hex");
+    await app.import(legacy);
+    assert.equal(app.restores.length, 1);
+    assert.match(app.elements.karBackupStatus.textContent, /sparad märkestillhörighet/);
 });
 
 test("import uploads an included image and passes its new address to the transaction", async () => {

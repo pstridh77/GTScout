@@ -422,6 +422,27 @@ create table if not exists public.custom_badges (
 alter table public.custom_badges
     alter column program set default '{}';
 
+do $$
+declare
+    has_affiliation boolean;
+begin
+    if exists (
+        select 1 from information_schema.columns
+        where table_schema = 'public' and table_name = 'custom_badges' and column_name = 'tillhorighet'
+    ) then
+        execute $query$select exists (
+            select 1 from public.custom_badges where nullif(btrim(tillhorighet), '') is not null
+        )$query$ into has_affiliation;
+        if has_affiliation then
+            raise exception 'Märken har sparad tillhörighet. Kontrollera uppgifterna innan kolumnen tas bort.';
+        end if;
+    end if;
+end
+$$;
+
+drop function if exists public.get_shared_badge(text);
+alter table public.custom_badges drop column if exists tillhorighet;
+
 create index if not exists custom_badges_kar_id_idx on public.custom_badges (kar_id);
 
 drop trigger if exists custom_badges_touch_updated_at on public.custom_badges;
@@ -429,7 +450,7 @@ create trigger custom_badges_touch_updated_at
     before update on public.custom_badges
     for each row execute function public.touch_updated_at();
 
-create or replace function public.get_shared_badge(requested_id text)
+create function public.get_shared_badge(requested_id text)
 returns table (
     id text,
     kar_id uuid,

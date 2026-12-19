@@ -5006,6 +5006,7 @@ function showBadgeDetail(marke, planningId = null) {
         <div class="detail-text">
             <div class="detail-category-row">
                 <p><strong>Kategori:</strong> ${marke.kategori}</p>
+                <p><strong>Märkestyp:</strong> ${escapeHtml(marke.Typ || marke.typ || "Intressemärke")}</p>
             </div>
             ${marke.inledning ? `<p class="detail-introduction">${marke.inledning}</p>` : ""}
             ${criteriaList ? `<div class="detail-criteria"><strong>Kriterier:</strong><ul>${criteriaList}</ul></div>` : ""}

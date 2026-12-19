@@ -6,7 +6,10 @@
     const BADGE_IMAGE_BUCKET = "badge-images";
     const MAX_IMAGE_BYTES = 100 * 1024;
     const MAX_IMAGE_DIMENSION = 128;
-    const DEFAULT_TYPES = ["Intressemärke", "Deltagandemärke", "Bevismärke"];
+    const DEFAULT_TYPES = [
+        "Behörighetsmärke", "Bevismärke", "Deltagandemärke", "Förtjänstmärke",
+        "Intressemärke", "Specialmärke", "Tillhörighetsmärke", "Utbildningsmärke"
+    ];
     const TARGET_GROUPS = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover"];
 
     let badges = [];
@@ -458,7 +461,7 @@
         populateCategoryOptions(form);
         const typeSelect = form.elements.typ;
         const availableTypes = getAvailableTypes();
-        const types = [...new Set((availableTypes.length ? availableTypes : DEFAULT_TYPES).map(type => String(type || "").trim()).filter(Boolean))]
+        const types = [...new Set([...DEFAULT_TYPES, ...availableTypes].map(type => String(type || "").trim()).filter(Boolean))]
             .sort((left, right) => left.localeCompare(right, "sv"));
         typeSelect.replaceChildren(...types.map(type => {
             const option = document.createElement("option");
@@ -486,7 +489,7 @@
         form.querySelectorAll("input[name='malgrupp']").forEach(input => {
             input.checked = badge.malgrupp.includes(input.value);
         });
-        const availableTypes = [...getAvailableTypes(), badge.Typ];
+        const availableTypes = [...DEFAULT_TYPES, ...getAvailableTypes(), badge.Typ];
         const types = [...new Set(availableTypes.map(type => String(type || "").trim()).filter(Boolean))]
             .sort((left, right) => left.localeCompare(right, "sv"));
         form.elements.typ.replaceChildren(...types.map(type => {

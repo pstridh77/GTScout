@@ -370,6 +370,14 @@
             || JSON.stringify(payload.external_dependencies) !== JSON.stringify(externalReferences(payload.data.tables))) {
             throw new Error("Backupens manifest stämmer inte med innehållet.");
         }
+        if (payload.data.schema.custom_badges.includes("tillhorighet")) {
+            if (payload.data.tables.custom_badges.some(badge => badge.tillhorighet != null
+                && (typeof badge.tillhorighet !== "string" || badge.tillhorighet.trim()))) {
+                throw new Error("Backupen innehåller sparad märkestillhörighet som inte kan återställas.");
+            }
+            payload.data.schema.custom_badges = payload.data.schema.custom_badges.filter(column => column !== "tillhorighet");
+            payload.data.tables.custom_badges.forEach(badge => { delete badge.tillhorighet; });
+        }
         const used = new Set();
         for (const badge of payload.data.tables.custom_badges) {
             if (!/^egen-[a-zA-Z0-9._-]+$/.test(badge.id || "")) throw new Error("Ett eget märke har ett ogiltigt ID.");
