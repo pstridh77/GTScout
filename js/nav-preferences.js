@@ -34,9 +34,9 @@
     ];
 
     const DEFAULTS = {
-        gast: ["index", "aktiviteter", "marken", "lagerbal"],
-        ledare: ["index", "marken","planering", "aktiviteter",  "ledardokument","utvecklingstrappa"],
-        admin: ["index", "marken", "planering", "aktiviteter", "ledardokument", "utvecklingstrappa", "admin"]
+        gast: ["index", "aktiviteter", "marken", "lagerbal", "kokbok"],
+        ledare: ["index", "marken","planering", "aktiviteter",  "ledardokument","utvecklingstrappa", "arshjul"],
+        admin: ["index", "marken", "planering", "aktiviteter", "ledardokument", "utvecklingstrappa", "arshjul", "admin"]
     };
     const ROLE_PAGES = {
         gast: ["index", "marken", "aktiviteter", "lagerbal", "kokbok"],
