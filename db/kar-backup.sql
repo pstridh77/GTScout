@@ -39,6 +39,7 @@ begin
         'tables', jsonb_build_object(
             'planeringar', coalesce((select jsonb_agg(to_jsonb(t)) from public.planeringar t where t.kar_id = current_kar), '[]'::jsonb),
             'badge_notes', coalesce((select jsonb_agg(to_jsonb(t)) from public.badge_notes t where t.kar_id = current_kar), '[]'::jsonb),
+            'badge_placements', coalesce((select jsonb_agg(to_jsonb(t)) from public.badge_placements t where t.kar_id = current_kar), '[]'::jsonb),
             'aktiviteter', coalesce((select jsonb_agg(to_jsonb(t)) from public.aktiviteter t where t.kar_id = current_kar), '[]'::jsonb),
             'custom_badges', coalesce((select jsonb_agg(to_jsonb(t)) from public.custom_badges t where t.kar_id = current_kar), '[]'::jsonb),
             'badge_activities', coalesce((select jsonb_agg(to_jsonb(t)) from public.badge_activities t where t.kar_id = current_kar), '[]'::jsonb),
@@ -59,7 +60,7 @@ begin
                   and a.attnum > 0 and not a.attisdropped
             ))
             from unnest(array[
-                'planeringar', 'badge_notes', 'aktiviteter', 'custom_badges', 'badge_activities',
+                'planeringar', 'badge_notes', 'badge_placements', 'aktiviteter', 'custom_badges', 'badge_activities',
                 'scouts', 'scout_badges', 'arrangemang', 'arshjul', 'kar_arshjul_settings',
                 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal'
             ]) as t(name)
@@ -90,7 +91,7 @@ declare
     tables text[] := array[
         'aktiviteter', 'custom_badges', 'scouts', 'kokbok_recept',
         'planeringar', 'arrangemang', 'arshjul', 'planerade_lagerbal',
-        'badge_notes', 'badge_activities', 'scout_badges',
+        'badge_notes', 'badge_placements', 'badge_activities', 'scout_badges',
         'kokbok_recept_kategorier', 'kar_arshjul_settings'
     ];
 begin
@@ -122,7 +123,7 @@ begin
     foreach table_name in array array[
         'aktiviteter', 'custom_badges', 'scouts', 'kokbok_recept',
         'planeringar', 'arrangemang', 'arshjul', 'planerade_lagerbal',
-        'badge_notes', 'badge_activities', 'kar_arshjul_settings'
+        'badge_notes', 'badge_placements', 'badge_activities', 'kar_arshjul_settings'
     ] loop
         execute format('select exists (select 1 from public.%I where kar_id = $1)', table_name)
             into has_rows using current_kar;

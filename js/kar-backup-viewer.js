@@ -12,7 +12,8 @@
         ["scouts", "Scouter", false],
         ["scout_badges", "Scouternas märkesstatus", false],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
-        ["kokbok_recept_kategorier", "Receptkategorier", false]
+        ["kokbok_recept_kategorier", "Receptkategorier", false],
+        ["badge_placements", "Kårspecifika märkesplaceringar", false]
     ];
     const IMPORTABLE = TYPES.filter(type => type[2]).map(type => type[0]);
     const FIELD_LABELS = {

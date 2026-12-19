@@ -17,6 +17,36 @@ test("badge menu keeps the development ladder and target group view without the 
     assert.match(html, /id="targetGroupViewBtn"/);
 });
 
+test("catalogue badges have a recommended placement and the detail renderer links to Scouterna", () => {
+    const badgesJson = fs.readFileSync(path.join(__dirname, "..", "data", "marken.json"), "utf8").replace(/^\uFEFF/, "");
+    const badges = JSON.parse(badgesJson);
+    assert.ok(badges.length > 0);
+    assert.ok(badges.every(badge => badge.rekommenderadPlacering === "Vänster ärm"));
+
+    const context = vm.createContext({
+        escapeHtml: value => String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;")
+    });
+    loadFunctions(context, "function renderBadgePlacement(", "function normalizeUrl(");
+
+    const markup = context.renderBadgePlacement("Vänster ärm <script>");
+    assert.match(markup, /Rekommenderad placering:/);
+    assert.match(markup, /Vänster ärm &lt;script&gt;/);
+    assert.match(markup, /https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\//);
+    assert.match(markup, /Kårer kan ha egna traditioner/);
+    const karMarkup = context.renderBadgePlacement("Vänster ärm", "Kårens vänstra bröstficka", true);
+    assert.match(karMarkup, /Kårens placering:/);
+    assert.match(karMarkup, /Kårens vänstra bröstficka/);
+    assert.match(karMarkup, /id="badgePlacementForm"/);
+    assert.doesNotMatch(context.renderBadgePlacement("Vänster ärm", "", false), /badgePlacementForm/);
+    assert.match(context.renderBadgePlacement("", "", false, "offline"), /id="retryBadgePlacementBtn"/);
+    assert.equal(context.renderBadgePlacement(""), "");
+});
+
 test("activity details open above the badge description", () => {
     const closeButton = { addEventListener() {} };
     const popup = {

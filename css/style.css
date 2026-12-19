@@ -3106,6 +3106,65 @@ select:focus {
     flex: 1;
 }
 
+.badge-placement {
+    margin: 12px 0;
+    padding: 10px 12px;
+    border-left: 4px solid #1976a5;
+    border-radius: 6px;
+    background: #eef7fb;
+}
+
+.badge-placement p {
+    margin: 0 0 4px;
+}
+
+.badge-placement small {
+    display: block;
+    margin-top: 4px;
+    color: #40566d;
+}
+
+.badge-placement-kar {
+    margin: 12px 0 0;
+}
+
+.badge-placement-editor {
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid #d0dce3;
+}
+
+.badge-placement-editor summary {
+    color: #24536a;
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.badge-placement-editor form {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.badge-placement-editor input {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    border: 1px solid #aebfca;
+    border-radius: 6px;
+    font: inherit;
+}
+
+.badge-placement-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.badge-placement-error {
+    color: #a12622 !important;
+}
+
 .detail-activities {
     margin: 18px 0;
     padding-top: 14px;

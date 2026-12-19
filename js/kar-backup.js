@@ -1,6 +1,6 @@
 (function () {
     const TABLES = [
-        "planeringar", "badge_notes", "aktiviteter", "custom_badges", "badge_activities",
+        "planeringar", "badge_notes", "badge_placements", "aktiviteter", "custom_badges", "badge_activities",
         "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
         "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
     ];

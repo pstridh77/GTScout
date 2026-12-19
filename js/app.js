@@ -336,6 +336,37 @@ function escapeHtml(value) {
         .replace(/'/g, "&#039;");
 }
 
+function renderBadgePlacement(recommendedPlacement, karPlacement, canEditPlacement, loadError, isLoading) {
+    if (!recommendedPlacement && !karPlacement && !canEditPlacement && !loadError && !isLoading) return "";
+    return `
+        <div class="badge-placement">
+            ${recommendedPlacement ? `
+                <p><strong>Rekommenderad placering:</strong> ${escapeHtml(recommendedPlacement)}</p>
+                <a href="https://www.scouterna.se/scout-ledare-kar/jag-ar-scout/marken-scoutskjorta/" target="_blank" rel="noopener noreferrer">Se Scouternas placeringsguide</a>
+                <small>Kårer kan ha egna traditioner för placering av märken.</small>
+            ` : ""}
+            ${karPlacement ? `<p class="badge-placement-kar"><strong>Kårens placering:</strong> ${escapeHtml(karPlacement)}</p>` : ""}
+            ${isLoading ? '<small>Hämtar kårens placering...</small>' : ""}
+            ${loadError ? '<small class="badge-placement-error">Kårens placering kunde inte hämtas.</small>' : ""}
+            ${loadError ? '<button id="retryBadgePlacementBtn" class="btn-secondary" type="button">Försök hämta igen</button>' : ""}
+            ${canEditPlacement ? `
+                <details class="badge-placement-editor">
+                    <summary>${karPlacement ? "Ändra kårens placering" : "Ange kårens placering"}</summary>
+                    <form id="badgePlacementForm">
+                        <label for="badgePlacementInput">Placering enligt kårens tradition</label>
+                        <input id="badgePlacementInput" type="text" maxlength="200" value="${escapeHtml(karPlacement)}" placeholder="Till exempel: högt upp på vänster ärm">
+                        <div class="badge-placement-actions">
+                            <button class="btn-primary" type="submit">Spara placering</button>
+                            ${karPlacement ? '<button id="clearBadgePlacementBtn" class="btn-secondary" type="button">Ta bort kårplacering</button>' : ""}
+                        </div>
+                        <small id="badgePlacementStatus" role="status" aria-live="polite"></small>
+                    </form>
+                </details>
+            ` : ""}
+        </div>
+    `;
+}
+
 function normalizeUrl(url) {
     const trimmedUrl = String(url ?? "").trim().replace(/[.,!?;:]+$/u, "");
     if (!trimmedUrl) return null;
@@ -976,6 +1007,12 @@ window.GTScoutNotes?.init({
     },
     onChange: () => {
         renderMarken(allMarken);
+        if (activePopupBadge && !popup.classList.contains("hidden")) showPopup(activePopupBadge);
+    }
+});
+
+window.GTScoutBadgePlacements?.init({
+    onChange: () => {
         if (activePopupBadge && !popup.classList.contains("hidden")) showPopup(activePopupBadge);
     }
 });
@@ -1708,6 +1745,14 @@ function getCategoryIconPaths(marke) {
 function showPopup(marke) {
     activePopupBadge = marke;
     const isCustomBadge = Boolean(marke.isCustom);
+    const badgePlacementSync = window.GTScoutBadgePlacements;
+    const karPlacement = badgePlacementSync?.getPlacement(marke.id) || "";
+    const placementLoadError = badgePlacementSync?.getLoadError();
+    const placementIsLoading = Boolean(badgePlacementSync?.canWrite()
+        && !badgePlacementSync.isLoaded()
+        && !placementLoadError);
+    const canEditPlacement = Boolean(badgePlacementSync?.canWrite()
+        && badgePlacementSync.isLoaded());
     const canAdministerBadge = Boolean(window.GTScoutBadges?.canEditBadge?.(marke));
     const disabledAdminAction = canAdministerBadge
         ? ""
@@ -1826,6 +1871,13 @@ function showPopup(marke) {
                     </div>
                 ` : ""}
             </div>
+            ${renderBadgePlacement(
+                marke.rekommenderadPlacering,
+                karPlacement,
+                canEditPlacement,
+                placementLoadError,
+                placementIsLoading
+            )}
         </div>
     `;
     if (badgeNote) popup.querySelector("#badgeNoteDisplay").innerHTML = renderLinkedText(badgeNote);
@@ -1846,6 +1898,41 @@ function showPopup(marke) {
         popup.classList.add("hidden");
         window.GTScoutBadges.openEditDialog(marke);
     });
+    popup.querySelector("#retryBadgePlacementBtn")?.addEventListener("click", event => {
+        event.currentTarget.disabled = true;
+        badgePlacementSync.reload();
+    });
+    const badgePlacementForm = popup.querySelector("#badgePlacementForm");
+    if (badgePlacementForm) {
+        badgePlacementForm.addEventListener("submit", async event => {
+            event.preventDefault();
+            const input = popup.querySelector("#badgePlacementInput");
+            const status = popup.querySelector("#badgePlacementStatus");
+            const submit = badgePlacementForm.querySelector("button[type='submit']");
+            submit.disabled = true;
+            status.textContent = "Sparar...";
+            try {
+                await badgePlacementSync.savePlacement(marke.id, input.value);
+                status.textContent = "Placeringen har sparats.";
+            } catch (error) {
+                status.textContent = error.message || "Placeringen kunde inte sparas.";
+                submit.disabled = false;
+            }
+        });
+        popup.querySelector("#clearBadgePlacementBtn")?.addEventListener("click", async () => {
+            const status = popup.querySelector("#badgePlacementStatus");
+            const clearButton = popup.querySelector("#clearBadgePlacementBtn");
+            clearButton.disabled = true;
+            status.textContent = "Tar bort...";
+            try {
+                await badgePlacementSync.savePlacement(marke.id, "");
+                status.textContent = "Kårens placering har tagits bort.";
+            } catch (error) {
+                status.textContent = error.message || "Placeringen kunde inte tas bort.";
+                clearButton.disabled = false;
+            }
+        });
+    }
     popup.querySelector("#deleteCustomBadgeBtn")?.addEventListener("click", async () => {
         if (!confirm(`Ta bort märket "${marke.namn}"? Märket tas bort från biblioteket men behålls i befintliga planeringar.`)) return;
         try {

@@ -7,7 +7,7 @@ const { webcrypto } = require("node:crypto");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "js", "kar-backup.js"), "utf8");
 const tables = [
-    "planeringar", "badge_notes", "aktiviteter", "custom_badges", "badge_activities",
+    "planeringar", "badge_notes", "badge_placements", "aktiviteter", "custom_badges", "badge_activities",
     "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
     "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
 ];

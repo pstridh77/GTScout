@@ -342,6 +342,21 @@ create table if not exists public.badge_notes (
     primary key (kar_id, badge_id)
 );
 
+-- Kårens egen rekommendation för var ett märke ska placeras.
+create table if not exists public.badge_placements (
+    kar_id uuid not null references public.kar(id) on delete cascade,
+    badge_id text not null,
+    placement text not null,
+    updated_by uuid references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    primary key (kar_id, badge_id),
+    constraint badge_placements_badge_id_check check (length(btrim(badge_id)) > 0),
+    constraint badge_placements_placement_check check (
+        length(btrim(placement)) between 1 and 200
+    )
+);
+
 -- ── Aktiviteter ─────────────────────────────────────────────────────────────
 -- Aktiviteter är globala att läsa (även för gäster), men ägs av en kår.
 -- Endast ledare/admin i ägande kår får ändra.
@@ -609,11 +624,17 @@ create trigger badge_notes_touch_updated_at
     before update on public.badge_notes
     for each row execute function public.touch_updated_at();
 
+drop trigger if exists badge_placements_touch_updated_at on public.badge_placements;
+create trigger badge_placements_touch_updated_at
+    before update on public.badge_placements
+    for each row execute function public.touch_updated_at();
+
 -- ── RLS ──────────────────────────────────────────────────────────────────────
 alter table public.kar enable row level security;
 alter table public.profiles enable row level security;
 alter table public.planeringar enable row level security;
 alter table public.badge_notes enable row level security;
+alter table public.badge_placements enable row level security;
 alter table public.aktiviteter enable row level security;
 alter table public.custom_badges enable row level security;
 alter table public.badge_activities enable row level security;
@@ -785,6 +806,23 @@ create policy "badge_notes_select_kar" on public.badge_notes
 
 drop policy if exists "badge_notes_write_leader" on public.badge_notes;
 create policy "badge_notes_write_leader" on public.badge_notes
+    for all to authenticated
+    using (
+        public.current_user_is_leader()
+        and kar_id = public.current_user_kar_id()
+    )
+    with check (
+        public.current_user_is_leader()
+        and kar_id = public.current_user_kar_id()
+    );
+
+drop policy if exists "badge_placements_select_kar" on public.badge_placements;
+create policy "badge_placements_select_kar" on public.badge_placements
+    for select to authenticated
+    using (kar_id = public.current_user_kar_id());
+
+drop policy if exists "badge_placements_write_leader" on public.badge_placements;
+create policy "badge_placements_write_leader" on public.badge_placements
     for all to authenticated
     using (
         public.current_user_is_leader()
