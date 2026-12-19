@@ -15,6 +15,7 @@ test("badge menu keeps the development ladder and target group view without the 
     assert.doesNotMatch(html, /standardPlanningBadgesBtn|Standardplaneringens märken/);
     assert.match(html, /href="utvecklingstrappa.html"/);
     assert.match(html, /id="targetGroupViewBtn"/);
+    assert.match(html, /id="showKarShirtGuideBtn"[^>]*>Märkesplacering<\/button>\s*<button[^>]*data-create-custom-badge/);
 });
 
 test("catalogue badges have a recommended placement and the detail renderer links to Scouterna", () => {

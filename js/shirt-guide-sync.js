@@ -26,12 +26,13 @@
     const canRead = () => Boolean(client() && auth()?.isSignedIn() && karId());
     const canManage = () => Boolean(canRead() && auth()?.isAdmin());
 
-    function updateManageButton() {
+    function updateButtons() {
         document.getElementById("manageShirtGuideBtn")?.classList.toggle("hidden", !canManage());
+        document.getElementById("showKarShirtGuideBtn")?.classList.toggle("hidden", !canRead());
     }
 
     function notify() {
-        updateManageButton();
+        updateButtons();
         onChange?.();
     }
 
@@ -290,6 +291,7 @@
 
     function bindDialogEvents() {
         const manageButton = document.getElementById("manageShirtGuideBtn");
+        const viewButton = document.getElementById("showKarShirtGuideBtn");
         const manageDialog = document.getElementById("manageShirtGuideDialog");
         const viewDialog = document.getElementById("shirtGuideDialog");
         const fileInput = document.getElementById("shirtGuideFile");
@@ -301,6 +303,16 @@
             } catch (error) {
                 setManageStatus(error.message || "Skjortbilden kunde inte öppnas.", true);
                 if (!manageDialog.open) manageDialog.showModal();
+            }
+        });
+        viewButton?.addEventListener("click", async () => {
+            viewButton.disabled = true;
+            try {
+                await openGuide();
+            } catch (error) {
+                window.alert(error.message || "Kårens skjortbild kunde inte visas.");
+            } finally {
+                viewButton.disabled = false;
             }
         });
         document.getElementById("closeManageShirtGuideDialog")?.addEventListener("click", () => manageDialog.close());

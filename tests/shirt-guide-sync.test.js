@@ -57,3 +57,81 @@ test("shirt guide is shared per kår and management is admin-only", async () => 
     await guide.reload();
     assert.equal(guide.hasGuide(), false);
 });
+
+test("the placement button is available to signed-in kår members and opens the shared guide", async () => {
+    let currentKarId = "kar-1";
+    let signedIn = true;
+    let role = "gast";
+    let hasImage = true;
+    const alerts = [];
+    const button = {
+        hidden: true, disabled: false, handlers: {},
+        classList: { toggle(name, value) { assert.equal(name, "hidden"); button.hidden = value; } },
+        addEventListener(name, handler) { this.handlers[name] = handler; }
+    };
+    const dialog = {
+        open: false, addEventListener() {},
+        showModal() { this.open = true; }
+    };
+    const image = {};
+    const status = {};
+    const elements = {
+        showKarShirtGuideBtn: button,
+        shirtGuideDialog: dialog,
+        shirtGuideDialogImage: image,
+        shirtGuideDialogStatus: status
+    };
+    const client = {
+        from() {
+            return { select: () => ({ eq: async () => ({
+                data: hasImage ? [{ image_path: `${currentKarId}/guide.png` }] : [], error: null
+            }) }) };
+        },
+        storage: { from: () => ({
+            createSignedUrl: async path => ({ data: { signedUrl: `https://example.invalid/${path}` }, error: null })
+        }) }
+    };
+    const window = {
+        alert: message => alerts.push(message),
+        GTScoutAuth: {
+            getClient: () => client,
+            getState: () => ({ karId: currentKarId }),
+            getUser: () => signedIn ? { id: "user-1" } : null,
+            isSignedIn: () => signedIn,
+            isAdmin: () => role === "admin",
+            onChange() {}
+        }
+    };
+    const context = vm.createContext({ window, document: { getElementById: id => elements[id] || null }, console });
+    vm.runInContext(source, context);
+    const guide = window.GTScoutShirtGuide;
+    guide.init();
+    await guide.reload();
+
+    assert.equal(button.hidden, false);
+    await button.handlers.click();
+    assert.equal(dialog.open, true);
+    assert.equal(image.src, "https://example.invalid/kar-1/guide.png");
+    assert.equal(button.disabled, false);
+
+    role = "ledare";
+    await guide.reload();
+    assert.equal(button.hidden, false);
+    role = "admin";
+    await guide.reload();
+    assert.equal(button.hidden, false);
+
+    hasImage = false;
+    await guide.reload();
+    assert.equal(button.hidden, false);
+    await button.handlers.click();
+    assert.match(alerts.pop(), /inte lagt till någon skjortbild/);
+
+    signedIn = false;
+    await guide.reload();
+    assert.equal(button.hidden, true);
+    signedIn = true;
+    currentKarId = null;
+    await guide.reload();
+    assert.equal(button.hidden, true);
+});
