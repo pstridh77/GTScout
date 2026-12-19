@@ -86,7 +86,11 @@
             <h1 id="badgesTitle">Märken</h1>
             <p>Scoutmärken för avdelningens aktiviteter och terminsplanering.</p>
         </div>
-        <button class="btn-primary hidden" type="button" data-create-custom-badge>+ Skapa märke</button>
+        <div class="page-hero-actions">
+            <button id="manageShirtGuideBtn" class="btn-secondary hidden" type="button">Hantera skjortbild</button>
+            <button id="showKarShirtGuideBtn" class="btn-secondary hidden" type="button">Märkesplacering</button>
+            <button class="btn-primary hidden" type="button" data-create-custom-badge>+ Skapa märke</button>
+        </div>
     </section>
 
     <div class="filters filters--hidden" aria-label="Filtrera märken">
@@ -161,11 +165,38 @@
         <p>pstridh77.github.io</p>
     </dialog>
 
+    <dialog id="shirtGuideDialog" class="shirt-guide-dialog" aria-labelledby="shirtGuideDialogTitle">
+        <button id="closeShirtGuideDialog" class="close-popup" type="button" aria-label="Stäng skjortbilden">&times;</button>
+        <h2 id="shirtGuideDialogTitle">Kårens skjortbild</h2>
+        <p id="shirtGuideDialogStatus" role="status" aria-live="polite"></p>
+        <img id="shirtGuideDialogImage" alt="Kårens förslag på märkesplacering på scoutskjortan">
+    </dialog>
+
+    <dialog id="manageShirtGuideDialog" class="shirt-guide-dialog shirt-guide-manage-dialog" aria-labelledby="manageShirtGuideTitle">
+        <button id="closeManageShirtGuideDialog" class="close-popup" type="button" aria-label="Stäng hantering av skjortbild">&times;</button>
+        <h2 id="manageShirtGuideTitle">Hantera kårens skjortbild</h2>
+        <p>Bilden visas för medlemmar i kåren på varje märkesbeskrivning.</p>
+        <form id="shirtGuideForm">
+            <label class="modal-field">
+                <span>Välj en PNG-, JPG- eller WebP-bild (max 5 MB)</span>
+                <input id="shirtGuideFile" type="file" accept="image/png,image/jpeg,image/webp">
+            </label>
+            <img id="shirtGuidePreview" class="shirt-guide-preview hidden" alt="Förhandsvisning av skjortbilden">
+            <div class="shirt-guide-actions">
+                <button id="saveShirtGuideBtn" class="btn-primary" type="submit">Spara skjortbild</button>
+                <button id="removeShirtGuideBtn" class="btn-danger hidden" type="button">Ta bort skjortbild</button>
+            </div>
+            <p id="shirtGuideManageStatus" role="status" aria-live="polite"></p>
+        </form>
+    </dialog>
+
     <script src="js/sync-retry.js"></script>
     <script src="js/local-changes-dialog.js"></script>
     <script src="js/activities-sync.js"></script>
     <script src="js/badges-sync.js"></script>
     <script src="js/notes-sync.js"></script>
+    <script src="js/badge-placements-sync.js"></script>
+    <script src="js/shirt-guide-sync.js"></script>
     <script src="js/nav-preferences.js"></script><script src="js/version.js"></script>
     <script src="js/app.js"></script>
 

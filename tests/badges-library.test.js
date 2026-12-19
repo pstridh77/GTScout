@@ -15,6 +15,62 @@ test("badge menu keeps the development ladder and target group view without the 
     assert.doesNotMatch(html, /standardPlanningBadgesBtn|Standardplaneringens märken/);
     assert.match(html, /href="utvecklingstrappa.html"/);
     assert.match(html, /id="targetGroupViewBtn"/);
+    assert.match(html, /id="showKarShirtGuideBtn"[^>]*>Märkesplacering<\/button>\s*<button[^>]*data-create-custom-badge/);
+});
+
+test("catalogue badges have a recommended placement and the detail renderer links to Scouterna", () => {
+    const badgesJson = fs.readFileSync(path.join(__dirname, "..", "data", "marken.json"), "utf8").replace(/^\uFEFF/, "");
+    const badges = JSON.parse(badgesJson);
+    assert.ok(badges.length > 0);
+    assert.ok(badges.every(badge => badge.rekommenderadPlacering === "Vänster ärm"));
+
+    const context = vm.createContext({
+        escapeHtml: value => String(value)
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#039;")
+    });
+    loadFunctions(context, "function renderBadgePlacement(", "function normalizeUrl(");
+
+    const markup = context.renderBadgePlacement("Vänster ärm <script>");
+    assert.match(markup, /Rekommenderad placering:/);
+    assert.match(markup, /Vänster ärm &lt;script&gt;/);
+    assert.match(markup, /https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\//);
+    assert.match(markup, /Kårer kan ha egna traditioner/);
+    const karMarkup = context.renderBadgePlacement("Vänster ärm", "Kårens vänstra bröstficka", true);
+    assert.match(karMarkup, /Rekommenderad placering enligt kåren:/);
+    assert.match(karMarkup, /Kårens vänstra bröstficka/);
+    assert.match(karMarkup, /Scouternas rekommendation skiljer sig: Vänster ärm/);
+    assert.match(karMarkup, /Se Scouternas placeringsguide/);
+    assert.ok(karMarkup.indexOf("Scouternas rekommendation skiljer sig")
+        < karMarkup.indexOf("Se Scouternas placeringsguide"));
+    assert.match(karMarkup, /id="badgePlacementForm"/);
+    assert.match(karMarkup, /id="toggleBadgePlacementEditorBtn"/);
+    assert.match(karMarkup, /aria-label="Redigera kårens placering"/);
+    assert.doesNotMatch(karMarkup, /<details|<summary/);
+    const unsetKarMarkup = context.renderBadgePlacement("Vänster ärm", "", true);
+    assert.match(unsetKarMarkup, /id="toggleBadgePlacementEditorBtn"/);
+    assert.doesNotMatch(unsetKarMarkup, /Kårens placering:/);
+    assert.doesNotMatch(context.renderBadgePlacement("Vänster ärm", "", false), /badgePlacementForm/);
+    assert.match(context.renderBadgePlacement("", "", false, "offline"), /id="retryBadgePlacementBtn"/);
+    const shirtGuideMarkup = context.renderBadgePlacement("", "", false, "", "", true);
+    assert.match(shirtGuideMarkup, /id="showShirtGuideBtn"[^>]*aria-label="Visa kårens skjortbild">Visa<\/button>/);
+    for (const [recommended, kar, value] of [
+        ["Vänster ärm", "Kårens bröstficka", "Kårens bröstficka"],
+        ["Vänster ärm", "", "Vänster ärm"],
+        ["", "Kårens bröstficka", "Kårens bröstficka"]
+    ]) {
+        const guideMarkup = context.renderBadgePlacement(recommended, kar, false, "", "", true);
+        assert.ok(guideMarkup.indexOf(value) < guideMarkup.indexOf('id="showShirtGuideBtn"'));
+        assert.match(guideMarkup, /id="showShirtGuideBtn"[^>]*>Visa<\/button><\/p>/);
+        if (recommended) {
+            assert.ok(guideMarkup.indexOf('id="showShirtGuideBtn"') < guideMarkup.indexOf("<small>"));
+        }
+    }
+    assert.equal(context.renderBadgePlacement("", "", false, "", "", false), "");
+    assert.equal(context.renderBadgePlacement(""), "");
 });
 
 test("activity details open above the badge description", () => {

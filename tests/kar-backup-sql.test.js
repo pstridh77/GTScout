@@ -75,6 +75,8 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
               values ('egen-test', '00000000-0000-0000-0000-000000000001', 'Märke', false);
             insert into public.badge_notes(kar_id, badge_id, note, updated_by)
               values ('00000000-0000-0000-0000-000000000001', 'egen-test', 'Anteckning', '10000000-0000-0000-0000-000000000001');
+            insert into public.badge_placements(kar_id, badge_id, placement, updated_by)
+              values ('00000000-0000-0000-0000-000000000001', 'hitta', 'Kårens vänstra bröstficka', '10000000-0000-0000-0000-000000000001');
             insert into public.kokbok_recept(id, kar_id, namn)
               values ('50000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'Recept');
             insert into public.kokbok_recept_kategorier(recept_id, kategori)
@@ -103,6 +105,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(source.tables.planeringar.length, 1);
         assert.equal(source.tables.scout_badges.length, 1);
         assert.equal(source.tables.badge_activities[0].activity_id, "other-activity");
+        assert.equal(source.tables.badge_placements[0].placement, "Kårens vänstra bröstficka");
         await db.exec(`
             reset role;
             insert into public.kar(id, namn) values ('00000000-0000-0000-0000-000000000003', 'Kår C');
@@ -139,6 +142,8 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(restored.tables.badge_activities[0].activity_id, "other-activity");
         assert.equal(restored.tables.custom_badges[0].is_active, false);
         assert.equal(restored.tables.badge_notes[0].updated_by, null);
+        assert.equal(restored.tables.badge_placements[0].updated_by, null);
+        assert.equal(restored.tables.badge_placements[0].placement, "Kårens vänstra bröstficka");
         assert.equal(restored.tables.arshjul[0].data.recurrence_format, 2);
         assert.equal(restored.tables.kar_arshjul_settings[0].default_wheel_id, "70000000-0000-0000-0000-000000000001");
         await assert.rejects(restore(source, "40000000-0000-0000-0000-000000000002"), /tom kår/);

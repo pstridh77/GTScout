@@ -10,7 +10,7 @@ const diffSource = fs.readFileSync(path.join(__dirname, "..", "js", "kar-backup-
 const recurrenceSource = fs.readFileSync(path.join(__dirname, "..", "js", "arshjul-recurrence.js"), "utf8");
 const wheelSource = fs.readFileSync(path.join(__dirname, "..", "js", "arshjul.js"), "utf8");
 const tables = [
-    "planeringar", "badge_notes", "aktiviteter", "custom_badges", "badge_activities",
+    "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
     "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
     "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
 ];
@@ -90,7 +90,7 @@ function wheelFixture() {
 function target(tables = {}) {
     return { data: { kar: { id: "target-kar" }, tables: {
         aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [],
-        badge_notes: [], badge_activities: [], custom_badges: [], ...tables
+        badge_notes: [], badge_placements: [], kar_shirt_guides: [], badge_activities: [], custom_badges: [], ...tables
     } } };
 }
 
@@ -116,7 +116,7 @@ function harness(initial = fixture()) {
     let response = { data: "imported" };
     let comparisonResponse = { data: { kar: { id: "target-kar" }, tables: {
         aktiviteter: [], kokbok_recept: [], kokbok_recept_kategorier: [], planerade_lagerbal: [], arshjul: [], arrangemang: [], planeringar: [],
-        badge_notes: [], badge_activities: [], custom_badges: []
+        badge_notes: [], badge_placements: [], kar_shirt_guides: [], badge_activities: [], custom_badges: []
     } } };
     let activityResponse = null;
     let comparisonRequests = 0;
