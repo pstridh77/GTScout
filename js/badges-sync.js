@@ -17,6 +17,7 @@
     let loadPromise = null;
     let initialized = false;
     let editingBadge = null;
+    let createdBadgeForPlacement = null;
     let sharedBadgeId = null;
     let getAvailableTypes = () => [];
     let getAvailableCategories = () => [];
@@ -370,6 +371,10 @@
                 </fieldset>
                 <label class="modal-field"><span>Beskrivning</span><textarea name="inledning" rows="2"></textarea></label>
                 <label class="modal-field"><span>Kriterier, ett per rad</span><textarea name="kriterier" rows="4" required></textarea></label>
+                <label class="modal-field" data-custom-badge-placement>
+                    <span>Placering enligt kårens tradition (valfri)</span>
+                    <input name="placering" type="text" maxlength="200" placeholder="Till exempel: högt upp på vänster ärm">
+                </label>
                 <label class="modal-field custom-badge-image-field">
                     <span>Bild (valfri PNG, max 100 KB och 128 × 128 px)</span>
                     <span class="custom-badge-image-control">
@@ -412,29 +417,59 @@
             const submitButton = form.querySelector("button[type='submit']");
             const formData = new FormData(form);
             const currentBadge = editingBadge;
-            const badgeId = currentBadge?.id || `egen-${crypto.randomUUID()}`;
+            const badgeId = createdBadgeForPlacement?.id || currentBadge?.id || `egen-${crypto.randomUUID()}`;
             const imageFile = form.elements.bild.files[0] || null;
             let uploadedImage = null;
             status.textContent = "Sparar...";
             submitButton.disabled = true;
             try {
-                if (imageFile) {
-                    status.textContent = "Laddar upp bild...";
-                    uploadedImage = await uploadBadgeImage(imageFile, badgeId);
+                if (!createdBadgeForPlacement) {
+                    if (imageFile) {
+                        status.textContent = "Laddar upp bild...";
+                        uploadedImage = await uploadBadgeImage(imageFile, badgeId);
+                    }
+                    const nextBadge = {
+                        ...currentBadge,
+                        id: badgeId,
+                        namn: formData.get("namn"),
+                        typ: formData.get("typ"),
+                        kategori: String(formData.get("kategori") || "").trim(),
+                        malgrupp: formData.getAll("malgrupp"),
+                        inledning: formData.get("inledning"),
+                        kriterier: String(formData.get("kriterier") || "").split(/\r?\n/),
+                        bild: uploadedImage?.publicUrl || currentBadge?.bild || DEFAULT_IMAGE
+                    };
+                    const currentKarId = getKarId();
+                    const currentUserId = auth()?.getUser()?.id || null;
+                    if (currentBadge) await updateBadge(nextBadge);
+                    else {
+                        await saveBadge(nextBadge);
+                        if (String(formData.get("placering") || "").trim()) {
+                            createdBadgeForPlacement = { id: badgeId, karId: currentKarId, userId: currentUserId };
+                        }
+                    }
                 }
-                const nextBadge = {
-                    ...currentBadge,
-                    id: badgeId,
-                    namn: formData.get("namn"),
-                    typ: formData.get("typ"),
-                    kategori: String(formData.get("kategori") || "").trim(),
-                    malgrupp: formData.getAll("malgrupp"),
-                    inledning: formData.get("inledning"),
-                    kriterier: String(formData.get("kriterier") || "").split(/\r?\n/),
-                    bild: uploadedImage?.publicUrl || currentBadge?.bild || DEFAULT_IMAGE
-                };
-                if (currentBadge) await updateBadge(nextBadge);
-                else await saveBadge(nextBadge);
+
+                if (createdBadgeForPlacement) {
+                    try {
+                        const sameSession = () => canWrite()
+                            && getKarId() === createdBadgeForPlacement.karId
+                            && (auth()?.getUser()?.id || null) === createdBadgeForPlacement.userId;
+                        if (!sameSession()) throw new Error("Du har bytt kår eller användare.");
+                        const placementSync = window.GTScoutBadgePlacements;
+                        if (!placementSync) throw new Error("Synkning av märkesplaceringar är inte tillgänglig.");
+                        await placementSync.ensureLoaded();
+                        if (!sameSession()) throw new Error("Du har bytt kår eller användare.");
+                        await placementSync.savePlacement(badgeId, formData.get("placering"));
+                    } catch (error) {
+                        form.querySelectorAll("input, select, textarea").forEach(field => {
+                            if (field.name !== "placering") field.disabled = true;
+                        });
+                        submitButton.textContent = "Spara placering";
+                        status.textContent = `Märket har skapats, men placeringen kunde inte sparas. ${error.message} Försök igen eller ange placeringen på märket senare.`;
+                        return;
+                    }
+                }
 
                 if (uploadedImage && currentBadge?.bild) {
                     await removeUploadedImage(getUploadedImagePath(currentBadge.bild));
@@ -456,7 +491,10 @@
         const modal = ensureCreateDialog();
         const form = modal.querySelector("form");
         editingBadge = null;
+        createdBadgeForPlacement = null;
+        form.querySelectorAll("input, select, textarea").forEach(field => { field.disabled = false; });
         form.reset();
+        form.querySelector("[data-custom-badge-placement]").classList.remove("hidden");
         form.querySelector("[data-custom-badge-preview]").src = DEFAULT_IMAGE;
         populateCategoryOptions(form);
         const typeSelect = form.elements.typ;
@@ -481,7 +519,10 @@
         const modal = ensureCreateDialog();
         const form = modal.querySelector("form");
         editingBadge = badge;
+        createdBadgeForPlacement = null;
+        form.querySelectorAll("input, select, textarea").forEach(field => { field.disabled = false; });
         form.reset();
+        form.querySelector("[data-custom-badge-placement]").classList.add("hidden");
         form.elements.namn.value = badge.namn;
         populateCategoryOptions(form, badge.kategori);
         form.elements.inledning.value = badge.inledning;
