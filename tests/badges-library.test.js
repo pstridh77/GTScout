@@ -54,6 +54,21 @@ test("catalogue badges have a recommended placement and the detail renderer link
     assert.doesNotMatch(unsetKarMarkup, /Kårens placering:/);
     assert.doesNotMatch(context.renderBadgePlacement("Vänster ärm", "", false), /badgePlacementForm/);
     assert.match(context.renderBadgePlacement("", "", false, "offline"), /id="retryBadgePlacementBtn"/);
+    const shirtGuideMarkup = context.renderBadgePlacement("", "", false, "", "", true);
+    assert.match(shirtGuideMarkup, /id="showShirtGuideBtn"[^>]*aria-label="Visa kårens skjortbild">Visa<\/button>/);
+    for (const [recommended, kar, value] of [
+        ["Vänster ärm", "Kårens bröstficka", "Kårens bröstficka"],
+        ["Vänster ärm", "", "Vänster ärm"],
+        ["", "Kårens bröstficka", "Kårens bröstficka"]
+    ]) {
+        const guideMarkup = context.renderBadgePlacement(recommended, kar, false, "", "", true);
+        assert.ok(guideMarkup.indexOf(value) < guideMarkup.indexOf('id="showShirtGuideBtn"'));
+        assert.match(guideMarkup, /id="showShirtGuideBtn"[^>]*>Visa<\/button><\/p>/);
+        if (recommended) {
+            assert.ok(guideMarkup.indexOf('id="showShirtGuideBtn"') < guideMarkup.indexOf("<small>"));
+        }
+    }
+    assert.equal(context.renderBadgePlacement("", "", false, "", "", false), "");
     assert.equal(context.renderBadgePlacement(""), "");
 });
 

@@ -357,6 +357,18 @@ create table if not exists public.badge_placements (
     )
 );
 
+-- En skjortguide per kår, som administratören kan hantera.
+create table if not exists public.kar_shirt_guides (
+    kar_id uuid primary key references public.kar(id) on delete cascade,
+    image_path text not null,
+    updated_by uuid references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    constraint kar_shirt_guides_image_path_check check (
+        image_path like kar_id::text || '/%'
+    )
+);
+
 -- ── Aktiviteter ─────────────────────────────────────────────────────────────
 -- Aktiviteter är globala att läsa (även för gäster), men ägs av en kår.
 -- Endast ledare/admin i ägande kår får ändra.
@@ -629,12 +641,18 @@ create trigger badge_placements_touch_updated_at
     before update on public.badge_placements
     for each row execute function public.touch_updated_at();
 
+drop trigger if exists kar_shirt_guides_touch_updated_at on public.kar_shirt_guides;
+create trigger kar_shirt_guides_touch_updated_at
+    before update on public.kar_shirt_guides
+    for each row execute function public.touch_updated_at();
+
 -- ── RLS ──────────────────────────────────────────────────────────────────────
 alter table public.kar enable row level security;
 alter table public.profiles enable row level security;
 alter table public.planeringar enable row level security;
 alter table public.badge_notes enable row level security;
 alter table public.badge_placements enable row level security;
+alter table public.kar_shirt_guides enable row level security;
 alter table public.aktiviteter enable row level security;
 alter table public.custom_badges enable row level security;
 alter table public.badge_activities enable row level security;
@@ -833,6 +851,39 @@ create policy "badge_placements_write_leader" on public.badge_placements
         and kar_id = public.current_user_kar_id()
     );
 
+drop policy if exists "kar_shirt_guides_select_kar" on public.kar_shirt_guides;
+create policy "kar_shirt_guides_select_kar" on public.kar_shirt_guides
+    for select to authenticated
+    using (kar_id = public.current_user_kar_id());
+
+drop policy if exists "kar_shirt_guides_insert_admin" on public.kar_shirt_guides;
+create policy "kar_shirt_guides_insert_admin" on public.kar_shirt_guides
+    for insert to authenticated
+    with check (
+        public.current_user_role() = 'admin'
+        and kar_id = public.current_user_kar_id()
+    );
+
+drop policy if exists "kar_shirt_guides_update_admin" on public.kar_shirt_guides;
+create policy "kar_shirt_guides_update_admin" on public.kar_shirt_guides
+    for update to authenticated
+    using (
+        public.current_user_role() = 'admin'
+        and kar_id = public.current_user_kar_id()
+    )
+    with check (
+        public.current_user_role() = 'admin'
+        and kar_id = public.current_user_kar_id()
+    );
+
+drop policy if exists "kar_shirt_guides_delete_admin" on public.kar_shirt_guides;
+create policy "kar_shirt_guides_delete_admin" on public.kar_shirt_guides
+    for delete to authenticated
+    using (
+        public.current_user_role() = 'admin'
+        and kar_id = public.current_user_kar_id()
+    );
+
 -- Alla får läsa aktiviteter och aktivitetskopplingar, även utan inloggning.
 drop policy if exists "aktiviteter_select_all" on public.aktiviteter;
 create policy "aktiviteter_select_all" on public.aktiviteter
@@ -922,6 +973,69 @@ create policy "badge_images_delete_owner_or_admin" on storage.objects
             owner_id = auth.uid()::text
             or public.current_user_role() = 'admin'
         )
+    );
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('kar-shirt-guides', 'kar-shirt-guides', false, 5242880, array['image/png', 'image/jpeg', 'image/webp'])
+on conflict (id) do update
+set public = excluded.public,
+    file_size_limit = excluded.file_size_limit,
+    allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "kar_shirt_guides_storage_select_kar" on storage.objects;
+create policy "kar_shirt_guides_storage_select_kar" on storage.objects
+    for select to authenticated
+    using (
+        bucket_id = 'kar-shirt-guides'
+        and exists (
+            select 1 from public.kar_shirt_guides guide
+            where guide.kar_id = public.current_user_kar_id()
+              and guide.image_path = storage.objects.name
+        )
+    );
+
+-- Uppladdning med upsert och städning kräver även läsning av ännu okopplade filer.
+drop policy if exists "kar_shirt_guides_storage_select_admin" on storage.objects;
+create policy "kar_shirt_guides_storage_select_admin" on storage.objects
+    for select to authenticated
+    using (
+        bucket_id = 'kar-shirt-guides'
+        and public.current_user_role() = 'admin'
+        and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+    );
+
+drop policy if exists "kar_shirt_guides_storage_insert_admin" on storage.objects;
+create policy "kar_shirt_guides_storage_insert_admin" on storage.objects
+    for insert to authenticated
+    with check (
+        bucket_id = 'kar-shirt-guides'
+        and public.current_user_role() = 'admin'
+        and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+        and lower(storage.extension(name)) in ('png', 'jpg', 'jpeg', 'webp')
+    );
+
+drop policy if exists "kar_shirt_guides_storage_update_admin" on storage.objects;
+create policy "kar_shirt_guides_storage_update_admin" on storage.objects
+    for update to authenticated
+    using (
+        bucket_id = 'kar-shirt-guides'
+        and public.current_user_role() = 'admin'
+        and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+    )
+    with check (
+        bucket_id = 'kar-shirt-guides'
+        and public.current_user_role() = 'admin'
+        and (storage.foldername(name))[1] = public.current_user_kar_id()::text
+        and lower(storage.extension(name)) in ('png', 'jpg', 'jpeg', 'webp')
+    );
+
+drop policy if exists "kar_shirt_guides_storage_delete_admin" on storage.objects;
+create policy "kar_shirt_guides_storage_delete_admin" on storage.objects
+    for delete to authenticated
+    using (
+        bucket_id = 'kar-shirt-guides'
+        and public.current_user_role() = 'admin'
+        and (storage.foldername(name))[1] = public.current_user_kar_id()::text
     );
 
 -- Endast administratörer får radera aktiviteter från den egna kåren.

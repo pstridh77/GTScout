@@ -3131,11 +3131,6 @@ select:focus {
     margin-top: 10px;
 }
 
-.badge-placement-kar {
-    flex: 1;
-    margin: 0;
-}
-
 .badge-placement-edit-button {
     display: inline-flex;
     flex: 0 0 32px;
@@ -6151,6 +6146,77 @@ select:focus {
 .site-qr-dialog p {
     margin: 12px 0 0;
     font-weight: 600;
+}
+
+.badge-shirt-guide-button {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 4px 10px;
+}
+
+.shirt-guide-dialog {
+    position: fixed;
+    box-sizing: border-box;
+    width: min(1200px, calc(100vw - 24px));
+    max-width: none;
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    padding: 28px 24px 24px;
+    overflow: auto;
+    border: 0;
+    border-radius: 12px;
+    background: #fff;
+    color: #003660;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.2);
+}
+
+.shirt-guide-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.65);
+}
+
+.shirt-guide-dialog h2 {
+    margin: 0 44px 12px 0;
+}
+
+.shirt-guide-dialog > img {
+    display: block;
+    max-width: 100%;
+    max-height: calc(100dvh - 130px);
+    margin: 12px auto 0;
+    object-fit: contain;
+}
+
+.shirt-guide-manage-dialog {
+    width: min(620px, calc(100vw - 24px));
+}
+
+.shirt-guide-manage-dialog > p {
+    line-height: 1.5;
+}
+
+.shirt-guide-manage-dialog form {
+    display: grid;
+    gap: 12px;
+}
+
+.shirt-guide-preview {
+    width: 100%;
+    max-height: 320px;
+    object-fit: contain;
+    border: 1px solid #d7e1eb;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.shirt-guide-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.shirt-guide-manage-dialog #shirtGuideManageStatus {
+    min-height: 1.4em;
+    margin: 0;
 }
 
 .modal-content {

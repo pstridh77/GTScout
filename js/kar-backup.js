@@ -1,12 +1,21 @@
 (function () {
     const TABLES = [
-        "planeringar", "badge_notes", "badge_placements", "aktiviteter", "custom_badges", "badge_activities",
+        "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
         "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
         "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
     ];
+    const LEGACY_TABLES = TABLES.filter(table => table !== "kar_shirt_guides");
+    const SHIRT_GUIDE_COLUMNS = ["kar_id", "image_path", "updated_by", "created_at", "updated_at"];
     const MAX_FILE_SIZE = 50 * 1024 * 1024;
     const MAX_IMAGE_SIZE = 100 * 1024;
+    const MAX_SHIRT_GUIDE_SIZE = 5 * 1024 * 1024;
     const PNG_HEADER = [137, 80, 78, 71, 13, 10, 26, 10];
+    const SHIRT_GUIDE_TYPES = {
+        png: "image/png",
+        jpg: "image/jpeg",
+        jpeg: "image/jpeg",
+        webp: "image/webp"
+    };
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient();
     const encoder = new TextEncoder();
@@ -85,6 +94,64 @@
             throw new Error("Märkesbilden är inte en giltig PNG-fil på högst 100 KB.");
         }
         return bytes;
+    }
+
+    function shirtGuideBytes(image) {
+        const extension = image?.extension;
+        const contentType = image?.content_type;
+        if (!SHIRT_GUIDE_TYPES[extension] || SHIRT_GUIDE_TYPES[extension] !== contentType
+            || typeof image.data !== "string"
+            || image.data.length > Math.ceil(MAX_SHIRT_GUIDE_SIZE / 3) * 4) {
+            throw new Error("Ogiltig eller för stor kårbild.");
+        }
+        let binary;
+        try {
+            binary = atob(image.data);
+        } catch {
+            throw new Error("Kårbilden har ogiltig kodning.");
+        }
+        const bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
+        const isPng = extension === "png" && PNG_HEADER.every((byte, index) => bytes[index] === byte);
+        const isJpeg = ["jpg", "jpeg"].includes(extension)
+            && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+        const isWebp = extension === "webp" && String.fromCharCode(...bytes.subarray(0, 4)) === "RIFF"
+            && String.fromCharCode(...bytes.subarray(8, 12)) === "WEBP";
+        if (!bytes.length || bytes.length > MAX_SHIRT_GUIDE_SIZE || !(isPng || isJpeg || isWebp)) {
+            throw new Error("Kårbilden är inte en giltig PNG-, JPG- eller WebP-bild på högst 5 MB.");
+        }
+        return bytes;
+    }
+
+    async function validateShirtGuideImage(bytes, contentType) {
+        const blob = new Blob([bytes], { type: contentType });
+        if (typeof window.createImageBitmap === "function") {
+            let bitmap;
+            try {
+                bitmap = await window.createImageBitmap(blob);
+                if (bitmap.width > 6000 || bitmap.height > 6000) {
+                    throw new Error("Bilden är större än 6000 × 6000 pixlar.");
+                }
+            } catch (error) {
+                throw new Error(`Kårbilden kunde inte valideras: ${error.message || "ogiltig bild"}`);
+            } finally {
+                bitmap?.close();
+            }
+            return;
+        }
+        await new Promise((resolve, reject) => {
+            const image = new Image();
+            const url = URL.createObjectURL(blob);
+            image.onload = () => {
+                URL.revokeObjectURL(url);
+                if (image.naturalWidth > 6000 || image.naturalHeight > 6000) reject(new Error("Bilden är större än 6000 × 6000 pixlar."));
+                else resolve();
+            };
+            image.onerror = () => {
+                URL.revokeObjectURL(url);
+                reject(new Error("Kårbilden kunde inte valideras."));
+            };
+            image.src = url;
+        });
     }
 
     async function validateImage(bytes) {
@@ -175,6 +242,45 @@
         return bytes;
     }
 
+    async function privateGuideImage(storage, path, sourceKarId) {
+        const parts = String(path || "").split("/");
+        const match = /^([a-zA-Z0-9._-]+)\.(png|jpe?g|webp)$/i.exec(parts[1] || "");
+        if (parts.length !== 2 || parts[0] !== sourceKarId || !match) {
+            throw new Error("Kårens skjortbild har en ogiltig sökväg.");
+        }
+        const extension = match[2].toLowerCase();
+        const { data, error } = await storage.createSignedUrl(path, 300);
+        if (error) throw error;
+        if (!data?.signedUrl) throw new Error("Kunde inte skapa en tillfällig adress till kårens skjortbild.");
+        const response = await fetch(data.signedUrl);
+        if (!response.ok) throw new Error(`Kårens skjortbild kunde inte hämtas (HTTP ${response.status}).`);
+        const contentType = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+        if (SHIRT_GUIDE_TYPES[extension] !== contentType) throw new Error("Kårens skjortbild har en oväntad bildtyp.");
+        const length = Number(response.headers.get("content-length"));
+        if (length > MAX_SHIRT_GUIDE_SIZE) throw new Error("Kårens skjortbild överskrider storleksgränsen 5 MB.");
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        if (bytes.length > MAX_SHIRT_GUIDE_SIZE) throw new Error("Kårens skjortbild överskrider storleksgränsen 5 MB.");
+        await validateShirtGuideImage(bytes, contentType);
+        return { data: toBase64(bytes), sha256: await hash(bytes), content_type: contentType, extension };
+    }
+
+    async function uploadPrivateGuide(saved, path, image) {
+        const bytes = shirtGuideBytes(image);
+        const expectedHash = image.sha256;
+        if (expectedHash !== await hash(bytes)) throw new Error("Kontrollsumman för kårens skjortbild stämmer inte.");
+        await validateShirtGuideImage(bytes, image.content_type);
+        const storage = saved.client.storage.from("kar-shirt-guides");
+        await window.GTScoutSyncRetry.withRetry(async () => {
+            requireContext(saved);
+            const { error } = await storage.upload(path, bytes, {
+                contentType: image.content_type,
+                upsert: true
+            });
+            if (error) throw error;
+        }, () => guard(saved));
+        requireContext(saved);
+    }
+
     async function makeBackup(saved) {
         const { data, error } = await saved.client.rpc("export_kar_backup");
         requireContext(saved);
@@ -195,11 +301,23 @@
             images[badge.id] = encoded;
             badge.bild = `backup-image:${badge.id}`;
         }
+        const shirtGuide = data.tables.kar_shirt_guides;
+        if (shirtGuide.length > 1) throw new Error("Kåren har fler än en skjortbild.");
+        let shirtGuideImage = null;
+        if (shirtGuide[0]) {
+            shirtGuideImage = await privateGuideImage(
+                saved.client.storage.from("kar-shirt-guides"),
+                shirtGuide[0].image_path,
+                saved.karId
+            );
+            requireContext(saved);
+            shirtGuide[0].image_path = "backup-image:shirt-guide";
+        }
         stripUserReferences(data);
         const references = externalReferences(data.tables);
         const payload = {
             format: "gtscout-kar-backup", version: 1, backup_id: crypto.randomUUID(),
-            exported_at: new Date().toISOString(), data, images,
+            exported_at: new Date().toISOString(), data, images, shirt_guide_image: shirtGuideImage,
             counts: Object.fromEntries(TABLES.map(table => [table, data.tables[table].length])),
             external_dependencies: references
         };
@@ -227,6 +345,25 @@
         if (archive.sha256 !== await hash(encoder.encode(JSON.stringify(payload)))) {
             throw new Error("Backupens kontrollsumma stämmer inte. Filen kan vara skadad.");
         }
+        if (!payload.data || typeof payload.data !== "object"
+            || !payload.data.tables || typeof payload.data.tables !== "object"
+            || !payload.data.schema || typeof payload.data.schema !== "object") {
+            throw new Error("Backupens kår, tabeller eller schema saknas.");
+        }
+        const hasGuideTable = Object.hasOwn(payload.data?.tables || {}, "kar_shirt_guides");
+        const hasGuideSchema = Object.hasOwn(payload.data?.schema || {}, "kar_shirt_guides");
+        if (!hasGuideTable && !hasGuideSchema) {
+            if (!payload.counts || Object.keys(payload.counts).length !== LEGACY_TABLES.length
+                || LEGACY_TABLES.some(table => !Object.hasOwn(payload.counts, table))) {
+                throw new Error("Backupens manifest saknar tabelluppgifter.");
+            }
+            payload.data.tables.kar_shirt_guides = [];
+            payload.data.schema.kar_shirt_guides = SHIRT_GUIDE_COLUMNS;
+            payload.counts = Object.fromEntries(TABLES.map(table => [table, table === "kar_shirt_guides" ? 0 : payload.counts[table]]));
+            payload.shirt_guide_image = null;
+        } else if (hasGuideTable !== hasGuideSchema) {
+            throw new Error("Backupens skjortbildstabell eller schema saknas.");
+        }
         validateData(payload.data);
         const counts = Object.fromEntries(TABLES.map(table => [table, payload.data.tables[table].length]));
         if (JSON.stringify(payload.counts) !== JSON.stringify(counts)
@@ -247,6 +384,20 @@
             }
         }
         if (Object.keys(payload.images).some(id => !used.has(id))) throw new Error("Backupen innehåller en bild utan motsvarande märke.");
+        const guides = payload.data.tables.kar_shirt_guides;
+        if (guides.length > 1) throw new Error("Backupen innehåller flera skjortbilder för samma kår.");
+        if (guides.length) {
+            if (guides[0].image_path !== "backup-image:shirt-guide" || !payload.shirt_guide_image) {
+                throw new Error("Kårens skjortbild saknas i backupen.");
+            }
+            const bytes = shirtGuideBytes(payload.shirt_guide_image);
+            if (payload.shirt_guide_image.sha256 !== await hash(bytes)) {
+                throw new Error("Kontrollsumman för kårens skjortbild stämmer inte.");
+            }
+            await validateShirtGuideImage(bytes, payload.shirt_guide_image.content_type);
+        } else if (payload.shirt_guide_image !== null) {
+            throw new Error("Backupen innehåller en skjortbild utan motsvarande kår.");
+        }
         return payload;
     }
 
@@ -390,6 +541,14 @@
                 const path = `${saved.karId}/${badge.id}/restore-${payload.backup_id}.png`;
                 uploaded = true;
                 badge.bild = await uploadImage(saved, path, imageBytes(image), image.sha256);
+            }
+            const shirtGuide = payload.data.tables.kar_shirt_guides[0];
+            if (shirtGuide) {
+                const image = payload.shirt_guide_image;
+                const path = `${saved.karId}/restore-${payload.backup_id}.${image.extension}`;
+                uploaded = true;
+                await uploadPrivateGuide(saved, path, image);
+                shirtGuide.image_path = path;
             }
             requireContext(saved);
             setStatus("Återställer kårens data...");

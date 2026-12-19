@@ -7,7 +7,7 @@ const { webcrypto } = require("node:crypto");
 
 const source = fs.readFileSync(path.join(__dirname, "..", "js", "kar-backup.js"), "utf8");
 const tables = [
-    "planeringar", "badge_notes", "badge_placements", "aktiviteter", "custom_badges", "badge_activities",
+    "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
     "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
     "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
 ];
@@ -19,13 +19,18 @@ const emptyData = id => ({ kar: { id, namn: id === sourceKar ? "Källa" : "Mål"
 
 function harness(initial) {
     const schema = Object.fromEntries(tables.map(table => [
-        table, initial.tables[table].length ? Object.keys(initial.tables[table][0]) : table === "scouts" ? ["id"] : []
+        table, initial.tables[table].length ? Object.keys(initial.tables[table][0])
+            : table === "scouts" ? ["id"]
+                : table === "kar_shirt_guides" ? ["kar_id", "image_path", "updated_by", "created_at", "updated_at"] : []
     ]));
     let data = { ...structuredClone(initial), schema };
     let state = { signedIn: true, role: "admin", karId: data.kar.id };
     const uploads = [];
     const restores = [];
-    const files = new Map([[`${sourceKar}/${badgeId}/image.png`, png]]);
+    const files = new Map([
+        [`${sourceKar}/${badgeId}/image.png`, png],
+        [`${sourceKar}/shirt.png`, png]
+    ]);
     let failRestore = false;
     let downloaded;
     const elements = {};
@@ -39,6 +44,9 @@ function harness(initial) {
     const url = "https://example.invalid";
     const storage = {
         getPublicUrl(name) { return { data: { publicUrl: `${url}/storage/v1/object/public/badge-images/${name}` } }; },
+        async createSignedUrl(name) {
+            return { data: { signedUrl: `${url}/storage/v1/object/sign/kar-shirt-guides/${name}?token=test` }, error: null };
+        },
         async upload(name, bytes) {
             uploads.push(name);
             if (files.has(name)) return { error: { statusCode: "409", message: "Already exists" } };
@@ -84,11 +92,18 @@ function harness(initial) {
         btoa: value => Buffer.from(value, "binary").toString("base64"),
         atob: value => Buffer.from(value, "base64").toString("binary"),
         fetch: async imageUrl => {
-            const name = new URL(imageUrl).pathname.split("/badge-images/")[1];
+            const pathname = new URL(imageUrl).pathname;
+            const name = pathname.includes("/kar-shirt-guides/")
+                ? pathname.split("/kar-shirt-guides/")[1]
+                : pathname.split("/badge-images/")[1];
             const value = files.get(name);
             return {
                 ok: Boolean(value), status: value ? 200 : 404,
-                headers: { get: () => value?.length || null },
+                headers: {
+                    get: key => key === "content-length"
+                        ? value?.length || null
+                        : key === "content-type" ? "image/png" : null
+                },
                 arrayBuffer: async () => value.slice().buffer
             };
         },
@@ -124,6 +139,46 @@ test("export includes inactive badges and images but removes account references 
     assert.equal(archive.payload.data.tables.planeringar[0].created_by, null);
     assert.equal(archive.payload.data.tables.planeringar[0].data.share_token, undefined);
     assert.doesNotMatch(JSON.stringify(archive), /old-user|secret/);
+});
+
+test("export and import preserve the shared kår shirt guide image", async () => {
+    const data = emptyData(sourceKar);
+    data.tables.kar_shirt_guides.push({
+        kar_id: sourceKar,
+        image_path: `${sourceKar}/shirt.png`,
+        updated_by: "old-user",
+        created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z"
+    });
+    const app = harness(data);
+    const archive = await app.export();
+    assert.equal(archive.payload.data.tables.kar_shirt_guides[0].image_path, "backup-image:shirt-guide");
+    assert.equal(archive.payload.shirt_guide_image.extension, "png");
+    app.setData(emptyData(targetKar));
+    await app.import(archive);
+    assert.equal(app.uploads.length, 1);
+    assert.ok(app.uploads[0].startsWith(`${targetKar}/restore-`));
+    assert.equal(app.restores[0].backup.tables.kar_shirt_guides[0].image_path, app.uploads[0]);
+    assert.equal(app.restores[0].backup.tables.kar_shirt_guides[0].updated_by, null);
+});
+
+test("backups from before shirt guides remain importable", async () => {
+    const app = harness(emptyData(sourceKar));
+    const archive = await app.export();
+    delete archive.payload.data.tables.kar_shirt_guides;
+    delete archive.payload.data.schema.kar_shirt_guides;
+    delete archive.payload.counts.kar_shirt_guides;
+    delete archive.payload.shirt_guide_image;
+    archive.sha256 = Buffer.from(await webcrypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(JSON.stringify(archive.payload))
+    )).toString("hex");
+
+    app.setData(emptyData(targetKar));
+    await app.import(archive);
+    assert.match(app.elements.karBackupStatus.textContent, /Återställningen är klar/);
+    assert.equal(app.restores.length, 1);
+    assert.deepEqual(app.restores[0].backup.tables.kar_shirt_guides, []);
 });
 
 test("import uploads an included image and passes its new address to the transaction", async () => {
