@@ -10,7 +10,7 @@
     const ORDER_KEY = "gtscout_nav_order";
     const LAGERBAL_MIGRATION_KEY = "gtscout_nav_lagerbal_added";
     const MARKEN_MIGRATION_KEY = "gtscout_nav_marken_migrated";
-    const GUEST_LEADER_DOCUMENTS_MIGRATION_KEY = "gtscout_nav_guest_leader_documents_added";
+    const GUEST_KAR_PAGES_MIGRATION_KEY = "gtscout_nav_guest_kar_pages_added";
 
     const PAGES = [
         { id: "index", label: "Start" },
@@ -47,9 +47,7 @@
 
     function getDefaultPages(role) {
         const defaults = DEFAULTS[role] || DEFAULTS.gast;
-        return isGuestWithKar(role) && !defaults.includes("ledardokument")
-            ? [...defaults, "ledardokument"]
-            : defaults;
+        return isGuestWithKar(role) ? DEFAULTS.ledare : defaults;
     }
 
     function isGuestWithKar(role) {
@@ -60,11 +58,8 @@
     // Rollens tak – sidor som rollen maximalt får se. Scouter kräver dessutom scoutbehörighet.
     function getAllowedPages(role) {
         const canAccessScouts = Boolean(window.GTScoutAuth?.canReadScouts?.());
-        const rolePages = ROLE_PAGES[role] || ROLE_PAGES.gast;
-        const allowed = isGuestWithKar(role) && !rolePages.includes("ledardokument")
-            ? [...rolePages, "ledardokument"]
-            : rolePages;
-        return allowed.filter(id => id !== "scouter" || canAccessScouts);
+        const rolePages = isGuestWithKar(role) ? ROLE_PAGES.ledare : ROLE_PAGES[role] || ROLE_PAGES.gast;
+        return rolePages.filter(id => id !== "scouter" || canAccessScouts);
     }
 
     function getStoredPages(role) {
@@ -79,12 +74,12 @@
                 ? [...new Set(stored.flatMap(id => id === "index" ? ["index", "marken"] : [id]))]
                 : stored;
             const valid = migrated.filter(id => PAGES.some(page => page.id === id));
-            const addGuestLeaderDocuments = isGuestWithKar(role)
-                && !localStorage.getItem(GUEST_LEADER_DOCUMENTS_MIGRATION_KEY);
-            if (addGuestLeaderDocuments && valid.length && !valid.includes("ledardokument")) {
-                valid.push("ledardokument");
+            const addGuestKarPages = isGuestWithKar(role)
+                && !localStorage.getItem(GUEST_KAR_PAGES_MIGRATION_KEY);
+            if (addGuestKarPages && valid.length) {
+                getDefaultPages(role).filter(id => id !== "index" && !valid.includes(id)).forEach(id => valid.push(id));
             }
-            if (valid.length && (addGuestLeaderDocuments
+            if (valid.length && (addGuestKarPages
                 || !localStorage.getItem(LAGERBAL_MIGRATION_KEY)
                 || !localStorage.getItem(MARKEN_MIGRATION_KEY))) {
                 if (!localStorage.getItem(LAGERBAL_MIGRATION_KEY) && !valid.includes("lagerbal")) valid.push("lagerbal");
@@ -103,7 +98,7 @@
             localStorage.setItem(STORAGE_KEY, JSON.stringify(pageIds));
             localStorage.setItem(LAGERBAL_MIGRATION_KEY, "1");
             localStorage.setItem(MARKEN_MIGRATION_KEY, "1");
-            if (isGuestWithKar(role)) localStorage.setItem(GUEST_LEADER_DOCUMENTS_MIGRATION_KEY, "1");
+            if (isGuestWithKar(role)) localStorage.setItem(GUEST_KAR_PAGES_MIGRATION_KEY, "1");
         } catch (error) {
             console.error("Kunde inte spara navigeringsinställningar", error);
         }
