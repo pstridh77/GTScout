@@ -41,14 +41,18 @@
     }
 
     function state() {
+        const role = getRole();
+        const karId = profile?.kar_id || null;
         return {
             loading: initializing,
             online: Boolean(client),
             signedIn: Boolean(session?.user),
             email: session?.user?.email || "",
-            role: getRole(),
-            roleLabel: ROLE_LABELS[getRole()] || ROLE_LABELS.gast,
-            karId: profile?.kar_id || null,
+            role,
+            roleLabel: role === ROLES.GUEST && karId
+                ? "Gäst (endast läsning)"
+                : ROLE_LABELS[role] || ROLE_LABELS.gast,
+            karId,
             karName,
             karLatitude,
             karLongitude,
@@ -548,7 +552,9 @@
         button.classList.remove("hidden");
         if (current.signedIn) {
             renderIdentity(status, current);
-            status.title = current.karName ? "Kår: " + current.karName : "";
+            status.title = current.karName
+                ? `Kår: ${current.karName}${current.role === ROLES.GUEST ? " · endast läsbehörighet till kårens gemensamma innehåll" : ""}`
+                : current.role === ROLES.GUEST ? "Ingen kårtillhörighet · endast allmänt innehåll och lokala utkast" : "";
             button.textContent = "Logga ut";
         } else {
             status.textContent = "Gäst";

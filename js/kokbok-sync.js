@@ -14,7 +14,9 @@
     const canRead = () => Boolean(client());
     const canWrite = () => !auth()?.isSignedIn?.() || (canRead() && auth()?.isLeader?.());
     const canSync = () => Boolean(canRead() && auth()?.isSignedIn?.() && auth()?.isLeader?.() && karId());
+    const canCreate = () => !auth()?.getState?.().loading;
     const canEdit = () => canSync();
+    const canEditRecipe = recipe => canSync() || Boolean(recipe?.local_only);
 
     function normalize(recipe) {
         return {
@@ -110,6 +112,11 @@
     async function save(recipe) {
         const userId = auth()?.getUser()?.id || null;
         const next = normalize({ ...recipe, kar_id: karId(), created_by: recipe.created_by || userId });
+        const existing = recipes.find(item => item.id === next.id);
+        if (existing && !canEditRecipe(existing)) {
+            throw new Error("Endast lokala recept kan redigeras utan skrivrättighet i kåren.");
+        }
+        if (!existing && !canCreate()) throw new Error("Receptet kan inte sparas just nu.");
         const index = recipes.findIndex(item => item.id === next.id);
         if (index === -1) recipes.push(next); else recipes[index] = next;
         writeLocal();
@@ -136,6 +143,9 @@
 
     async function remove(id) {
         const existing = recipes.find(recipe => recipe.id === id);
+        if (existing && !canSync() && !existing.local_only) {
+            throw new Error("Endast lokala recept kan tas bort utan skrivrättighet i kåren.");
+        }
         recipes = recipes.filter(recipe => recipe.id !== id);
         writeLocal();
         if (!canSync() || !existing) return { localOnly: true };
@@ -161,7 +171,9 @@
         getAll: () => recipes.map(recipe => ({ ...recipe, ingredienser: [...recipe.ingredienser] })),
         getSyncState: () => ({ loading, error: loadError }),
         canWrite,
+        canCreate,
         canEdit,
+        canEditRecipe,
         save,
         remove,
         reload: load

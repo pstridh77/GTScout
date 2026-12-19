@@ -107,9 +107,7 @@ function updateRecipeSyncStatus() {
     if (syncState.error) return setRecipeStatus("Kunde inte hämta från databasen – använder lokal data.", true);
     if (!auth?.isOnline()) return setRecipeStatus("Recept sparas lokalt i den här webbläsaren.");
     if (cookbook.canEdit()) return setRecipeStatus(`Synkad med databasen (${recipes.length} recept)`);
-    setRecipeStatus(cookbook.canWrite()
-        ? `Receptbiblioteket visas (${recipes.length} st) – egna recept sparas lokalt.`
-        : `Receptbiblioteket visas (${recipes.length} st) – skrivskyddad visning.`);
+    setRecipeStatus(`Receptbiblioteket visas (${recipes.length} st) – nya recept sparas endast på den här enheten.`);
 }
 
 function populateRecipeFilters() {
@@ -512,11 +510,11 @@ function createRecipeCard(recipe) {
         const targetServings = getRecipeTargetServings(recipe);
         const scaledIngredients = getIngredientRows(recipe).map(row => `${scaleIngredientAmount(row, recipe, targetServings)} ${row.namn}`.trim());
         const localBadge = recipe.local_only
-            ? `<span class="recipe-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>`
+            ? `<span class="recipe-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokalt utkast</span>`
             : "";
                 card.innerHTML = `<div class="recipe-card-top"><span class="recipe-category">${escapeRecipeHtml(recipe.kategori)}</span><span class="recipe-difficulty recipe-difficulty--${recipe.svarighet.toLocaleLowerCase("sv-SE")}">${escapeRecipeHtml(recipe.svarighet)}</span>${localBadge}</div><h2>${escapeRecipeHtml(recipe.namn)}</h2><p class="recipe-description">${escapeRecipeHtml(recipe.beskrivning || "Ett recept för scoutköket.")}</p><dl class="recipe-meta"></dl><label class="recipe-serving-control"><span>Visa recept för</span><input data-recipe-servings="${recipe.id}" aria-label="Visa ${escapeRecipeHtml(recipe.namn)} för antal personer" type="number" min="4" step="1" value="${targetServings}"></label><details><summary>Visa recept</summary><div class="recipe-details"><h3>Ingredienser</h3><ul>${scaledIngredients.map(item => `<li>${escapeRecipeHtml(item)}</li>`).join("")}</ul><h3>Gör så här</h3><p>${escapeRecipeHtml(recipe.instruktioner).replace(/\n/g, "<br>")}</p></div></details><div class="recipe-card-actions"><button class="btn-secondary recipe-share-icon-btn" type="button" data-share-recipe="${recipe.id}" aria-label="Dela recept" title="Dela recept"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M18,16.08C17.24,16.08 16.54,16.38 16,16.85L8.91,12.74C8.96,12.5 9,12.25 9,12C9,11.75 8.96,11.5 8.91,11.26L15.92,7.17C16.47,7.66 17.2,7.97 18,7.97C19.66,7.97 21,6.63 21,4.97C21,3.31 19.66,1.97 18,1.97C16.34,1.97 15,1.97 15,4.97C15,5.22 15.04,5.47 15.09,5.71L8.08,9.8C7.53,9.31 6.8,9 6,9C4.34,9 3,10.34 3,12C3,13.66 4.34,15 6,15C6.8,15 7.53,14.69 8.08,14.2L15.17,18.31C15.12,18.54 15,18.77 15,19C15,20.66 16.34,22 18,22C19.66,22 21,20.66 21,19C21,17.34 19.66,16.08 18,16.08Z" /></svg></button><button class="btn-secondary" type="button" data-edit-recipe="${recipe.id}">Redigera</button></div>`;
         card.querySelector("[data-recipe-servings]").min = "0";
-        if (!window.GTScoutCookbook.canEdit?.()) card.querySelector("[data-edit-recipe]")?.remove();
+        if (!window.GTScoutCookbook.canEditRecipe?.(recipe)) card.querySelector("[data-edit-recipe]")?.remove();
         card.addEventListener("click", event => {
             if (event.target.closest("button, input, summary") || event.target.closest(".recipe-card details")) return;
             const details = card.querySelector("details");
@@ -530,9 +528,7 @@ function openRecipeModal(recipe = null) {
     document.getElementById("recipeModalTitle").textContent = recipe ? "Redigera recept" : "Lägg till recept";
     const isLocal = Boolean(recipe?.local_only) || !window.GTScoutCookbook.canEdit?.();
     const warning = document.getElementById("recipeCreateWarning");
-    warning.textContent = recipe?.local_only
-        ? "Receptet sparas bara i den här webbläsaren – inte i kårens databas."
-        : "Du är inte inloggad – receptet sparas bara i den här webbläsaren.";
+    warning.textContent = "Endast på den här enheten – receptet delas inte med kåren.";
     warning.classList.toggle("hidden", !isLocal);
     document.getElementById("recipeName").value = recipe?.namn || "";
     document.getElementById("recipeCategory").value = recipe?.kategori || "";
@@ -574,7 +570,7 @@ async function deleteRecipe() {
     try { await window.GTScoutCookbook.remove(recipe.id); recipes = window.GTScoutCookbook.getAll(); populateRecipeFilters(); renderRecipes(); closeRecipeModal(); setRecipeStatus("Receptet togs bort."); } catch (error) { recipeFormStatus.textContent = error.message || "Receptet kunde inte tas bort."; }
 }
 
-document.getElementById("addRecipeBtn").addEventListener("click", () => window.GTScoutCookbook.canWrite() ? openRecipeModal() : setRecipeStatus("Logga in som ledare eller admin för att skapa recept.", true));
+document.getElementById("addRecipeBtn").addEventListener("click", () => window.GTScoutCookbook.canCreate() ? openRecipeModal() : setRecipeStatus("Recept kan inte skapas just nu.", true));
 document.getElementById("closeRecipeModal").addEventListener("click", closeRecipeModal);
 document.getElementById("cancelRecipeBtn").addEventListener("click", closeRecipeModal);
 document.getElementById("deleteRecipeBtn").addEventListener("click", deleteRecipe);
@@ -634,7 +630,7 @@ recipeGrid.addEventListener("click", event => {
     const button = event.target.closest("[data-edit-recipe]");
     if (!button) return;
     const recipe = recipes.find(item => item.id === button.dataset.editRecipe);
-    if (recipe && window.GTScoutCookbook.canWrite()) openRecipeModal(recipe);
+    if (recipe && window.GTScoutCookbook.canEditRecipe(recipe)) openRecipeModal(recipe);
 });
 collapseAllRecipeButtons.forEach(button => button.addEventListener("click", toggleAllRecipeGroups));
 document.getElementById("printShoppingBtn").addEventListener("click", () => window.print());

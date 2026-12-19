@@ -611,19 +611,19 @@ function getNoteSaveWarning(badgeId) {
     const auth = window.GTScoutAuth;
     if (notes?.canWrite()) {
         return badgeId && notes.isLocalOnly?.(badgeId)
-            ? "Anteckningen sparas bara i den här webbläsaren – inte i kårens databas."
+            ? "Endast på den här enheten – anteckningen delas inte med kåren."
             : "";
     }
     if (!auth?.isOnline()) {
-        return "Anteckningen sparas bara i den här webbläsaren.";
+        return "Endast på den här enheten – anteckningen delas inte med kåren.";
     }
     if (!auth.isSignedIn()) {
-        return "Du är inte inloggad – anteckningen sparas bara i den här webbläsaren.";
+        return "Endast på den här enheten – anteckningen delas inte med kåren.";
     }
     if (!auth.getState().karId) {
-        return "Du saknar kårtillhörighet – anteckningen sparas bara i den här webbläsaren.";
+        return "Endast på den här enheten – anteckningen delas inte med kåren.";
     }
-    return "Du är inloggad som Gäst – anteckningen sparas bara i den här webbläsaren och skrivs över av kårens anteckningar.";
+    return "Endast på den här enheten – anteckningen ändrar inte kårens gemensamma anteckning.";
 }
 
 function openNotePopup(marke) {
@@ -884,7 +884,7 @@ function renderMarken(marken) {
                 const hasLocalNote = Boolean(window.GTScoutNotes?.isLocalOnly?.(marke.id));
                 card.innerHTML = `
                     ${marke.isCustom ? '<span class="activity-owner-badge activity-owner-badge--mine badge-owner-badge">Min kår</span>' : ""}
-                    ${hasLocalNote ? '<span class="badge-note-local-badge badge-note-local-badge--card" title="Anteckningen sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>' : ""}
+                    ${hasLocalNote ? '<span class="badge-note-local-badge badge-note-local-badge--card" title="Endast på den här enheten – delas inte med kåren">Lokal</span>' : ""}
                     <img src="${marke.bild}" alt="${marke.namn}">
                     <h3>${marke.namn}</h3>
                     <p>${formatTargetGroups(marke)}</p>
@@ -1234,7 +1234,7 @@ function openActivityPicker(marke) {
     activityPickerPopup.querySelector(".activity-picker-save").classList.remove("hidden");
     status.classList.toggle("hidden", Boolean(canWrite));
     if (!canWrite) {
-        status.textContent = "Du är inte inloggad – aktivitetsvalet sparas bara i den här webbläsaren.";
+        status.textContent = "Endast på den här enheten – aktivitetsvalet delas inte med kåren.";
     }
     renderActivityPickerList(activityPickerPopup);
     activityPickerPopup.classList.remove("hidden");
@@ -1372,7 +1372,7 @@ function createEditActivitiesPopup() {
             <h2 id="editActivitiesTitle">Hantera aktiviteter</h2>
             <select id="editActivitiesCategory" aria-label="Filtrera aktiviteter efter kategori"></select>
             <select id="editActivitiesKarFilter" aria-label="Filtrera aktiviteter efter kår"></select>
-            <p class="edit-activities-warning detail-note-warning hidden">Du är inte inloggad – egna aktiviteter sparas bara i den här webbläsaren.</p>
+            <p class="edit-activities-warning detail-note-warning hidden">Endast på den här enheten – ändringarna delas inte med kåren.</p>
             <div id="editActivitiesList" class="activity-management-list"></div>
             <div class="modal-actions"><button id="createActivityBtn" class="btn-secondary" type="button">Skapa aktivitet</button></div>
         </div>
@@ -1514,7 +1514,7 @@ function createCustomActivityPopup() {
         <div class="detail-popup-content custom-activity-popup-content">
             <button class="close-popup" type="button" aria-label="Stäng">&times;</button>
             <h2 class="custom-activity-title">Skapa egen aktivitet</h2>
-            <p class="custom-activity-warning detail-note-warning hidden">Du är inte inloggad – aktiviteten sparas bara i den här webbläsaren.</p>
+            <p class="custom-activity-warning detail-note-warning hidden">Endast på den här enheten – aktiviteten delas inte med kåren.</p>
             <label class="modal-field"><span>Kategori</span><input class="custom-activity-category" type="text" list="customActivityCategories" placeholder="Välj eller skriv en kategori"></label>
             <datalist id="customActivityCategories"></datalist>
             <label class="modal-field"><span>Namn</span><input class="custom-activity-name" type="text" required></label>
@@ -1810,7 +1810,7 @@ function showPopup(marke) {
             ${badgeNote ? `
                 <div class="detail-note">
                     <strong>Anteckning:</strong>
-                    ${window.GTScoutNotes?.isLocalOnly?.(marke.id) ? '<span class="badge-note-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>' : ""}
+                    ${window.GTScoutNotes?.isLocalOnly?.(marke.id) ? '<span class="badge-note-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokal</span>' : ""}
                     <p id="badgeNoteDisplay" class="detail-note-display"></p>
                 </div>
             ` : ""}

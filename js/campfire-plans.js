@@ -50,6 +50,13 @@
         })[character]);
     }
 
+    function canEditPlan(plan) {
+        return window.GTScoutCampfirePlans.canEdit()
+            && (!window.GTScoutAuth?.isSignedIn?.()
+                || window.GTScoutCampfirePlans.canWrite()
+                || Boolean(plan?.local_only));
+    }
+
     function decodeSnapshot(encoded) {
         if (!encoded || !/^[A-Za-z0-9_-]+$/.test(encoded) || window.location.href.length > maxShareUrlLength) {
             throw new Error("Ogiltig delningslänk.");
@@ -180,17 +187,18 @@
     function renderSongPlans() {
         if (!selectedSong) return;
         const selectedId = songPlanSelect.value;
-        songPlanSelect.innerHTML = `<option value="">Välj lägerbål</option>${plans.map(plan =>
-            `<option value="${escapeHtml(plan.id)}">${escapeHtml(plan.title)}${plan.local_only ? " · Lokal" : ""}</option>`
+        const editablePlans = plans.filter(canEditPlan);
+        songPlanSelect.innerHTML = `<option value="">Välj lägerbål</option>${editablePlans.map(plan =>
+            `<option value="${escapeHtml(plan.id)}">${escapeHtml(plan.title)}${plan.local_only ? " · Lokalt utkast" : ""}</option>`
         ).join("")}`;
-        songPlanSelect.value = plans.some(plan => plan.id === selectedId) ? selectedId : "";
+        songPlanSelect.value = editablePlans.some(plan => plan.id === selectedId) ? selectedId : "";
         const editable = window.GTScoutCampfirePlans.canEdit() && !syncState.loading && !busy;
-        songPlanSelect.disabled = !editable || !plans.length;
+        songPlanSelect.disabled = !editable || !editablePlans.length;
         songPlanAdd.disabled = !editable || !songPlanSelect.value;
         const unavailable = syncState.loading ? "Hämtar planerade lägerbål..."
             : syncState.storageError ? "Kunde inte läsa lokalt sparade lägerbål."
-                : !window.GTScoutCampfirePlans.canEdit() ? "Endast ledare kan redigera kårens lägerbål."
-                    : !plans.length ? "Skapa ett lägerbål först." : "";
+                : !editablePlans.length ? "Skapa ett lokalt lägerbål eller välj ett du själv kan redigera."
+                    : "";
         if (unavailable) songPlanStatus.textContent = unavailable;
         else if (songPlanStatus.dataset.unavailable === "true") songPlanStatus.textContent = "";
         songPlanStatus.dataset.unavailable = String(Boolean(unavailable));
@@ -218,13 +226,15 @@
             : syncState.storageError ? "Kunde inte läsa lokalt sparade lägerbål. Uppgifterna har inte ändrats."
             : syncState.error ? "Kunde inte synka planerade lägerbål. Lokala uppgifter visas om de finns."
                 : actionMessage || (!plans.length ? "Inga planerade lägerbål ännu."
-                    : !window.GTScoutAuth?.isSignedIn?.() ? "Sparas bara i den här webbläsaren."
-                        : !window.GTScoutCampfirePlans.canEdit() ? "Endast ledare kan redigera kårens lägerbål." : "");
+                    : !window.GTScoutCampfirePlans.canWrite()
+                        ? "Lokala utkast sparas endast på den här enheten och delas inte med kåren."
+                        : "");
         status.textContent = statusText;
         status.classList?.toggle("detail-note-warning", /lokalt|lokala|webbläsaren/i.test(statusText));
         status.classList?.toggle("planning-sync-status--error", Boolean(syncState.error || syncState.storageError));
         status.hidden = !section.open && !syncState.error && !syncState.storageError;
         list.innerHTML = visiblePlans.map(plan => {
+            const editable = canEditPlan(plan);
             const entries = plan.items.map(item => {
                 const custom = window.GTScoutSongCatalog.isCustomId(item.id);
                 const song = custom ? null : songs.find(candidate => candidate.id === item.id);
@@ -234,7 +244,7 @@
                 return `<li>${name}${suffix}</li>`;
             }).join("");
             return `<details class="campfire-plan" data-plan-id="${escapeHtml(plan.id)}"${expanded.has(plan.id) ? " open" : ""}>
-                <summary><strong>${escapeHtml(plan.title)}</strong> <small>${plan.items.length} valda${plan.local_only ? " · Lokal" : ""}</small></summary>
+                <summary><strong>${escapeHtml(plan.title)}</strong> <small>${plan.items.length} valda${plan.local_only ? " · Lokalt utkast" : ""}</small></summary>
                 ${plan.description ? `<p>${escapeHtml(plan.description)}</p>` : ""}
                 ${catalogState === "error" ? "<p>Kunde inte hämta sångbiblioteket. Sparade titlar visas.</p>" : ""}
                 ${entries ? `<ol>${entries}</ol>` : "<p>Inga sånger valda.</p>"}
@@ -251,17 +261,16 @@
     }
 
     function openEditor(plan, copy, button) {
-        if (!window.GTScoutCampfirePlans.canEdit() || syncState.loading) return;
+        if (!window.GTScoutCampfirePlans.canEdit() || syncState.loading
+            || (plan && !copy && !canEditPlan(plan))) return;
         trigger = button;
         editorContext = syncState.contextVersion;
         activePlan = copy ? null : plan;
         title.value = copy ? `Kopia av ${plan.title}` : plan?.title || "";
         description.value = plan?.description || "";
         document.getElementById("campfirePlanDialogTitle").textContent = copy ? "Kopiera lägerbål" : plan ? "Redigera lägerbål" : "Planera lägerbål";
-        const isLocal = Boolean(plan?.local_only) || !window.GTScoutAuth?.isSignedIn?.();
-        localNotice.textContent = plan?.local_only
-            ? "Lägerbålet sparas bara i den här webbläsaren – inte i kårens databas."
-            : "Du är inte inloggad – lägerbålet sparas bara i den här webbläsaren.";
+        const isLocal = Boolean(plan?.local_only) || !window.GTScoutCampfirePlans.canWrite();
+        localNotice.textContent = "Endast på den här enheten – lägerbålet delas inte med kåren.";
         localNotice.classList.toggle("hidden", !isLocal);
         formStatus.textContent = "";
         pickerContainer.innerHTML = picker.render({ campfire_items: plan?.items || [] });
@@ -390,9 +399,11 @@
             return;
         }
         if (button.dataset.planAction === "edit" || button.dataset.planAction === "copy") {
+            if (button.dataset.planAction === "edit" && !canEditPlan(plan)) return;
             openEditor(plan, button.dataset.planAction === "copy", button);
             return;
         }
+        if (!canEditPlan(plan)) return;
         if (!confirm(`Ta bort ${plan.title}?`)) return;
         busy = true;
         actionMessage = "";

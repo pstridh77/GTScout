@@ -1742,6 +1742,33 @@ test("new wheels start empty and import arrangements after adding the standard r
     assert.deepEqual(page.errors, []);
 });
 
+test("guests can create a local year wheel but cannot edit a shared wheel", async () => {
+    const page = createPage({ wheels: [wheel()], leader: false });
+    await settle();
+    assert.equal(page.elements.get("yearWheelMenuAddBtn").classList.contains("hidden"), false);
+    assert.equal(page.elements.get("yearWheelEditToggle").classList.contains("hidden"), true);
+
+    page.elements.get("yearWheelMenuAddBtn").handlers.click();
+    assert.equal(page.elements.get("yearWheelModalTitle").textContent, "Nytt årshjul");
+    const form = page.elements.get("yearWheelForm");
+    form.values = { name: "Gästutkast", start_month: "8" };
+    clickRingAction(page, "add");
+    const ringFields = page.elements.get("yearWheelFormFields");
+    const preset = ringFields.querySelector('[name="default_ring"]');
+    preset.value = "Arrangemang";
+    preset.handlers.change();
+    form.values = { name: "Arrangemang", color: "#c56b36", parent_id: "" };
+    form.handlers.submit({ preventDefault() {}, currentTarget: form });
+    form.values = { name: "Gästutkast", start_month: "8" };
+    form.handlers.submit({ preventDefault() {}, currentTarget: form });
+    await settle();
+
+    assert.equal(page.tables.arshjul.length, 1, "The guest must not write a wheel to the database");
+    const draft = page.stored().find(item => item.name === "Gästutkast");
+    assert.equal(draft.local_only, true);
+    assert.equal(page.requests.some(request => request.table === "arshjul" && request.operation === "upsert"), false);
+});
+
 for (const isNew of [true, false]) {
     test(`custom rings can be created through ${isNew ? "new wheel" : "wheel settings"}`, async () => {
         const page = createPage({ wheels: isNew ? [] : [wheel()] });

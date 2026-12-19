@@ -10,6 +10,7 @@
     const ORDER_KEY = "gtscout_nav_order";
     const LAGERBAL_MIGRATION_KEY = "gtscout_nav_lagerbal_added";
     const MARKEN_MIGRATION_KEY = "gtscout_nav_marken_migrated";
+    const GUEST_KAR_PAGES_MIGRATION_KEY = "gtscout_nav_guest_kar_pages_added";
 
     const PAGES = [
         { id: "index", label: "Start" },
@@ -35,8 +36,8 @@
 
     const DEFAULTS = {
         gast: ["index", "aktiviteter", "marken", "lagerbal", "kokbok"],
-        ledare: ["index", "marken","planering", "aktiviteter",  "ledardokument","utvecklingstrappa", "arshjul"],
-        admin: ["index", "marken", "planering", "aktiviteter", "ledardokument", "utvecklingstrappa", "arshjul", "admin"]
+        ledare: ["index", "marken","planering", "aktiviteter","arrangemang", "lagerbal", "kokbok", "ledardokument","utvecklingstrappa", "arshjul"],
+        admin: ["index", "marken","planering", "aktiviteter","arrangemang", "lagerbal", "kokbok", "ledardokument","utvecklingstrappa", "arshjul", "admin"]
     };
     const ROLE_PAGES = {
         gast: ["index", "marken", "aktiviteter", "lagerbal", "kokbok"],
@@ -45,16 +46,23 @@
     };
 
     function getDefaultPages(role) {
-        return DEFAULTS[role] || DEFAULTS.gast;
+        const defaults = DEFAULTS[role] || DEFAULTS.gast;
+        return isGuestWithKar(role) ? DEFAULTS.ledare : defaults;
+    }
+
+    function isGuestWithKar(role) {
+        const state = window.GTScoutAuth?.getState?.();
+        return role === "gast" && Boolean(state?.signedIn && state.karId);
     }
 
     // Rollens tak – sidor som rollen maximalt får se. Scouter kräver dessutom scoutbehörighet.
     function getAllowedPages(role) {
         const canAccessScouts = Boolean(window.GTScoutAuth?.canReadScouts?.());
-        return (ROLE_PAGES[role] || ROLE_PAGES.gast).filter(id => id !== "scouter" || canAccessScouts);
+        const rolePages = isGuestWithKar(role) ? ROLE_PAGES.ledare : ROLE_PAGES[role] || ROLE_PAGES.gast;
+        return rolePages.filter(id => id !== "scouter" || canAccessScouts);
     }
 
-    function getStoredPages() {
+    function getStoredPages(role) {
         try {
             const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
             if (!Array.isArray(stored)) return null;
@@ -66,11 +74,18 @@
                 ? [...new Set(stored.flatMap(id => id === "index" ? ["index", "marken"] : [id]))]
                 : stored;
             const valid = migrated.filter(id => PAGES.some(page => page.id === id));
-            if (valid.length && (!localStorage.getItem(LAGERBAL_MIGRATION_KEY) || !localStorage.getItem(MARKEN_MIGRATION_KEY))) {
+            const addGuestKarPages = isGuestWithKar(role)
+                && !localStorage.getItem(GUEST_KAR_PAGES_MIGRATION_KEY);
+            if (addGuestKarPages && valid.length) {
+                getDefaultPages(role).filter(id => id !== "index" && !valid.includes(id)).forEach(id => valid.push(id));
+            }
+            if (valid.length && (addGuestKarPages
+                || !localStorage.getItem(LAGERBAL_MIGRATION_KEY)
+                || !localStorage.getItem(MARKEN_MIGRATION_KEY))) {
                 if (!localStorage.getItem(LAGERBAL_MIGRATION_KEY) && !valid.includes("lagerbal")) valid.push("lagerbal");
-                savePages(valid);
+                savePages(valid, role);
             } else if (valid.length && valid.length !== stored.length) {
-                savePages(valid);
+                savePages(valid, role);
             }
             return valid.length ? valid : null;
         } catch {
@@ -78,11 +93,12 @@
         }
     }
 
-    function savePages(pageIds) {
+    function savePages(pageIds, role = window.GTScoutAuth?.getState?.().role) {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(pageIds));
             localStorage.setItem(LAGERBAL_MIGRATION_KEY, "1");
             localStorage.setItem(MARKEN_MIGRATION_KEY, "1");
+            if (isGuestWithKar(role)) localStorage.setItem(GUEST_KAR_PAGES_MIGRATION_KEY, "1");
         } catch (error) {
             console.error("Kunde inte spara navigeringsinställningar", error);
         }
@@ -116,7 +132,7 @@
     // blir gäst och ser bara gästsidor även om fler sidor sparats.
     function getVisiblePages(role) {
         const allowed = getAllowedPages(role);
-        const stored = getStoredPages();
+        const stored = getStoredPages(role);
         const selected = new Set(stored || getDefaultPages(role));
         const allowedSet = new Set(allowed);
         const order = getPageOrder();

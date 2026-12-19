@@ -18,6 +18,9 @@ async function createDatabase() {
             create table public.kar (id uuid primary key);
             create table storage.buckets (id text primary key, name text, public boolean, file_size_limit integer, allowed_mime_types text[]);
             create table storage.objects (bucket_id text, name text);
+            alter table storage.objects enable row level security;
+            grant usage on schema storage to authenticated;
+            grant select on storage.objects to authenticated;
             create function storage.foldername(text) returns text[] language sql immutable as $$ select string_to_array($1, '/') $$;
             create function public.touch_updated_at() returns trigger language plpgsql as $$ begin new.updated_at = now(); return new; end $$;
             create function public.current_user_role() returns text language sql stable as $$ select current_setting('test.role', true) $$;
@@ -159,14 +162,48 @@ test("document ordering is kår-scoped and writable only by admins", { skip }, a
         const update = "update public.leader_document_order set revision = '10000000-0000-0000-0000-000000000002' where revision = '10000000-0000-0000-0000-000000000001'";
         assert.equal((await db.query(update)).affectedRows, 1);
         assert.equal((await db.query(update)).affectedRows, 0);
+        await db.exec(`select set_config('test.role', 'gast', false);`);
+        assert.equal((await db.query("select * from public.leader_document_order")).rows.length, 1);
+        assert.equal((await db.query(update)).affectedRows, 0);
         await db.exec(`select set_config('test.role', 'ledare', false);`);
         assert.equal((await db.query("select * from public.leader_document_order")).rows.length, 1);
         const denied = await db.query("update public.leader_document_order set groups = '[]'");
         assert.equal(denied.affectedRows, 0);
         await db.exec(`select set_config('test.kar', '00000000-0000-0000-0000-000000000002', false);`);
         assert.equal((await db.query("select * from public.leader_document_order")).rows.length, 0);
-        await db.exec(`select set_config('test.role', 'gast', false);`);
+    } finally {
+        await db.close();
+    }
+});
+
+test("guests can read only their own kår's documents and cover images", { skip }, async () => {
+    const db = await createDatabase();
+    try {
+        await db.exec(sql);
+        await db.exec(`
+            insert into public.leader_documents (kar_id, kind, title, url)
+            values
+                ('00000000-0000-0000-0000-000000000001', 'dokument', 'Egen kår', 'https://example.test/1'),
+                ('00000000-0000-0000-0000-000000000002', 'dokument', 'Annan kår', 'https://example.test/2');
+            insert into storage.objects (bucket_id, name) values
+                ('leader-document-covers', '00000000-0000-0000-0000-000000000001/doc/cover.png'),
+                ('leader-document-covers', '00000000-0000-0000-0000-000000000002/doc/cover.png');
+            insert into public.leader_document_order (kar_id, revision, groups, documents)
+            values ('00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '[]', '[]');
+            set role authenticated;
+            select set_config('test.role', 'gast', false);
+            select set_config('test.kar', '00000000-0000-0000-0000-000000000001', false);
+        `);
+        assert.deepEqual((await db.query("select title from public.leader_documents")).rows, [{ title: "Egen kår" }]);
+        assert.equal((await db.query("select * from public.leader_document_order")).rows.length, 1);
+        assert.deepEqual((await db.query("select name from storage.objects")).rows, [
+            { name: "00000000-0000-0000-0000-000000000001/doc/cover.png" }
+        ]);
+        assert.equal((await db.query("update public.leader_documents set title = 'Ändrad'")).affectedRows, 0);
+        await db.exec(`select set_config('test.role', 'medlem', false);`);
+        assert.equal((await db.query("select * from public.leader_documents")).rows.length, 0);
         assert.equal((await db.query("select * from public.leader_document_order")).rows.length, 0);
+        assert.deepEqual((await db.query("select name from storage.objects")).rows, []);
     } finally {
         await db.close();
     }

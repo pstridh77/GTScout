@@ -104,12 +104,13 @@ revoke all on public.leader_documents from anon;
 grant select, insert, update, delete on public.leader_documents to authenticated;
 
 drop policy if exists "leader_documents_select_kar_leader" on public.leader_documents;
-create policy "leader_documents_select_kar_leader" on public.leader_documents
+drop policy if exists "leader_documents_select_kar_reader" on public.leader_documents;
+create policy "leader_documents_select_kar_reader" on public.leader_documents
     for select to authenticated
     using (
         public.current_user_is_system_admin()
         or (
-            public.current_user_is_leader()
+            (public.current_user_is_leader() or public.current_user_role() = 'gast')
             and kar_id = public.current_user_kar_id()
         )
     );
@@ -159,10 +160,14 @@ revoke all on public.leader_document_order from anon;
 grant select, insert, update on public.leader_document_order to authenticated;
 
 drop policy if exists "leader_document_order_select_kar_leader" on public.leader_document_order;
-create policy "leader_document_order_select_kar_leader" on public.leader_document_order
+drop policy if exists "leader_document_order_select_kar_reader" on public.leader_document_order;
+create policy "leader_document_order_select_kar_reader" on public.leader_document_order
     for select to authenticated using (
         public.current_user_is_system_admin()
-        or (public.current_user_is_leader() and kar_id = public.current_user_kar_id())
+        or (
+            (public.current_user_is_leader() or public.current_user_role() = 'gast')
+            and kar_id = public.current_user_kar_id()
+        )
     );
 
 drop policy if exists "leader_document_order_insert_kar_admin" on public.leader_document_order;
@@ -196,14 +201,15 @@ set public = false,
     allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "leader_document_covers_select_kar_leader" on storage.objects;
-create policy "leader_document_covers_select_kar_leader" on storage.objects
+drop policy if exists "leader_document_covers_select_kar_reader" on storage.objects;
+create policy "leader_document_covers_select_kar_reader" on storage.objects
     for select to authenticated
     using (
         bucket_id = 'leader-document-covers'
         and (
             public.current_user_is_system_admin()
             or (
-                public.current_user_is_leader()
+                (public.current_user_is_leader() or public.current_user_role() = 'gast')
                 and (storage.foldername(name))[1] = public.current_user_kar_id()::text
             )
         )

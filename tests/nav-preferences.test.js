@@ -4,7 +4,7 @@ const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
 
-function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null, savedOrder = null, navLinks = [], menus = [], narrowScreen = false) {
+function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, migrated = true, dialogTest = null, savedOrder = null, navLinks = [], menus = [], narrowScreen = false, karId = null) {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "nav-preferences.js"), "utf8");
     const values = {
         gtscout_nav_preferences: stored,
@@ -98,7 +98,7 @@ function loadNavPreferences(stored = null, role = "gast", canReadScouts = true, 
     };
     const context = vm.createContext({
         window: {
-            GTScoutAuth: { getState: () => ({ role }), canReadScouts: () => canReadScouts },
+            GTScoutAuth: { getState: () => ({ role, signedIn: Boolean(karId), karId }), canReadScouts: () => canReadScouts },
             GTScoutHomeSettings: {
                 renderUpcomingSettings: container => dialogTest?.onHomeRender?.(container),
                 resetUpcomingSettings: modal => dialogTest?.onHomeReset?.(modal),
@@ -196,6 +196,61 @@ function makeMenu(ids) {
 test("default pages for guest show the primary navigation", () => {
     const nav = loadNavPreferences(null, "gast");
     assert.deepEqual(roundTrip(nav.getDefaultPages("gast")), ["index", "aktiviteter", "marken", "lagerbal"]);
+});
+
+test("guests with a kår get leader pages in their allowed and default pages", () => {
+    const nav = loadNavPreferences(null, "gast", false, true, null, null, [], [], false, "kar-1");
+    const allowed = nav.getAllowedPages("gast");
+    const defaults = nav.getDefaultPages("gast");
+    for (const id of ["planering", "arrangemang", "arshjul", "ledardokument"]) {
+        assert.ok(allowed.includes(id), `${id} should be available to guests with a kår`);
+        assert.ok(defaults.includes(id), `${id} should be a default for guests with a kår`);
+        assert.ok(nav.getVisiblePages("gast").includes(id), `${id} should appear in the overview`);
+    }
+    assert.equal(allowed.includes("admin"), false);
+    assert.equal(allowed.includes("scouter"), false);
+});
+
+test("guests without a kår cannot see leader documents", () => {
+    const nav = loadNavPreferences(JSON.stringify(["index", "planering", "arrangemang", "arshjul", "ledardokument"]), "gast");
+    for (const id of ["planering", "arrangemang", "arshjul", "ledardokument"]) {
+        assert.equal(nav.getAllowedPages("gast").includes(id), false);
+        assert.equal(nav.getVisiblePages("gast").includes(id), false);
+    }
+});
+
+test("stored guest preferences gain kår pages once when kår access is assigned", () => {
+    const nav = loadNavPreferences(
+        JSON.stringify(["index", "aktiviteter", "marken"]),
+        "gast",
+        true,
+        true,
+        null,
+        null,
+        [],
+        [],
+        false,
+        "kar-1"
+    );
+    for (const id of ["planering", "arrangemang", "arshjul", "ledardokument"]) {
+        assert.ok(nav.getVisiblePages("gast").includes(id));
+    }
+});
+
+test("guests with a kår see planning and leader-support tabs and menu links", () => {
+    const tabIds = ["planering", "arrangemang", "arshjul", "ledardokument"];
+    const tabs = tabIds.map(id => makeMenuElement("a", id));
+    const menu = makeMenu(["index", ...tabIds]);
+    const nav = loadNavPreferences(null, "gast", false, true, null, null, tabs, [menu], false, "kar-1");
+    nav.applyNavVisibility("gast");
+    const leaderSupport = menu.navigation.children.find(child => child.dataset.navCategory === "leader-support");
+    const planning = menu.navigation.children.find(child => child.dataset.navCategory === "planning");
+
+    tabs.forEach(tab => assert.equal(tab.classList.contains("hidden"), false));
+    assert.equal(leaderSupport.classList.contains("hidden"), false);
+    assert.equal(planning.classList.contains("hidden"), false);
+    assert.deepEqual(planning.querySelectorAll("[data-nav-page]").filter(link => !link.classList.contains("hidden")).map(link => link.dataset.navPage).sort(), ["arrangemang", "arshjul", "planering"]);
+    assert.equal(leaderSupport.querySelectorAll("[data-nav-page]")[0].classList.contains("hidden"), false);
 });
 
 test("default pages for leader include the leader document library", () => {

@@ -158,9 +158,24 @@ test("a delayed kår load cannot replace the newly selected kår", async () => {
     assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /storage\.example\.test\/old/);
 });
 
-test("signed-in guests cannot read leader document links", async () => {
-    const page = createPage();
+test("guests with a kår can read leader documents without editing controls", async () => {
+    const page = createPage([
+        { id: "doc", kind: "dokument", title: "Handbok", url: "https://teams.example.test/doc" }
+    ]);
     await page.onChange({ loading: false, signedIn: true, role: "gast", karId: "kar-1" });
+    assert.equal(page.queryCount, 1);
+    assert.equal(page.queryKarId, "kar-1");
+    assert.equal(page.elements.get("leaderDocumentsPage").classList.contains("hidden"), false);
+    assert.equal(page.elements.get("leaderDocumentsAccess").classList.contains("hidden"), true);
+    assert.equal(page.elements.get("leaderDocumentsLogin").classList.contains("hidden"), true);
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /Handbok/);
+    assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /data-edit-leader-document/);
+    assert.equal(page.elements.get("leaderDocumentsAdminActions").classList.contains("hidden"), true);
+});
+
+test("signed-in guests without a kår cannot read leader document links", async () => {
+    const page = createPage();
+    await page.onChange({ loading: false, signedIn: true, role: "gast", karId: null });
     assert.equal(page.queryCount, 0);
     assert.equal(page.elements.get("leaderDocumentsPage").classList.contains("hidden"), true);
     assert.equal(page.elements.get("leaderDocumentsAccess").classList.contains("hidden"), false);

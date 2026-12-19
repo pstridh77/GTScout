@@ -68,9 +68,9 @@
         if (auth.getState().loading) return setStatus("Kontrollerar inloggning...");
         if (!loaded) return setStatus("Hämtar aktiviteter...");
         if (loadFailed) return setStatus(`Kunde inte hämta från databasen – använder lokal data. ${loadErrorDetails}`, true);
-        if (!auth.isOnline()) return setStatus("Aktiviteter sparas lokalt i den här webbläsaren.");
+        if (!auth.isOnline()) return setStatus("Endast på den här enheten – aktiviteterna delas inte med kåren.");
         if (sync.canWrite()) return setStatus(`Synkad med databasen (${activities.length} aktiviteter)`);
-        setStatus(`Aktivitetsbiblioteket visas (${activities.length} st) – egna aktiviteter sparas lokalt.`);
+        setStatus(`Aktivitetsbiblioteket visas (${activities.length} st) – egna aktiviteter sparas endast på den här enheten.`);
     }
 
     function populateSelect(select, options) {
@@ -147,7 +147,7 @@
                 const own = activity.kar_id && activity.kar_id === auth.getState().karId;
                 const isLocal = !activity.kar_id && activity.id?.startsWith("egen-");
                 const localBadge = isLocal
-                    ? `<span class="activity-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>`
+                    ? `<span class="activity-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokalt utkast</span>`
                     : "";
                 const time = String(activity.tid || "").trim();
                 const timeLabel = /^\d+(?:[.,]\d+)?$/.test(time) ? `${time} min` : time || "Ingen tidsangivelse";
@@ -183,7 +183,9 @@
         if (copy && !sync.canWrite()) return;
         editingId = activity && !copy ? activity.id : null;
         document.getElementById("activityModalTitle").textContent = copy ? "Kopiera aktivitet till min kår" : editingId ? "Redigera aktivitet" : "Skapa aktivitet";
-        document.getElementById("activityLocalNotice").classList.toggle("hidden", sync.canWrite());
+        const localNotice = document.getElementById("activityLocalNotice");
+        localNotice.textContent = "Endast på den här enheten – aktiviteten delas inte med kåren.";
+        localNotice.classList.toggle("hidden", sync.canWrite());
         document.getElementById("activityName").value = activity?.namn || "";
         document.getElementById("activityCategory").value = activity?.kategori || "";
         document.getElementById("activityTime").value = activity?.tid || "";
