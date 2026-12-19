@@ -165,11 +165,11 @@
             return;
         }
         if (!state.signedIn) {
-            showAccess("Logga in med ditt ledarkonto för att öppna kårens dokument.", true);
+            showAccess("Logga in med ett konto för att läsa ledardokument i din kår.", true);
             return;
         }
-        if (!["ledare", "admin"].includes(state.role) || (!state.karId && !isAdmin)) {
-            showAccess("Bokhyllan är endast tillgänglig för ledare i den egna kåren.", false);
+        if (!["gast", "ledare", "admin"].includes(state.role) || (!state.karId && !isAdmin)) {
+            showAccess("Logga in med kårtillhörighet för att läsa kårens ledardokument.", false);
             return;
         }
 

@@ -103,9 +103,9 @@ test("planned campfires sync to the current kår and retain local data on write 
     assert.ok(backend.requests.some(request => request.table === "planerade_lagerbal" && request.operation === "delete"));
 });
 
-test("planned campfires import guest lists only after confirmation and members cannot edit", async () => {
-    const guest = { id: "guest-plan", title: "Lokalt", items: [{ id: "song", title: "Sång" }], local_only: true };
-    const storage = new Map([["gtscout_campfire_plans_guest", JSON.stringify([guest])]]);
+test("planned campfires import guest lists only after confirmation and guests can save local drafts", async () => {
+    const guestPlan = { id: "guest-plan", title: "Lokalt", items: [{ id: "song", title: "Sång" }], local_only: true };
+    const storage = new Map([["gtscout_campfire_plans_guest", JSON.stringify([guestPlan])]]);
     const backend = createBackend(leaderSession);
     const page = createPage(backend, storage);
     await page.auth.init();
@@ -120,14 +120,42 @@ test("planned campfires import guest lists only after confirmation and members c
     assert.deepEqual(JSON.parse(storage.get("gtscout_campfire_plans_guest")), []);
     assert.ok(backend.requests.some(request => request.table === "planerade_lagerbal" && request.operation === "upsert"));
 
-    const member = createPage(createBackend(leaderSession, { ...leaderProfile, role: "medlem" }));
-    await member.auth.init();
-    await member.runTimers();
-    member.load("campfire-plans-sync.js");
-    member.window.GTScoutCampfirePlans.init({ onChange() {} });
+    const guestBackend = createBackend(leaderSession, { ...leaderProfile, role: "gast" });
+    const guest = createPage(guestBackend);
+    await guest.auth.init();
+    await guest.runTimers();
+    guestBackend.pending = {
+        table: "planerade_lagerbal",
+        promise: Promise.resolve({ data: [{
+            id: "shared-plan", kar_id: "kar-1",
+            data: { title: "Kårens lägerbål", items: [{ id: "song", title: "Sång" }] }
+        }] })
+    };
+    guest.load("campfire-plans-sync.js");
+    const guestSync = guest.window.GTScoutCampfirePlans;
+    guestSync.init({ onChange() {} });
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(member.window.GTScoutCampfirePlans.canEdit(), false);
-    await assert.rejects(member.window.GTScoutCampfirePlans.save({ title: "Inte tillåtet" }));
+    assert.equal(guestSync.getAll()[0].title, "Kårens lägerbål");
+    assert.equal(guestSync.canWrite(), false);
+    assert.equal(guestSync.canEdit(), true);
+    await assert.rejects(guestSync.save({ id: "shared-plan", title: "Ändrad", items: [] }), /skrivskyddade/);
+    const draft = await guestSync.save({ title: "Mitt utkast", items: [] });
+    assert.equal(draft.localOnly, true);
+    assert.equal(guestBackend.requests.some(request => request.table === "planerade_lagerbal" && request.operation === "upsert"), false);
+    assert.equal(JSON.parse(guest.storage.get("gtscout_campfire_plans_kar_kar-1_leader-1")).some(plan => plan.title === "Mitt utkast"), true);
+
+    const noKarBackend = createBackend(leaderSession, { ...leaderProfile, role: "gast", kar_id: null });
+    const noKarGuest = createPage(noKarBackend);
+    await noKarGuest.auth.init();
+    await noKarGuest.runTimers();
+    noKarGuest.load("campfire-plans-sync.js");
+    const noKarSync = noKarGuest.window.GTScoutCampfirePlans;
+    noKarSync.init({ onChange() {} });
+    await new Promise(resolve => setImmediate(resolve));
+    const noKarDraft = await noKarSync.save({ title: "Utan kår", items: [] });
+    assert.equal(noKarDraft.localOnly, true);
+    assert.equal(noKarGuest.storage.has("gtscout_campfire_plans_user_leader-1"), true);
+    assert.equal(noKarGuest.storage.has("gtscout_campfire_plans_guest"), false);
 });
 
 test("kept guest campfire plans remain locally editable without uploading", async () => {
@@ -1819,6 +1847,16 @@ test("auth UI shows guest only after session restoration confirms no login", asy
     assert.equal(status.textContent, "Gäst");
     assert.equal(button.textContent, "Logga in");
     assert.equal(button.classList.contains("hidden"), false);
+});
+
+test("auth UI marks guests with a kår as read-only", async () => {
+    const page = createPage(createBackend(leaderSession, { ...leaderProfile, role: "gast" }));
+    const { status } = createAuthUi(page);
+    await page.auth.init();
+    await page.runTimers();
+    assert.match(status.textContent, /^Gäst \(endast läsning\):/);
+    assert.match(status.textContent, /Testkar/);
+    assert.match(status.title, /endast läsbehörighet/);
 });
 
 test("cached identity is rendered before DOMContentLoaded without starting authentication", async () => {

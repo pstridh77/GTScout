@@ -7,7 +7,7 @@ const vm = require("node:vm");
 const readScript = name => fs.readFileSync(path.join(__dirname, "..", "js", name), "utf8");
 const recipe = { id: "recipe-1", namn: "Soppa", ingredienser: ["Potatis"], instruktioner: "Koka." };
 
-function createCookbook(responses = [], signedIn = true, onRetry = () => {}) {
+function createCookbook(responses = [], signedIn = true, onRetry = () => {}, leader = signedIn) {
     const requests = [];
     const delays = [];
     const storage = new Map();
@@ -30,7 +30,7 @@ function createCookbook(responses = [], signedIn = true, onRetry = () => {}) {
             getState: () => ({ karId: "kar-1" }),
             getUser: () => signedIn ? { id: "leader-1" } : null,
             isSignedIn: () => signedIn,
-            isLeader: () => signedIn
+            isLeader: () => leader
         } },
         localStorage: {
             getItem: key => storage.get(key) ?? null,
@@ -98,6 +98,16 @@ test("recipe save remains local without a signed-in leader", async () => {
     const { cookbook, requests } = createCookbook([], false);
     const result = await cookbook.save(recipe);
     assert.equal(result.localOnly, true);
+    assert.equal(requests.length, 0);
+});
+
+test("signed-in guests can create and edit local recipes without writing shared recipes", async () => {
+    const { cookbook, requests } = createCookbook([], true, () => {}, false);
+    assert.equal(cookbook.canCreate(), true);
+    assert.equal(cookbook.canEditRecipe(recipe), false);
+    const result = await cookbook.save({ ...recipe, id: "guest-draft" });
+    assert.equal(result.localOnly, true);
+    assert.equal(cookbook.canEditRecipe(result.recipe), true);
     assert.equal(requests.length, 0);
 });
 

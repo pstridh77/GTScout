@@ -75,7 +75,7 @@
         writeLocal();
         notify();
         if (sharedToken !== null || !canWrite() || payload.keep_local) {
-            setStatus("Sparat lokalt. Inloggning som ledare krävs för att dela med kåren.");
+            setStatus("Endast på den här enheten – årshjulet delas inte med kåren.");
             return { saved: false, localOnly: true };
         }
         return enqueueWrite(payload.id, async () => {

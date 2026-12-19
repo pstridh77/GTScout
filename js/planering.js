@@ -304,7 +304,7 @@ function renderActivityOwnershipBadge(activity) {
     const meta = getActivityOwnershipMeta(activity);
     const isLocal = !activity?.kar_id && activity?.id?.startsWith("egen-");
     const localBadge = isLocal
-        ? `<span class="activity-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>`
+        ? `<span class="activity-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokalt utkast</span>`
         : "";
     return `<span class="activity-owner-badge ${meta.className}">${meta.label}</span>${localBadge}`;
 }
@@ -516,7 +516,7 @@ function createStandaloneActivityPopup() {
     const modal = document.getElementById("createActivityModal");
     const updateWarning = () => {
         const warning = document.getElementById("createActivityWarning");
-        warning.textContent = "Du är inte inloggad – aktiviteten sparas bara i den här webbläsaren.";
+        warning.textContent = "Endast på den här enheten – aktiviteten delas inte med kåren.";
         warning.classList.toggle("hidden", Boolean(window.GTScoutActivities?.canWrite?.()));
     };
     const reset = () => {
@@ -1033,9 +1033,7 @@ function openStandaloneActivityEditor(activity) {
     document.getElementById("savePlanningActivityBtn").textContent = "Spara ändringar";
     const isLocal = !activity.kar_id && activity.id?.startsWith("egen-");
     const warning = document.getElementById("createActivityWarning");
-    warning.textContent = isLocal
-        ? "Aktiviteten sparas bara i den här webbläsaren – inte i kårens databas."
-        : "Du är inte inloggad – aktiviteten sparas bara i den här webbläsaren.";
+    warning.textContent = "Endast på den här enheten – aktiviteten delas inte med kåren.";
     warning.classList.toggle("hidden", !isLocal && Boolean(window.GTScoutActivities?.canWrite?.()));
     const currentGroups = groups.filter(group => Array.isArray(group.activities) && group.activities.includes(activity.id));
     document.getElementById("planningActivityMemberships").innerHTML = currentGroups.length > 0
@@ -2439,7 +2437,7 @@ function renderPlanning(openActivityGroupIds = new Set(), openMeetingGroupIds = 
                 const planningYear = getGroupYearValue(group);
                 const planningTerm = getGroupTermValue(group);
                 const localBadge = group.local_only
-                    ? ` · <span class="planning-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>`
+                    ? ` · <span class="planning-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokalt utkast</span>`
                     : "";
                 const visibilityStatus = group.visibility === "private"
                     ? ` · <span class="planning-visibility-badge" title="Privat – endast synlig för ägare och admin">${getPlanningVisibilityIcon("private")}</span>`
@@ -5023,7 +5021,7 @@ function showBadgeDetail(marke, planningId = null) {
             ${badgeNote ? `
                 <div class="detail-note">
                     <strong>Info:</strong>
-                    ${window.GTScoutNotes?.isLocalOnly?.(marke.id) ? '<span class="badge-note-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>' : ""}
+                    ${window.GTScoutNotes?.isLocalOnly?.(marke.id) ? '<span class="badge-note-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokal</span>' : ""}
                     <p class="detail-note-display"></p>
                 </div>
             ` : ""}

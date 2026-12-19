@@ -418,15 +418,15 @@ function cloneArrangementEquipment(equipment = {}) {
 
 async function saveArrangementEquipment(arrangement, equipment) {
     const result = await window.GTScoutArrangements.save({ ...arrangement, equipment });
-    showArrangementToast(result.error ? "Utrustningen sparades lokalt men kunde inte synkas." : result.localOnly ? "Utrustningen sparades lokalt." : "Utrustningen har sparats.", result.error ? "error" : result.localOnly ? "info" : "success");
+    showArrangementToast(result.error ? "Utrustningen sparades på den här enheten men kunde inte synkas." : result.localOnly ? "Utrustningen sparades endast på den här enheten." : "Utrustningen har sparats.", result.error ? "error" : result.localOnly ? "info" : "success");
 }
 
 async function saveArrangementChecklist(arrangement, checklist) {
     const result = await window.GTScoutArrangements.save({ ...arrangement, checklist });
     arrangementSyncStatus.textContent = result.localOnly
-        ? result.error ? "Uppgiften sparades lokalt men kunde inte synkas." : "Uppgiften sparades lokalt."
+        ? result.error ? "Uppgiften sparades på den här enheten men kunde inte synkas." : "Uppgiften sparades endast på den här enheten."
         : "Uppgiften sparades.";
-    if (result.error) showArrangementToast("Uppgiften sparades lokalt men kunde inte synkas.", "error");
+    if (result.error) showArrangementToast("Uppgiften sparades på den här enheten men kunde inte synkas.", "error");
     return result;
 }
 
@@ -1312,7 +1312,7 @@ function renderArrangements() {
             ? `<button class="arrangement-experience-button" type="button" data-show-experience="${escapeArrangementHtml(item.id)}" aria-label="Visa erfarenheter för ${escapeArrangementHtml(item.title)}" title="Visa erfarenheter"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm1 15h-2v-6h2v6Zm0-8h-2V7h2v2Z"/></svg></button>`
             : "";
         const localBadge = item.local_only
-            ? `<span class="arrangement-local-badge" title="Sparas bara i den här webbläsaren – inte i kårens databas">Lokal</span>`
+            ? `<span class="arrangement-local-badge" title="Endast på den här enheten – delas inte med kåren">Lokalt utkast</span>`
             : "";
         return `<details class="arrangement-card arrangement-card--${escapeArrangementHtml(item.status)}${cardWidth}${item.local_only ? " arrangement-card--local" : ""}" data-arrangement-id="${escapeArrangementHtml(item.id)}" data-department-count="${item.departments.length}"${detailsOpen ? " open" : ""}><summary class="arrangement-card-summary"><div class="arrangement-card-summary-title"><h2>${escapeArrangementHtml(item.title)}</h2><span class="arrangement-card-type arrangement-card-summary-type">${escapeArrangementHtml(item.type)}</span><span class="arrangement-status arrangement-status--${escapeArrangementHtml(item.status)}">${statusIcon}${escapeArrangementHtml(statusLabels[item.status] || statusLabels.planned)}</span>${localBadge}${experienceButton}</div><p class="arrangement-card-dates"><span>${escapeArrangementHtml(formatDateSpan(item))}</span>${timeRange ? `<span class="arrangement-card-summary-times"> · ${escapeArrangementHtml(timeRange)}</span>` : ""}${renderArrangementCardSun(item)}</p>${description ? `<p class="arrangement-card-description">${escapeArrangementHtml(description)}</p>` : ""}${item.location ? `<p class="arrangement-card-location"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5.2 7 13 7 13s7-7.8 7-13a7 7 0 0 0-7-7Zm0 10a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z"/></svg><a href="${item.latitude !== null && item.latitude !== undefined && item.longitude !== null && item.longitude !== undefined ? `https://www.google.com/maps?q=${item.latitude},${item.longitude}` : `https://www.google.com/maps/search/${encodeURIComponent(item.location)}`}" target="_blank" rel="noreferrer" title="Visa på Google Maps">${escapeArrangementHtml(item.location)}</a></p>` : ""}<div class="arrangement-participant-tags">${participantTags}${participantSummary}</div></summary><div class="arrangement-card-details">${detailEditControl}${printActions}${link}<div class="arrangement-card-sections">${notesHtml}${responsibilityHtml}${checklistHtml}${mealSummaryHtml}${participantsHtml}${equipmentHtml}${agendaHtml}</div>${actions}</div></details>`;
     });
@@ -1904,7 +1904,9 @@ async function openArrangementEditor(item = null, focusAgendaId = "", isCopy = f
     document.getElementById("arrangementFormStatus").textContent = "";
     document.getElementById("deleteArrangementBtn").classList.toggle("hidden", !item || isCopy || !isArrangementDetailEditable(item));
     const isLocal = Boolean(item?.local_only) || !window.GTScoutArrangements?.canWrite();
-    document.getElementById("arrangementLocalNotice").classList.toggle("hidden", !isLocal);
+    const localNotice = document.getElementById("arrangementLocalNotice");
+    localNotice.textContent = "Endast på den här enheten – arrangemanget delas inte med kåren.";
+    localNotice.classList.toggle("hidden", !isLocal);
     renderDepartmentOptions(item?.departments?.length ? item.departments : departments);
     draftParticipantDays = JSON.parse(JSON.stringify(item?.participant_days || {}));
     draftParticipants = {
@@ -1959,7 +1961,7 @@ function updateSyncStatus() {
         return;
     }
     if (!window.GTScoutArrangements?.canRead()) {
-        arrangementSyncStatus.textContent = "Du är inte inloggad – arrangemang sparas bara i den här webbläsaren.";
+        arrangementSyncStatus.textContent = "Endast på den här enheten – arrangemang delas inte med kåren.";
         return;
     }
     if (syncState?.loading) {
@@ -1972,7 +1974,7 @@ function updateSyncStatus() {
     }
     arrangementSyncStatus.textContent = window.GTScoutArrangements.canWrite()
         ? `Synkad med databasen (${arrangements.length} arrangemang)`
-        : `Kårens arrangemang visas (${arrangements.length} st) – egna arrangemang sparas lokalt.`;
+        : `Kårens arrangemang visas (${arrangements.length} st) – egna arrangemang sparas endast på den här enheten.`;
 }
 
 function readFormPayload() {
@@ -2043,11 +2045,11 @@ async function saveScheduleGesture(arrangementId, entryId, changes) {
     try {
         const result = await window.GTScoutArrangements.save({ ...arrangement, agenda });
         const message = result.error
-            ? "Tidsändringen sparades lokalt men kunde inte synkas."
-            : result.localOnly ? "Tidsändringen sparades lokalt." : "Tidsändringen har sparats.";
+            ? "Tidsändringen sparades på den här enheten men kunde inte synkas."
+            : result.localOnly ? "Tidsändringen sparades endast på den här enheten." : "Tidsändringen har sparats.";
         showArrangementToast(message, result.error ? "error" : result.localOnly ? "info" : "success");
         arrangementSyncStatus.textContent = result.localOnly
-            ? result.error ? "Kunde inte nå databasen · ändringen finns lokalt" : "Sparas lokalt i den här webbläsaren"
+            ? result.error ? "Kunde inte nå databasen · ändringen finns bara på den här enheten" : "Endast på den här enheten – delas inte med kåren"
             : "Sparat i databasen";
     } catch (error) {
         showArrangementToast(error.message || "Kunde inte spara tidsändringen.", "error");
@@ -2612,11 +2614,11 @@ arrangementsGrid.addEventListener("click", async event => {
                 updatedOverview.querySelector(":scope > summary")?.focus();
             }
             const message = result.error
-                ? "Ansvarig borttagen lokalt men kunde inte synkas."
-                : result.localOnly ? "Ansvarig borttagen lokalt." : "Ansvarig har tagits bort.";
+                ? "Ansvarig borttagen på den här enheten men kunde inte synkas."
+                : result.localOnly ? "Ansvarig borttagen endast på den här enheten." : "Ansvarig har tagits bort.";
             showArrangementToast(message, result.error ? "error" : result.localOnly ? "info" : "success");
             arrangementSyncStatus.textContent = result.localOnly
-                ? result.error ? "Kunde inte nå databasen · ändringen finns lokalt" : "Sparas lokalt i den här webbläsaren"
+                ? result.error ? "Kunde inte nå databasen · ändringen finns bara på den här enheten" : "Endast på den här enheten – delas inte med kåren"
                 : "Sparat i databasen";
         } catch (error) {
             showArrangementToast(error.message || "Kunde inte ta bort ansvarig.", "error");
@@ -2771,12 +2773,12 @@ arrangementNotesForm.addEventListener("submit", async event => {
             notes: document.getElementById("arrangementNotesDialogText").value.trim()
         });
         arrangementSyncStatus.textContent = result.localOnly
-            ? result.error ? "Kunde inte nå databasen · ändringen finns lokalt" : "Sparas lokalt i den här webbläsaren"
+            ? result.error ? "Kunde inte nå databasen · ändringen finns bara på den här enheten" : "Endast på den här enheten – delas inte med kåren"
             : "Sparat i databasen";
         closeArrangementNotesDialog();
         const message = result.error
-            ? "Anteckningarna sparades lokalt men kunde inte synkas."
-            : result.localOnly ? "Anteckningarna sparades lokalt." : "Anteckningarna har sparats.";
+            ? "Anteckningarna sparades på den här enheten men kunde inte synkas."
+            : result.localOnly ? "Anteckningarna sparades endast på den här enheten." : "Anteckningarna har sparats.";
         showArrangementToast(message, result.error ? "error" : result.localOnly ? "info" : "success");
     } catch (error) {
         status.textContent = error.message || "Kunde inte spara anteckningarna.";
@@ -3012,7 +3014,7 @@ document.getElementById("participantsForm").addEventListener("submit", async eve
         const overview = card?.querySelector(".arrangement-participants-overview");
         if (overview) overview.open = true;
         card?.querySelector("[data-edit-participants]")?.focus();
-        showArrangementToast(result.error ? "Deltagarantalet finns lokalt men kunde inte synkas." : "Deltagarantalet är sparat.", result.error ? "error" : "success");
+        showArrangementToast(result.error ? "Deltagarantalet finns på den här enheten men kunde inte synkas." : "Deltagarantalet är sparat.", result.error ? "error" : "success");
     } catch (error) {
         status.textContent = error.message || "Kunde inte spara deltagarantalet.";
     } finally {
@@ -3114,11 +3116,11 @@ async function saveAgendaEntryChanges(arrangement, agenda, completionMessage) {
             ? [result.error.code, result.error.message].filter(Boolean).join(": ") || "Okänt databasfel"
             : "";
         const storageFeedback = result.localOnly
-            ? result.error ? `Kunde inte synka, men ändringen finns sparad lokalt. ${errorDetails}` : "Ändringen sparas bara i den här webbläsaren."
+            ? result.error ? `Kunde inte synka, men ändringen finns sparad på den här enheten. ${errorDetails}` : "Ändringen sparas endast på den här enheten."
             : "Ändringen har sparats i databasen.";
         showArrangementToast(`${completionMessage} ${storageFeedback}`, result.error ? "error" : result.localOnly ? "info" : "success");
         arrangementSyncStatus.textContent = result.localOnly
-            ? result.error ? `Kunde inte synka · ändringen finns lokalt · ${errorDetails}` : "Sparas lokalt i den här webbläsaren"
+            ? result.error ? `Kunde inte synka · ändringen finns bara på den här enheten · ${errorDetails}` : "Endast på den här enheten – delas inte med kåren"
             : "Sparat i databasen";
     } catch (error) {
         const message = error.message || "Kunde inte spara programpunkten.";
@@ -3221,11 +3223,11 @@ responsibilityForm.addEventListener("submit", async event => {
         });
         closeResponsibilityDialog();
         const message = result.error
-            ? `Ansvarig ${isEditing ? "uppdaterad" : "tillagd"} lokalt men kunde inte synkas.`
-            : result.localOnly ? `Ansvarig ${isEditing ? "uppdaterad" : "tillagd"} lokalt.` : `Ansvarig har ${isEditing ? "uppdaterats" : "lagts till"}.`;
+            ? `Ansvarig ${isEditing ? "uppdaterad" : "tillagd"} på den här enheten men kunde inte synkas.`
+            : result.localOnly ? `Ansvarig ${isEditing ? "uppdaterad" : "tillagd"} endast på den här enheten.` : `Ansvarig har ${isEditing ? "uppdaterats" : "lagts till"}.`;
         showArrangementToast(message, result.error ? "error" : result.localOnly ? "info" : "success");
         arrangementSyncStatus.textContent = result.localOnly
-            ? result.error ? "Kunde inte nå databasen · ändringen finns lokalt" : "Sparas lokalt i den här webbläsaren"
+            ? result.error ? "Kunde inte nå databasen · ändringen finns bara på den här enheten" : "Endast på den här enheten – delas inte med kåren"
             : "Sparat i databasen";
         const card = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
             .find(element => element.dataset.arrangementId === arrangement.id);
@@ -3402,7 +3404,7 @@ arrangementForm.addEventListener("submit", async event => {
         const result = await window.GTScoutArrangements.save(payload);
         arrangementModal.classList.add("hidden");
         arrangementSyncStatus.textContent = result.localOnly
-            ? result.error ? "Kunde inte nå databasen · ändringen finns lokalt" : "Sparas lokalt i den här webbläsaren"
+            ? result.error ? "Kunde inte nå databasen · ändringen finns bara på den här enheten" : "Endast på den här enheten – delas inte med kåren"
             : "Sparat i databasen";
     } catch (error) {
         status.textContent = error.message || "Kunde inte spara arrangemanget.";

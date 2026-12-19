@@ -67,11 +67,23 @@
 
     function canWrite() {
         if (isSharedWheelView()) return false;
-        return Boolean(!auth()?.isOnline?.() || !auth()?.isSignedIn?.() || window.GTScoutYearWheelSync?.canWrite?.());
+        return Boolean(
+            window.GTScoutYearWheelSync?.canWrite?.()
+            || !auth()?.isOnline?.()
+            || !auth()?.isSignedIn?.()
+            || currentWheel()?.local_only
+            || (wheelDraft && !wheelDraft.id)
+        );
     }
 
     function canEdit() {
-        return canWrite() && (unlockedWheelId === currentWheel()?.id || Boolean(wheelDraft && !wheelDraft.id));
+        const wheel = currentWheel();
+        const remoteWritable = Boolean(window.GTScoutYearWheelSync?.canWrite?.());
+        const localWheel = Boolean(wheel?.local_only || !auth()?.isOnline?.() || !auth()?.isSignedIn?.());
+        const newLocalWheel = Boolean(wheelDraft && !wheelDraft.id);
+        return !isSharedWheelView()
+            && (remoteWritable || localWheel || newLocalWheel)
+            && (unlockedWheelId === wheel?.id || newLocalWheel);
     }
 
     function isSharedWheelView() {
@@ -1079,14 +1091,13 @@
     }
 
     function updateYearWheelMenuActions() {
-        const restrictedUser = Boolean(auth()?.isOnline?.() && auth()?.isSignedIn?.()) && !auth()?.isLeader?.();
         const sharedView = isSharedWheelView();
         const wheel = currentWheel();
         byId("yearWheelMenuPrintBtn").disabled = !wheel;
         byId("yearWheelMenuAddEventBtn").disabled = !currentWheel() || !canEdit() || !currentWheel().rings.length;
         byId("yearWheelMenuAddEventBtn").classList.toggle("hidden", sharedView);
         byId("addYearWheelEventBtn").classList.toggle("hidden", sharedView);
-        byId("yearWheelMenuAddBtn").classList.toggle("hidden", restrictedUser || sharedView);
+        byId("yearWheelMenuAddBtn").classList.toggle("hidden", sharedView);
         byId("yearWheelMenuDefaultBtn").classList.toggle("hidden",
             sharedView || !auth()?.isSignedIn?.() || !auth()?.isOnline?.()
             || !auth()?.isAdmin?.() || !window.GTScoutYearWheelSync?.canWrite?.());
@@ -1437,10 +1448,12 @@
         const remoteWritable = Boolean(window.GTScoutYearWheelSync?.canWrite?.());
         byId("yearWheelReadOnlyNote").textContent = isSharedWheelView()
             ? "Delat årshjul · skrivskyddad visning."
-            : canWrite() && !remoteWritable
-                ? "Det här årshjulet sparas lokalt. Logga in som ledare för att dela med kåren."
-                : "Du kan visa och filtrera hjulet. Ledare kan redigera.";
-        byId("yearWheelReadOnlyNote").classList.toggle("hidden", remoteWritable && !isSharedWheelView());
+            : wheel.local_only
+                ? "Endast på den här enheten – delas inte med kåren."
+                : !remoteWritable
+                    ? "Kårens årshjul är skrivskyddade. Du kan skapa ett eget lokalt årshjul."
+                    : "Du kan visa och filtrera hjulet. Ledare kan redigera.";
+        byId("yearWheelReadOnlyNote").classList.toggle("hidden", remoteWritable && !isSharedWheelView() && !wheel.local_only);
         updateYearWheelEditToggle();
         updateYearWheelMenuActions();
         byId("yearWheelMode").value = view.mode;
@@ -1551,7 +1564,7 @@
     }
 
     function openWheelForm() {
-        if (!canWrite()) return;
+        if (isSharedWheelView()) return;
         ringGroupOpen = true;
         wheelDraft = { id: "", name: "", start_month: view.startMonth,
             rings: [], events: [] };
@@ -2603,7 +2616,8 @@
                 events: [],
                 schema_version: 5,
                 local_kar_id: auth()?.getState?.().karId || null,
-                created_by: auth()?.getUser?.()?.id || null
+                created_by: auth()?.getUser?.()?.id || null,
+                local_only: Boolean(auth()?.isSignedIn?.() && !window.GTScoutYearWheelSync?.canWrite?.())
             });
             wheels = [...wheels, created];
             selectedWheelId = created.id;

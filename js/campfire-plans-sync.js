@@ -21,7 +21,7 @@
     const userId = () => auth()?.getUser?.()?.id || null;
     const canRead = () => Boolean(client() && auth()?.isSignedIn?.() && karId());
     const canWrite = () => Boolean(canRead() && auth()?.isLeader?.());
-    const canEdit = () => !storageError && !auth()?.getState?.().loading && (!auth()?.isSignedIn?.() || canWrite());
+    const canEdit = () => !storageError && !auth()?.getState?.().loading;
 
     function normalize(input) {
         if (!input || typeof input !== "object" || typeof input.title !== "string" || !input.title.trim()) return null;
@@ -80,6 +80,10 @@
 
     async function save(input, duringReload = false) {
         if (!canEdit() || (loading && !duringReload)) throw new Error("Lägerbålet kan inte sparas just nu.");
+        const existingPlan = plans.find(item => item.id === input?.id);
+        if (existingPlan && !canWrite() && !existingPlan.local_only) {
+            throw new Error("Kårens lägerbål är skrivskyddade. Kopiera det för att skapa ett lokalt utkast.");
+        }
         const plan = normalize({ ...input, local_only: true });
         if (!plan) throw new Error("Ange ett namn för lägerbålet.");
         if (input.guest_local && currentKey !== GUEST_KEY) {
@@ -145,6 +149,7 @@
         const plan = plans.find(item => item.id === id);
         if (!plan) throw new Error("Lägerbålet finns inte längre.");
         if (!canWrite()) {
+            if (!plan.local_only) throw new Error("Kårens lägerbål är skrivskyddade.");
             const previous = plans;
             plans = plans.filter(item => item.id !== id);
             try {
@@ -260,7 +265,10 @@
         lastCanWrite = writable;
         currentIdentity = identity;
         contextVersion++;
-        currentKey = canRead() ? `${KAR_KEY}${karId()}_${userId()}` : identity === "guest" ? GUEST_KEY : "gtscout_campfire_plans_unavailable";
+        currentKey = canRead() ? `${KAR_KEY}${karId()}_${userId()}`
+            : identity === "guest" ? GUEST_KEY
+                : identity === "signed-in-no-kar" ? `gtscout_campfire_plans_user_${userId()}`
+                    : "gtscout_campfire_plans_unavailable";
         plans = [];
         guestPlans = [];
         askedGuest = false;
