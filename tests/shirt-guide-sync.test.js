@@ -17,7 +17,7 @@ function harness() {
     const elements = {};
     for (const id of [
         "showKarShirtGuideBtn", "manageShirtGuideBtn", "shirtGuideDialog", "manageShirtGuideDialog",
-        "shirtGuideDialogTitle", "shirtGuideDialogDescription", "shirtGuideDialogImage", "shirtGuideDialogStatus",
+        "shirtGuideDialogTitle", "shirtGuideDialogDescription", "shirtGuideDialogContext", "shirtGuideDialogImage", "shirtGuideDialogStatus",
         "shirtGuideFile", "shirtGuideDescription", "shirtGuidePreview", "shirtGuideForm", "shirtGuideManageStatus",
         "saveShirtGuideBtn", "removeShirtGuideBtn", "closeShirtGuideDialog", "closeManageShirtGuideDialog"
     ]) {
@@ -84,6 +84,7 @@ test("guests, leaders and admins see the kår guide or Scouternas recommendation
     assert.equal(e.shirtGuideDialogImage.src, "https://example.invalid/kar-1/guide.png");
     assert.match(e.shirtGuideDialogImage.alt, /Kårens/);
     assert.equal(e.shirtGuideDialogDescription.textContent, "Kårens text");
+    assert.equal(e.shirtGuideDialogContext.textContent, "");
     assert.equal(e.manageShirtGuideBtn.hidden, true);
 
     for (const role of ["ledare", "admin"]) {
@@ -99,6 +100,7 @@ test("guests, leaders and admins see the kår guide or Scouternas recommendation
     assert.equal(e.shirtGuideDialogImage.src, "images/Scouterna_Standard.png");
     assert.match(e.shirtGuideDialogImage.alt, /Scouternas/);
     assert.equal(e.shirtGuideDialogDescription.textContent, "");
+    assert.match(e.shirtGuideDialogContext.textContent, /inte lagt till en egen bild eller beskrivning/);
     assert.equal(e.manageShirtGuideBtn.hidden, false);
 
     for (const role of ["gast", "ledare"]) {
@@ -118,6 +120,7 @@ test("guests, leaders and admins see the kår guide or Scouternas recommendation
         assert.equal(e.shirtGuideDialogImage.hidden, false);
         assert.equal(e.shirtGuideDialogImage.src, "images/Scouterna_Standard.png");
         assert.equal(e.manageShirtGuideBtn.hidden, true);
+        assert.match(e.shirtGuideDialogContext.textContent, /Scouternas standardguide/);
     }
     assert.deepEqual(app.alerts, []);
 });

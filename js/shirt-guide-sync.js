@@ -309,12 +309,25 @@
         const image = document.getElementById("shirtGuideDialogImage");
         const status = document.getElementById("shirtGuideDialogStatus");
         const description = document.getElementById("shirtGuideDialogDescription");
+        const context = document.getElementById("shirtGuideDialogContext");
         const title = document.getElementById("shirtGuideDialogTitle");
         const hasKarGuide = Boolean(currentGuide?.imagePath);
         const imageUrl = hasKarGuide ? await signedImageUrl(currentGuide.imagePath) : "images/Scouterna_Standard.png";
         if (currentKarId !== (canRead() ? karId() : null)) throw new Error("Inloggningen eller kåren ändrades. Försök igen.");
         title.textContent = hasKarGuide ? "Märkesplacering enligt kåren" : "Märkesplacering enligt Scouterna";
-        description.textContent = hasKarGuide ? currentGuide.description : "";
+        if (hasKarGuide) {
+            const ownDescription = String(currentGuide.description || "").trim();
+            description.textContent = ownDescription && ownDescription !== DEFAULT_DESCRIPTION
+                ? ownDescription
+                : "";
+            if (context) context.textContent = "";
+        } else if (currentKarId) {
+            description.textContent = "";
+            if (context) context.textContent = "Kåren har inte lagt till en egen bild eller beskrivning. Här visas Scouternas standardguide.";
+        } else {
+            description.textContent = "";
+            if (context) context.textContent = "Du ser Scouternas standardguide. Logga in och välj kår för att se eventuell kårinformation.";
+        }
         status.textContent = "Hämtar skjortbild...";
         image.classList.remove("hidden");
         image.alt = hasKarGuide

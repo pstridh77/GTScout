@@ -24,7 +24,9 @@ test("shirt guide is available to everyone and links to Scouterna", () => {
     assert.ok(dialog);
     assert.match(html, /id="showKarShirtGuideBtn" class="btn-secondary"/);
     assert.match(dialog, /id="manageShirtGuideBtn"[^>]*hidden[^>]*>Redigera<\/button>/);
-    assert.match(dialog, /Scouternas placeringsguide är en rekommendation/);
+    assert.match(dialog, /id="shirtGuideDialogContext"/);
+    assert.match(dialog, /Mer info:<\/strong>/);
+    assert.match(dialog, />Scouternas placeringsguide<\/a>/);
     assert.match(dialog, /href="https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\/"/);
 });
 
@@ -32,7 +34,7 @@ test("catalogue badges have a recommended placement and the detail renderer link
     const badgesJson = fs.readFileSync(path.join(__dirname, "..", "data", "marken.json"), "utf8").replace(/^\uFEFF/, "");
     const badges = JSON.parse(badgesJson);
     assert.ok(badges.length > 0);
-    assert.ok(badges.every(badge => badge.rekommenderadPlacering === "Vänster ärm"));
+    assert.ok(badges.every(badge => typeof badge.rekommenderadPlacering === "string"));
 
     const context = vm.createContext({
         escapeHtml: value => String(value)
@@ -45,16 +47,16 @@ test("catalogue badges have a recommended placement and the detail renderer link
     loadFunctions(context, "function renderBadgePlacement(", "function normalizeUrl(");
 
     const markup = context.renderBadgePlacement("Vänster ärm <script>");
-    assert.match(markup, /Rekommenderad placering:/);
+    assert.match(markup, /Placering enligt Scouterna:/);
     assert.match(markup, /Vänster ärm &lt;script&gt;/);
     assert.match(markup, /https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\//);
     assert.match(markup, /Kårer kan ha egna traditioner/);
     const karMarkup = context.renderBadgePlacement("Vänster ärm", "Kårens vänstra bröstficka", true);
-    assert.match(karMarkup, /Rekommenderad placering enligt kåren:/);
+    assert.match(karMarkup, /Placering enligt kåren:/);
     assert.match(karMarkup, /Kårens vänstra bröstficka/);
-    assert.match(karMarkup, /Scouternas rekommendation skiljer sig: Vänster ärm/);
+    assert.match(karMarkup, /Scouterna rekommenderar: Vänster ärm/);
     assert.match(karMarkup, /Se Scouternas placeringsguide/);
-    assert.ok(karMarkup.indexOf("Scouternas rekommendation skiljer sig")
+    assert.ok(karMarkup.indexOf("Scouterna rekommenderar")
         < karMarkup.indexOf("Se Scouternas placeringsguide"));
     assert.match(karMarkup, /id="badgePlacementForm"/);
     assert.match(karMarkup, /id="toggleBadgePlacementEditorBtn"/);

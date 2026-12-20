@@ -341,14 +341,18 @@ function renderBadgePlacement(recommendedPlacement, karPlacement, canEditPlaceme
     const shirtGuideButton = hasShirtGuide
         ? '<button id="showShirtGuideBtn" class="btn-secondary badge-shirt-guide-button" type="button" aria-label="Visa kårens skjortbild">Visa</button>'
         : "";
+    const sameAsRecommendation = karPlacement && recommendedPlacement
+        && karPlacement.trim().toLocaleLowerCase("sv") === recommendedPlacement.trim().toLocaleLowerCase("sv");
     return `
         <div class="badge-placement">
             ${recommendedPlacement || karPlacement ? `
-                <p><strong>${karPlacement ? "Rekommenderad placering enligt kåren:" : "Rekommenderad placering:"}</strong> ${escapeHtml(karPlacement || recommendedPlacement)} ${shirtGuideButton}</p>
+                <p><strong>${karPlacement ? "Placering enligt kåren:" : "Placering enligt Scouterna:"}</strong> ${escapeHtml(karPlacement || recommendedPlacement)} ${shirtGuideButton}</p>
             ` : shirtGuideButton}
             ${recommendedPlacement ? `
                 <small>${karPlacement
-                    ? `Scouternas rekommendation skiljer sig: ${escapeHtml(recommendedPlacement)}.`
+                    ? (sameAsRecommendation
+                        ? "Placeringen följer även Scouternas rekommendation."
+                        : `Scouterna rekommenderar: ${escapeHtml(recommendedPlacement)}.`)
                     : "Kårer kan ha egna traditioner för placering av märken."}</small>
             ` : ""}
             ${recommendedPlacement ? `
