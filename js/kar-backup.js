@@ -527,6 +527,13 @@
             requireContext(saved);
             validateData(current);
             if (TABLES.some(table => current.tables[table].length)) throw new Error("Målkåren innehåller redan data. Import kräver en tom kår.");
+            if (current.schema.kar_shirt_guides.includes("description")
+                && !payload.data.schema.kar_shirt_guides.includes("description")) {
+                payload.data.schema.kar_shirt_guides.push("description");
+                payload.data.tables.kar_shirt_guides.forEach(row => {
+                    row.description = "Bilden visar kårens rekommendation för var märken placeras på scoutskjortan.";
+                });
+            }
             for (const table of TABLES) {
                 if ([...current.schema[table]].sort().join("\u0000") !== [...payload.data.schema[table]].sort().join("\u0000")) {
                     throw new Error(`Kolumnerna i ${table} skiljer sig från måldatabasen. Uppdatera schemat innan import.`);

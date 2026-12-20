@@ -31,6 +31,8 @@ Märkesbiblioteket visar hela katalogen med sökning och filter. Under **Visa** 
 
 Egna märken kan få någon av Scouternas märkestyper, exempelvis tillhörighetsmärke. Befintliga märken behåller sin typ. När ett eget märke skapas kan kårens rekommenderade placering anges; den kan också ändras senare i märkesbeskrivningen.
 
+**Märkesplacering** visar en länk till Scouternas rekommendation för alla. Inloggade med kår ser även kårens egen bild och text om sådana finns. Administratören kan ändra bilden och texten med **Redigera** i dialogen. Kör om [db/schema.sql](db/schema.sql) i varje Supabase-miljö för att aktivera textfältet.
+
 I utvecklingstrappans **Översikt** finns **Skriv ut A3**. Utskriften visar hela den valda standardplaneringens översikt med alla målgrupper, år och terminer på en stående A3-sida. Välj A3, stående format och stäng av webbläsarens sidhuvud och sidfot i utskriftsdialogen om inställningarna inte följer med automatiskt. Utskriften kan även sparas som PDF.
 
 I utskriften visas åren i fallande ordning, med sista året överst (år 3, år 2, år 1). VT visas före HT inom varje år. Översikten på skärmen behåller stigande årsordning med HT före VT.

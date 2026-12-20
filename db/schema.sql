@@ -361,6 +361,7 @@ create table if not exists public.badge_placements (
 create table if not exists public.kar_shirt_guides (
     kar_id uuid primary key references public.kar(id) on delete cascade,
     image_path text not null,
+    description text not null default 'Bilden visar kårens rekommendation för var märken placeras på scoutskjortan.',
     updated_by uuid references public.profiles(id) on delete set null,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
@@ -368,6 +369,9 @@ create table if not exists public.kar_shirt_guides (
         image_path like kar_id::text || '/%'
     )
 );
+
+alter table public.kar_shirt_guides add column if not exists description text not null
+    default 'Bilden visar kårens rekommendation för var märken placeras på scoutskjortan.';
 
 -- ── Aktiviteter ─────────────────────────────────────────────────────────────
 -- Aktiviteter är globala att läsa (även för gäster), men ägs av en kår.

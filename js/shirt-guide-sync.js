@@ -10,6 +10,7 @@
         "image/jpeg": "jpg",
         "image/webp": "webp"
     };
+    const DEFAULT_DESCRIPTION = "Bilden visar kårens rekommendation för var märken placeras på scoutskjortan.";
 
     let guide = null;
     let loadedForKarId = null;
@@ -18,6 +19,7 @@
     let initialized = false;
     let onChange = null;
     let previewUrl = null;
+    let displayedKarId = null;
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient() || null;
@@ -28,7 +30,12 @@
 
     function updateButtons() {
         document.getElementById("manageShirtGuideBtn")?.classList.toggle("hidden", !canManage());
-        document.getElementById("showKarShirtGuideBtn")?.classList.toggle("hidden", !canRead());
+        const dialog = document.getElementById("shirtGuideDialog");
+        if (dialog?.open && displayedKarId !== (canRead() ? karId() : null)) {
+            dialog.close();
+            document.getElementById("manageShirtGuideDialog")?.close();
+        }
+        if (!canManage()) document.getElementById("manageShirtGuideDialog")?.close();
     }
 
     function notify() {
@@ -60,7 +67,7 @@
         try {
             const { data, error } = await client()
                 .from("kar_shirt_guides")
-                .select("image_path, updated_at")
+                .select("image_path, description, updated_at")
                 .eq("kar_id", currentKarId);
             if (error) throw error;
             if (revision !== loadRevision || !canRead() || karId() !== currentKarId) return;
@@ -70,7 +77,7 @@
                 || typeof row.image_path !== "string")) {
                 throw new Error("Databasen returnerade en ogiltig sökväg till skjortbilden.");
             }
-            guide = row ? { imagePath: row.image_path, updatedAt: row.updated_at || "" } : null;
+            guide = row ? { imagePath: row.image_path, description: row.description ?? DEFAULT_DESCRIPTION, updatedAt: row.updated_at || "" } : null;
             loadedForKarId = currentKarId;
             loadError = null;
         } catch (error) {
@@ -144,57 +151,68 @@
 
     async function removeStoredImage(imagePath, kar, user) {
         await window.GTScoutSyncRetry.withRetry(async () => {
+            if (!currentContext(kar, user)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
             const { error } = await client().storage.from(BUCKET).remove([imagePath]);
             if (error) throw error;
         }, () => currentContext(kar, user));
     }
 
-    async function saveImage(file) {
+    async function saveGuide(file, description) {
         if (!canManage()) throw new Error("Endast kårens administratör kan hantera skjortbilden.");
-        await validateImage(file);
-
         const currentKarId = karId();
         const currentUserId = userId();
         const previousPath = guide?.imagePath || null;
-        const path = `${currentKarId}/${crypto.randomUUID()}.${IMAGE_EXTENSIONS[file.type]}`;
+        if (!file && !previousPath) throw new Error("Välj en bild innan du sparar.");
+        if (file) await validateImage(file);
+        if (!currentContext(currentKarId, currentUserId)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
+        const path = file ? `${currentKarId}/${crypto.randomUUID()}.${IMAGE_EXTENSIONS[file.type]}` : previousPath;
         const storage = client().storage.from(BUCKET);
 
-        try {
-            await window.GTScoutSyncRetry.withRetry(async () => {
-                const { error } = await storage.upload(path, file, {
-                    cacheControl: "3600",
-                    contentType: file.type,
-                    upsert: true
-                });
-                if (error) throw error;
-            }, () => currentContext(currentKarId, currentUserId));
-        } catch (error) {
-            console.error("Kunde inte ladda upp kårens skjortbild", error);
-            throw new Error(`Skjortbilden kunde inte laddas upp: ${error.message || "Okänt fel."}`);
+        if (file) {
+            try {
+                await window.GTScoutSyncRetry.withRetry(async () => {
+                    if (!currentContext(currentKarId, currentUserId)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
+                    const { error } = await storage.upload(path, file, {
+                        cacheControl: "3600",
+                        contentType: file.type,
+                        upsert: true
+                    });
+                    if (error) throw error;
+                }, () => currentContext(currentKarId, currentUserId));
+            } catch (error) {
+                console.error("Kunde inte ladda upp kårens skjortbild", error);
+                throw new Error(`Skjortbilden kunde inte laddas upp: ${error.message || "Okänt fel."}`);
+            }
         }
 
         try {
             await window.GTScoutSyncRetry.withRetry(async () => {
+                if (!currentContext(currentKarId, currentUserId)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
                 const { error } = await client()
                     .from("kar_shirt_guides")
                     .upsert({
                         kar_id: currentKarId,
                         image_path: path,
+                        description,
                         updated_by: currentUserId
                     }, { onConflict: "kar_id" });
                 if (error) throw error;
             }, () => currentContext(currentKarId, currentUserId));
         } catch (error) {
-            try {
-                await removeStoredImage(path, currentKarId, currentUserId);
-            } catch (cleanupError) {
-                console.error("Kunde inte rensa en misslyckad skjortbildsuppladdning", cleanupError);
+            if (file && currentContext(currentKarId, currentUserId)) {
+                try {
+                    await removeStoredImage(path, currentKarId, currentUserId);
+                } catch (cleanupError) {
+                    console.error("Kunde inte rensa en misslyckad skjortbildsuppladdning", cleanupError);
+                }
             }
             console.error("Kunde inte spara kårens skjortbild", error);
             throw new Error(`Skjortbilden kunde inte sparas: ${error.message || "Okänt fel."}`);
         }
 
-        guide = { imagePath: path, updatedAt: new Date().toISOString() };
+        if (!currentContext(currentKarId, currentUserId)) throw new Error("Skjortguiden sparades, men inloggningen eller kåren ändrades.");
+        ++loadRevision;
+        guide = { imagePath: path, description, updatedAt: new Date().toISOString() };
         loadedForKarId = currentKarId;
         loadError = null;
         notify();
@@ -217,12 +235,15 @@
         if (!oldPath) return;
 
         await window.GTScoutSyncRetry.withRetry(async () => {
+            if (!currentContext(currentKarId, currentUserId)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
             const { error } = await client().from("kar_shirt_guides")
                 .delete()
                 .eq("kar_id", currentKarId);
             if (error) throw error;
         }, () => currentContext(currentKarId, currentUserId));
 
+        if (!currentContext(currentKarId, currentUserId)) throw new Error("Skjortguiden togs bort, men inloggningen eller kåren ändrades.");
+        ++loadRevision;
         guide = null;
         loadedForKarId = currentKarId;
         loadError = null;
@@ -259,33 +280,50 @@
 
     async function openManager() {
         if (!canManage()) throw new Error("Endast kårens administratör kan hantera skjortbilden.");
+        const currentKarId = karId();
+        const currentUserId = userId();
         await ensureLoaded();
+        if (!currentContext(currentKarId, currentUserId)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
 
         const dialog = document.getElementById("manageShirtGuideDialog");
         const fileInput = document.getElementById("shirtGuideFile");
+        const descriptionInput = document.getElementById("shirtGuideDescription");
         const removeButton = document.getElementById("removeShirtGuideBtn");
         fileInput.value = "";
+        descriptionInput.value = guide ? guide.description : DEFAULT_DESCRIPTION;
         removeButton.classList.toggle("hidden", !guide?.imagePath);
         setManageStatus("");
         clearPreviewUrl();
         if (guide?.imagePath) setPreview(await signedImageUrl(guide.imagePath));
         else setPreview("");
+        if (!currentContext(currentKarId, currentUserId)) throw new Error("Inloggningen eller kåren ändrades. Åtgärden avbröts.");
         if (!dialog.open) dialog.showModal();
-        fileInput.focus();
+        descriptionInput.focus();
     }
 
     async function openGuide() {
-        await ensureLoaded();
-        if (!guide?.imagePath) throw new Error("Kåren har inte lagt till någon skjortbild ännu.");
-
+        const currentKarId = canRead() ? karId() : null;
+        if (currentKarId) await ensureLoaded();
+        if (currentKarId !== (canRead() ? karId() : null)) throw new Error("Inloggningen eller kåren ändrades. Försök igen.");
+        const currentGuide = currentKarId ? guide : null;
         const image = document.getElementById("shirtGuideDialogImage");
         const status = document.getElementById("shirtGuideDialogStatus");
-        status.textContent = "Hämtar skjortbild...";
+        const description = document.getElementById("shirtGuideDialogDescription");
+        const title = document.getElementById("shirtGuideDialogTitle");
+        const imageUrl = currentGuide?.imagePath ? await signedImageUrl(currentGuide.imagePath) : null;
+        if (currentKarId !== (canRead() ? karId() : null)) throw new Error("Inloggningen eller kåren ändrades. Försök igen.");
+        title.textContent = imageUrl ? "Märkesplacering enligt kåren" : "Märkesplacering";
+        description.textContent = imageUrl ? currentGuide.description : "";
+        status.textContent = imageUrl ? "Hämtar skjortbild..." : "";
+        image.classList.toggle("hidden", !imageUrl);
         image.alt = "Kårens förslag på märkesplacering på scoutskjortan";
         image.onload = () => { status.textContent = ""; };
         image.onerror = () => { status.textContent = "Skjortbilden kunde inte visas."; };
-        image.src = await signedImageUrl(guide.imagePath);
+        if (imageUrl) image.src = imageUrl;
+        else image.removeAttribute("src");
         const dialog = document.getElementById("shirtGuideDialog");
+        displayedKarId = currentKarId;
+        updateButtons();
         if (!dialog.open) dialog.showModal();
     }
 
@@ -301,8 +339,7 @@
             try {
                 await openManager();
             } catch (error) {
-                setManageStatus(error.message || "Skjortbilden kunde inte öppnas.", true);
-                if (!manageDialog.open) manageDialog.showModal();
+                window.alert(error.message || "Skjortbilden kunde inte öppnas.");
             }
         });
         viewButton?.addEventListener("click", async () => {
@@ -345,19 +382,18 @@
             event.preventDefault();
             const file = fileInput.files?.[0];
             const saveButton = document.getElementById("saveShirtGuideBtn");
-            if (!file) {
-                setManageStatus("Välj en bild innan du sparar.", true);
-                return;
-            }
+            const description = document.getElementById("shirtGuideDescription").value.trim();
             saveButton.disabled = true;
-            setManageStatus("Laddar upp skjortbild...");
+            setManageStatus("Sparar märkesplacering...");
             try {
-                await saveImage(file);
+                await saveGuide(file, description);
                 fileInput.value = "";
                 clearPreviewUrl();
-                setManageStatus("Skjortbilden har sparats.");
+                setManageStatus("Märkesplaceringen har sparats.");
                 document.getElementById("removeShirtGuideBtn").classList.remove("hidden");
                 setPreview(await signedImageUrl(guide.imagePath));
+                await openGuide();
+                manageDialog.close();
             } catch (error) {
                 setManageStatus(error.message || "Skjortbilden kunde inte sparas.", true);
             } finally {
@@ -376,6 +412,7 @@
                 fileInput.value = "";
                 button.classList.add("hidden");
                 setManageStatus("Skjortbilden har tagits bort.");
+                await openGuide();
             } catch (error) {
                 setManageStatus(error.message || "Skjortbilden kunde inte tas bort.", true);
             } finally {

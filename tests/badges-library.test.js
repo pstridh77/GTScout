@@ -18,13 +18,13 @@ test("badge menu keeps the development ladder and target group view without the 
     assert.match(html, /id="showKarShirtGuideBtn"[^>]*>Märkesplacering<\/button>\s*<button[^>]*data-create-custom-badge/);
 });
 
-test("shirt guide explains the kår recommendation and links to Scouterna", () => {
+test("shirt guide is available to everyone and links to Scouterna", () => {
     const html = fs.readFileSync(path.join(__dirname, "..", "marken.html"), "utf8");
     const dialog = html.match(/<dialog id="shirtGuideDialog"[\s\S]*?<\/dialog>/)?.[0];
     assert.ok(dialog);
-    assert.match(dialog, /id="shirtGuideDialogTitle">Märkesplacering enligt kåren/);
-    assert.match(dialog, /Bilden visar kårens rekommendation/);
-    assert.match(dialog, /Scouterna har en egen rekommendation som kan skilja sig/);
+    assert.match(html, /id="showKarShirtGuideBtn" class="btn-secondary"/);
+    assert.match(dialog, /id="manageShirtGuideBtn"[^>]*hidden[^>]*>Redigera<\/button>/);
+    assert.match(dialog, /Scouternas placeringsguide är en rekommendation/);
     assert.match(dialog, /href="https:\/\/www\.scouterna\.se\/scout-ledare-kar\/jag-ar-scout\/marken-scoutskjorta\/"/);
 });
 

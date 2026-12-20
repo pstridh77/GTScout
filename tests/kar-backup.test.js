@@ -166,6 +166,29 @@ test("export and import preserve the shared kår shirt guide image", async () =>
     assert.equal(app.restores[0].backup.tables.kar_shirt_guides[0].updated_by, null);
 });
 
+test("shirt guide descriptions survive backup and older backups get a default", async () => {
+    const data = emptyData(sourceKar);
+    data.tables.kar_shirt_guides.push({
+        kar_id: sourceKar, image_path: `${sourceKar}/shirt.png`, description: "Vår rekommendation",
+        updated_by: null, created_at: "2026-01-01", updated_at: "2026-01-01"
+    });
+    const app = harness(data);
+    const archive = await app.export();
+    const legacy = structuredClone(archive);
+    delete legacy.payload.data.tables.kar_shirt_guides[0].description;
+    legacy.payload.data.schema.kar_shirt_guides = legacy.payload.data.schema.kar_shirt_guides.filter(column => column !== "description");
+    legacy.sha256 = Buffer.from(await webcrypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(JSON.stringify(legacy.payload))
+    )).toString("hex");
+    app.setData(emptyData(targetKar));
+    await app.import(archive);
+    assert.equal(app.restores[0].backup.tables.kar_shirt_guides[0].description, "Vår rekommendation");
+    const legacyApp = harness(data);
+    legacyApp.setData(emptyData(targetKar));
+    await legacyApp.import(legacy);
+    assert.match(legacyApp.restores[0].backup.tables.kar_shirt_guides[0].description, /kårens rekommendation/);
+});
+
 test("backups from before shirt guides remain importable", async () => {
     const app = harness(emptyData(sourceKar));
     const archive = await app.export();

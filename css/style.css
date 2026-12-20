@@ -6188,6 +6188,10 @@ select:focus {
     margin: 0 44px 12px 0;
 }
 
+.shirt-guide-dialog #shirtGuideDialogDescription {
+    white-space: pre-wrap;
+}
+
 .shirt-guide-dialog > img {
     display: block;
     max-width: 100%;
