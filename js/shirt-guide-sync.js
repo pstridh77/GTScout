@@ -11,6 +11,7 @@
         "image/webp": "webp"
     };
     const DEFAULT_DESCRIPTION = "Bilden visar kårens rekommendation för var märken placeras på scoutskjortan.";
+    const SCOUTERNA_GUIDE_URL = "https://www.scouterna.se/scout-ledare-kar/jag-ar-scout/marken-scoutskjorta/";
 
     let guide = null;
     let loadedForKarId = null;
@@ -272,6 +273,136 @@
         else image.removeAttribute("src");
     }
 
+    function escapeHtml(value) {
+        return String(value ?? "").replace(/[&<>"']/g, char => ({
+            "&": "&amp;",
+            "<": "&lt;",
+            ">": "&gt;",
+            '"': "&quot;",
+            "'": "&#039;"
+        })[char]);
+    }
+
+    function buildPrintDocument({ title, description, context, imageUrl, imageAlt }) {
+        return `<!DOCTYPE html><html lang="sv"><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title><style>
+            @page{size:A4 portrait;margin:12mm}
+            *{box-sizing:border-box}
+            body{margin:0;color:#003660;font:11pt/1.5 Arial,sans-serif}
+            header{display:flex;align-items:center;gap:6mm;margin-bottom:8mm;padding-bottom:4mm;border-bottom:1px solid #cbd5e1}
+            header img{width:24mm;height:24mm;flex:none;object-fit:contain}
+            header p{margin:0 0 1mm;color:#536477;font-size:8pt}
+            h1{margin:0;font-size:22pt;line-height:1.2}
+            p{margin:0 0 4mm;white-space:pre-wrap;overflow-wrap:anywhere}
+            .context{color:#536477;font-size:9pt}
+            .guide-image{display:block;width:100%;max-height:230mm;margin:5mm auto 0;object-fit:contain}
+            .source{margin-top:5mm;font-size:9pt}
+            @media screen{body{padding:4mm}.sheet{width:186mm;margin:auto;zoom:var(--preview-scale,1);background:#fff;box-shadow:0 3px 14px rgba(0,0,0,.18);padding:10mm}}
+            @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+        </style></head><body><main class="sheet">
+            <header><img src="images/icons/GTorp_250px.png" alt="Gullbrandstorps Scoutkår"><div><p>Gullbrandstorps Scoutkår</p><h1>${escapeHtml(title)}</h1></div></header>
+            ${context ? `<p class="context">${escapeHtml(context)}</p>` : ""}
+            ${description ? `<p>${escapeHtml(description)}</p>` : ""}
+            <img class="guide-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(imageAlt)}">
+            <p class="source"><strong>Mer info:</strong> <a href="${SCOUTERNA_GUIDE_URL}">Scouternas placeringsguide</a></p>
+            <p class="context" data-image-status role="status" aria-live="polite"></p>
+        </main></body></html>`;
+    }
+
+    function openPrintPreview() {
+        const image = document.getElementById("shirtGuideDialogImage");
+        if (!image || image.hidden || !image.src || !image.complete || image.naturalWidth <= 0) return;
+
+        document.getElementById("shirtGuidePrintPreview")?.remove();
+        const previousFocus = document.getElementById("printShirtGuideBtn");
+        const preview = document.createElement("dialog");
+        preview.id = "shirtGuidePrintPreview";
+        preview.className = "arrangement-print-preview shirt-guide-print-preview";
+        preview.setAttribute("role", "dialog");
+        preview.setAttribute("aria-modal", "true");
+        preview.setAttribute("aria-label", "Förhandsvisning av märkesplaceringens utskrift");
+        preview.innerHTML = `<div class="arrangement-print-preview-toolbar"><div class="arrangement-print-preview-toolbar-heading"><strong>Märkesplacering · A4</strong><div class="arrangement-print-preview-toolbar-actions"><button class="btn-secondary" type="button" data-close-print-preview>Stäng</button><button class="btn-primary" type="button" data-print-preview disabled>Skriv ut</button></div></div></div>`;
+
+        const frame = document.createElement("iframe");
+        frame.title = "Förhandsvisning av märkesplaceringens utskrift";
+        frame.tabIndex = -1;
+        const printButton = preview.querySelector("[data-print-preview]");
+        const scalePreview = () => {
+            const root = frame.contentDocument?.documentElement;
+            if (!root) return;
+            const pageWidth = 186 * 96 / 25.4;
+            const padding = 8 * 96 / 25.4;
+            root.style.setProperty("--preview-scale", String(Math.min(1, Math.max(0.1, (root.clientWidth - padding) / pageWidth))));
+        };
+        const resizeObserver = new ResizeObserver(scalePreview);
+        const handleKey = event => {
+            if (event.key === "Escape") {
+                event.preventDefault();
+                close();
+            } else if (event.key === "Tab") {
+                const buttons = [...preview.querySelectorAll("button:not(:disabled)")];
+                const first = buttons[0];
+                const last = buttons[buttons.length - 1];
+                if (event.currentTarget === frame.contentDocument) {
+                    event.preventDefault();
+                    (event.shiftKey ? last : first).focus();
+                } else if (event.shiftKey && document.activeElement === first) {
+                    event.preventDefault();
+                    last.focus();
+                } else if (!event.shiftKey && document.activeElement === last) {
+                    event.preventDefault();
+                    first.focus();
+                }
+            }
+        };
+        const close = () => {
+            if (preview.open) preview.close();
+            preview.remove();
+            resizeObserver.disconnect();
+            document.body.classList.remove("shirt-guide-print-preview-open");
+            document.removeEventListener("keydown", handleKey);
+            previousFocus?.focus();
+        };
+
+        frame.addEventListener("load", () => {
+            scalePreview();
+            const printImage = frame.contentDocument.querySelector(".guide-image");
+            const imageStatus = frame.contentDocument.querySelector("[data-image-status]");
+            const updateImageStatus = () => {
+                const loaded = printImage.complete && printImage.naturalWidth > 0;
+                printButton.disabled = !loaded;
+                imageStatus.textContent = loaded ? "" : "Bilden kunde inte laddas. Stäng förhandsvisningen och försök igen.";
+            };
+            printImage.addEventListener("load", updateImageStatus);
+            printImage.addEventListener("error", updateImageStatus);
+            if (printImage.complete) updateImageStatus();
+            frame.contentDocument.addEventListener("keydown", handleKey);
+        });
+        frame.srcdoc = buildPrintDocument({
+            title: document.getElementById("shirtGuideDialogTitle").textContent,
+            description: document.getElementById("shirtGuideDialogDescription").textContent.trim(),
+            context: document.getElementById("shirtGuideDialogContext").textContent.trim(),
+            imageUrl: image.src,
+            imageAlt: image.alt
+        });
+        preview.append(frame);
+        document.body.append(preview);
+        preview.showModal();
+        resizeObserver.observe(frame);
+        document.body.classList.add("shirt-guide-print-preview-open");
+
+        preview.querySelector("[data-close-print-preview]").addEventListener("click", close);
+        preview.addEventListener("cancel", event => {
+            event.preventDefault();
+            close();
+        });
+        printButton.addEventListener("click", () => {
+            frame.contentWindow.focus();
+            frame.contentWindow.print();
+        });
+        document.addEventListener("keydown", handleKey);
+        preview.querySelector("[data-close-print-preview]").focus();
+    }
+
     function clearPreviewUrl() {
         if (!previewUrl) return;
         URL.revokeObjectURL(previewUrl);
@@ -329,12 +460,20 @@
             if (context) context.textContent = "Du ser Scouternas standardguide. Logga in och välj kår för att se eventuell kårinformation.";
         }
         status.textContent = "Hämtar skjortbild...";
+        const printButton = document.getElementById("printShirtGuideBtn");
+        if (printButton) printButton.disabled = true;
         image.classList.remove("hidden");
         image.alt = hasKarGuide
             ? "Kårens förslag på märkesplacering på scoutskjortan"
             : "Scouternas rekommendation för märkesplacering på scoutskjortan";
-        image.onload = () => { status.textContent = ""; };
-        image.onerror = () => { status.textContent = "Skjortbilden kunde inte visas."; };
+        image.onload = () => {
+            status.textContent = "";
+            if (printButton) printButton.disabled = image.naturalWidth <= 0;
+        };
+        image.onerror = () => {
+            status.textContent = "Skjortbilden kunde inte visas.";
+            if (printButton) printButton.disabled = true;
+        };
         image.src = imageUrl;
         const dialog = document.getElementById("shirtGuideDialog");
         displayedKarId = currentKarId;
@@ -347,6 +486,7 @@
         const viewButton = document.getElementById("showKarShirtGuideBtn");
         const manageDialog = document.getElementById("manageShirtGuideDialog");
         const viewDialog = document.getElementById("shirtGuideDialog");
+        const printButton = document.getElementById("printShirtGuideBtn");
         const fileInput = document.getElementById("shirtGuideFile");
         const form = document.getElementById("shirtGuideForm");
 
@@ -367,6 +507,7 @@
                 viewButton.disabled = false;
             }
         });
+        printButton?.addEventListener("click", openPrintPreview);
         document.getElementById("closeManageShirtGuideDialog")?.addEventListener("click", () => manageDialog.close());
         document.getElementById("closeShirtGuideDialog")?.addEventListener("click", () => viewDialog.close());
         [manageDialog, viewDialog].forEach(dialog => dialog?.addEventListener("click", event => {

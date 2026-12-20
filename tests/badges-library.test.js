@@ -24,6 +24,8 @@ test("shirt guide is available to everyone and links to Scouterna", () => {
     assert.ok(dialog);
     assert.match(html, /id="showKarShirtGuideBtn" class="btn-secondary"/);
     assert.match(dialog, /id="manageShirtGuideBtn"[^>]*hidden[^>]*>Redigera<\/button>/);
+    assert.match(dialog, /id="printShirtGuideBtn"[^>]*aria-label="Skriv ut eller spara märkesplaceringen som PDF"[^>]*disabled/);
+    assert.match(dialog, /<svg viewBox="0 0 24 24"[^>]*aria-hidden="true"><path fill="currentColor" d="M18,3H6V7H18/);
     assert.match(dialog, /id="shirtGuideDialogContext"/);
     assert.match(dialog, /Mer info:<\/strong>/);
     assert.match(dialog, />Scouternas placeringsguide<\/a>/);
