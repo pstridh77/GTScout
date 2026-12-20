@@ -82,6 +82,7 @@ test("guests, leaders and admins see the kår guide or Scouternas recommendation
     await e.showKarShirtGuideBtn.handlers.click();
     assert.equal(e.shirtGuideDialog.open, true);
     assert.equal(e.shirtGuideDialogImage.src, "https://example.invalid/kar-1/guide.png");
+    assert.match(e.shirtGuideDialogImage.alt, /Kårens/);
     assert.equal(e.shirtGuideDialogDescription.textContent, "Kårens text");
     assert.equal(e.manageShirtGuideBtn.hidden, true);
 
@@ -94,9 +95,19 @@ test("guests, leaders and admins see the kår guide or Scouternas recommendation
     app.setRow(null);
     await guide.reload();
     await e.showKarShirtGuideBtn.handlers.click();
-    assert.equal(e.shirtGuideDialogImage.hidden, true);
+    assert.equal(e.shirtGuideDialogImage.hidden, false);
+    assert.equal(e.shirtGuideDialogImage.src, "images/Scouterna_Standard.png");
+    assert.match(e.shirtGuideDialogImage.alt, /Scouternas/);
     assert.equal(e.shirtGuideDialogDescription.textContent, "");
     assert.equal(e.manageShirtGuideBtn.hidden, false);
+
+    for (const role of ["gast", "ledare"]) {
+        app.setAuth(true, "kar-1", role);
+        await guide.reload();
+        await e.showKarShirtGuideBtn.handlers.click();
+        assert.equal(e.shirtGuideDialogImage.src, "images/Scouterna_Standard.png");
+        assert.equal(e.manageShirtGuideBtn.hidden, true);
+    }
 
     for (const [signedIn, karId] of [[false, null], [true, null]]) {
         app.setAuth(signedIn, karId, "gast");
@@ -104,7 +115,8 @@ test("guests, leaders and admins see the kår guide or Scouternas recommendation
         await e.showKarShirtGuideBtn.handlers.click();
         assert.equal(e.showKarShirtGuideBtn.hidden, false);
         assert.equal(e.shirtGuideDialog.open, true);
-        assert.equal(e.shirtGuideDialogImage.hidden, true);
+        assert.equal(e.shirtGuideDialogImage.hidden, false);
+        assert.equal(e.shirtGuideDialogImage.src, "images/Scouterna_Standard.png");
         assert.equal(e.manageShirtGuideBtn.hidden, true);
     }
     assert.deepEqual(app.alerts, []);
@@ -174,6 +186,7 @@ test("admin can add the first guide and removing it returns to Scouternas recomm
     assert.equal(e.manageShirtGuideDialog.open, false);
     await e.manageShirtGuideBtn.handlers.click();
     await e.removeShirtGuideBtn.handlers.click({ currentTarget: e.removeShirtGuideBtn });
-    assert.equal(e.shirtGuideDialogImage.hidden, true);
+    assert.equal(e.shirtGuideDialogImage.hidden, false);
+    assert.equal(e.shirtGuideDialogImage.src, "images/Scouterna_Standard.png");
     assert.equal(e.shirtGuideDialogDescription.textContent, "");
 });

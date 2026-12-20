@@ -310,17 +310,19 @@
         const status = document.getElementById("shirtGuideDialogStatus");
         const description = document.getElementById("shirtGuideDialogDescription");
         const title = document.getElementById("shirtGuideDialogTitle");
-        const imageUrl = currentGuide?.imagePath ? await signedImageUrl(currentGuide.imagePath) : null;
+        const hasKarGuide = Boolean(currentGuide?.imagePath);
+        const imageUrl = hasKarGuide ? await signedImageUrl(currentGuide.imagePath) : "images/Scouterna_Standard.png";
         if (currentKarId !== (canRead() ? karId() : null)) throw new Error("Inloggningen eller kåren ändrades. Försök igen.");
-        title.textContent = imageUrl ? "Märkesplacering enligt kåren" : "Märkesplacering";
-        description.textContent = imageUrl ? currentGuide.description : "";
-        status.textContent = imageUrl ? "Hämtar skjortbild..." : "";
-        image.classList.toggle("hidden", !imageUrl);
-        image.alt = "Kårens förslag på märkesplacering på scoutskjortan";
+        title.textContent = hasKarGuide ? "Märkesplacering enligt kåren" : "Märkesplacering enligt Scouterna";
+        description.textContent = hasKarGuide ? currentGuide.description : "";
+        status.textContent = "Hämtar skjortbild...";
+        image.classList.remove("hidden");
+        image.alt = hasKarGuide
+            ? "Kårens förslag på märkesplacering på scoutskjortan"
+            : "Scouternas rekommendation för märkesplacering på scoutskjortan";
         image.onload = () => { status.textContent = ""; };
         image.onerror = () => { status.textContent = "Skjortbilden kunde inte visas."; };
-        if (imageUrl) image.src = imageUrl;
-        else image.removeAttribute("src");
+        image.src = imageUrl;
         const dialog = document.getElementById("shirtGuideDialog");
         displayedKarId = currentKarId;
         updateButtons();
