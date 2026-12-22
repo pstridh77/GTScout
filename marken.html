@@ -169,6 +169,16 @@
         <h2 id="shirtGuideDialogTitle">Märkesplacering</h2>
         <div class="shirt-guide-dialog-actions">
             <button id="manageShirtGuideBtn" class="btn-secondary hidden" type="button" aria-label="Redigera kårens märkesplacering">Redigera</button>
+            <div id="shirtGuideBadgeControls" class="shirt-guide-badge-controls hidden">
+                <label class="shirt-guide-badge-examples-toggle"><input id="shirtGuideShowBadgeExamples" type="checkbox" checked> Visa märkesexempel</label>
+                <label class="shirt-guide-badge-target-group">
+                    <span>Målgrupp</span>
+                    <select id="shirtGuideBadgeTargetGroup">
+                        <option value="">Alla målgrupper</option>
+                        <option value="Spårare" selected>Spårare</option>
+                    </select>
+                </label>
+            </div>
             <button id="printShirtGuideBtn" class="btn-secondary shirt-guide-print-button" type="button" aria-label="Skriv ut eller spara märkesplaceringen som PDF" title="Skriv ut eller spara som PDF" disabled>
                 <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M18,3H6V7H18M19,8H5A3,3 0 0,0 2,11V17H6V21H18V17H22V11A3,3 0 0,0 19,8M16,19H8V14H16M19,13A1,1 0 1,1 20,12A1,1 0 0,1 19,13Z" /></svg>
             </button>
@@ -178,6 +188,7 @@
         <p><strong>Mer info:</strong> <a href="https://www.scouterna.se/scout-ledare-kar/jag-ar-scout/marken-scoutskjorta/" target="_blank" rel="noopener noreferrer">Scouternas placeringsguide</a></p>
         <p id="shirtGuideDialogStatus" role="status" aria-live="polite"></p>
         <img id="shirtGuideDialogImage" class="hidden" alt="Kårens förslag på märkesplacering på scoutskjortan">
+        <div id="shirtGuideBadgeExamples" class="shirt-guide-badge-examples hidden" aria-live="polite"></div>
     </dialog>
 
     <dialog id="manageShirtGuideDialog" class="shirt-guide-dialog shirt-guide-manage-dialog" aria-labelledby="manageShirtGuideTitle">

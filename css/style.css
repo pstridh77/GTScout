@@ -241,6 +241,8 @@ body {
 .arrangement-print-preview-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: min(100%, 1200px); margin: 0 auto; color: #fff; }
 .arrangement-print-preview-toolbar-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
 .arrangement-print-preview-toolbar-heading > strong { min-width: 0; overflow-wrap: anywhere; }
+.shirt-guide-print-examples-toggle { display: inline-flex; align-items: center; gap: 6px; color: #fff; font-size: .9rem; cursor: pointer; }
+.shirt-guide-print-examples-toggle input { width: 16px; height: 16px; margin: 0; accent-color: #58c5a4; }
 .arrangement-print-preview-toolbar--overview .arrangement-print-preview-toolbar-heading > strong { flex: 0 0 auto; }
 .arrangement-print-preview-toolbar-actions { display: flex; flex: 0 0 auto; gap: 8px; }
 .arrangement-print-days { width: 100%; min-width: 0; margin: 0; padding: 3px 8px 5px; border: 1px solid rgba(255,255,255,.45); border-radius: 4px; color: #fff; }
@@ -6195,6 +6197,7 @@ select:focus {
 
 .shirt-guide-dialog-actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     margin: -4px 0 12px;
@@ -6211,6 +6214,7 @@ select:focus {
     width: 38px;
     height: 38px;
     padding: 0;
+    margin-left: auto;
 }
 
 .shirt-guide-dialog #shirtGuideDialogDescription {
@@ -6223,6 +6227,87 @@ select:focus {
     max-height: calc(100dvh - 130px);
     margin: 12px auto 0;
     object-fit: contain;
+}
+
+.shirt-guide-badge-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin: 0 0 0 4px;
+}
+
+.shirt-guide-badge-examples-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+}
+
+.shirt-guide-badge-examples-toggle input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: #58c5a4;
+}
+
+.shirt-guide-badge-target-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.shirt-guide-badge-target-group select {
+    min-height: 38px;
+    padding: 6px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #fff;
+    color: #003660;
+}
+
+.shirt-guide-badge-examples .badge-examples {
+    margin: 8px 0 0;
+}
+
+.shirt-guide-badge-examples .badge-examples h2 {
+    margin: 0 0 10px;
+    font-size: 1.1rem;
+}
+
+.shirt-guide-badge-examples .badge-examples-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 8px;
+}
+
+.shirt-guide-badge-examples .badge-example {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    padding: 7px;
+    border: 1px solid #d7e1eb;
+    border-radius: 8px;
+    background: #f8fafc;
+}
+
+.shirt-guide-badge-examples .badge-example-image {
+    width: 40px;
+    height: 40px;
+    object-fit: contain;
+}
+
+.shirt-guide-badge-examples .badge-example-type {
+    margin: 0;
+    font-size: .8rem;
+    font-weight: 700;
+}
+
+.shirt-guide-badge-examples .badge-example-name {
+    margin: 2px 0 0;
+    font-weight: 600;
 }
 
 .shirt-guide-manage-dialog {

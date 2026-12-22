@@ -22,9 +22,12 @@ test("shirt guide is available to everyone and links to Scouterna", () => {
     const html = fs.readFileSync(path.join(__dirname, "..", "marken.html"), "utf8");
     const dialog = html.match(/<dialog id="shirtGuideDialog"[\s\S]*?<\/dialog>/)?.[0];
     assert.ok(dialog);
+    const actions = dialog.match(/<div class="shirt-guide-dialog-actions">([\s\S]*?)<p id="shirtGuideDialogDescription"/)?.[1];
+    assert.ok(actions);
     assert.match(html, /id="showKarShirtGuideBtn" class="btn-secondary"/);
     assert.match(dialog, /id="manageShirtGuideBtn"[^>]*hidden[^>]*>Redigera<\/button>/);
-    assert.match(dialog, /id="printShirtGuideBtn"[^>]*aria-label="Skriv ut eller spara märkesplaceringen som PDF"[^>]*disabled/);
+    assert.ok(actions.indexOf('id="shirtGuideBadgeControls"') < actions.indexOf('id="printShirtGuideBtn"'));
+    assert.match(actions, /id="printShirtGuideBtn"[^>]*aria-label="Skriv ut eller spara märkesplaceringen som PDF"[^>]*disabled/);
     assert.match(dialog, /<svg viewBox="0 0 24 24"[^>]*aria-hidden="true"><path fill="currentColor" d="M18,3H6V7H18/);
     assert.match(dialog, /id="shirtGuideDialogContext"/);
     assert.match(dialog, /Mer info:<\/strong>/);
