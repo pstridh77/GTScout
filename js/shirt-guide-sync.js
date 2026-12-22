@@ -12,6 +12,7 @@
     };
     const DEFAULT_DESCRIPTION = "Bilden visar kårens rekommendation för var märken placeras på scoutskjortan.";
     const SCOUTERNA_GUIDE_URL = "https://www.scouterna.se/scout-ledare-kar/jag-ar-scout/marken-scoutskjorta/";
+    const TARGET_GROUP_ORDER = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover"];
 
     let guide = null;
     let loadedForKarId = null;
@@ -19,6 +20,8 @@
     let loadRevision = 0;
     let initialized = false;
     let onChange = null;
+    let getBadgeExamples = null;
+    let getBadgeTargetGroups = null;
     let previewUrl = null;
     let displayedKarId = null;
 
@@ -283,7 +286,93 @@
         })[char]);
     }
 
-    function buildPrintDocument({ title, description, context, imageUrl, imageAlt }) {
+    function normalizeBadgeExamples(badges) {
+        return (Array.isArray(badges) ? badges : []).map(badge => {
+            const type = String(badge?.Typ || badge?.typ || "Intressemärke").trim();
+            const name = String(badge?.namn || "").trim();
+            const imageUrl = String(badge?.bild || "").trim();
+            const targetGroups = getBadgeTargetGroups?.(badge) || badge?.malgrupp || [];
+            if (!type || !name || !imageUrl) return null;
+            return {
+                type,
+                name,
+                imageUrl,
+                targetGroups: (Array.isArray(targetGroups) ? targetGroups : [targetGroups])
+                    .map(group => String(group || "").trim())
+                    .filter(Boolean)
+            };
+        }).filter(Boolean);
+    }
+
+    function selectBadgeExamples(badges, targetGroup) {
+        const byType = new Map();
+        badges.forEach(badge => {
+            if (targetGroup && !badge.targetGroups.includes(targetGroup)) return;
+            if (!byType.has(badge.type)) byType.set(badge.type, badge);
+        });
+        return [...byType.values()]
+            .sort((left, right) => left.type.localeCompare(right.type, "sv"))
+            .slice(0, 4);
+    }
+
+    function renderBadgeExamplesMarkup(badgeExamples) {
+        return badgeExamples.length ? `
+            <section class="badge-examples" aria-labelledby="badge-examples-title">
+                <h2 id="badge-examples-title">Exempel på märkestyper</h2>
+                <div class="badge-examples-grid">${badgeExamples.map(badge => `
+                    <article class="badge-example">
+                        <img class="badge-example-image" src="${escapeHtml(badge.imageUrl)}" alt="${escapeHtml(badge.name)}">
+                        <div>
+                            <p class="badge-example-type">${escapeHtml(badge.type)}</p>
+                            <p class="badge-example-name">${escapeHtml(badge.name)}</p>
+                        </div>
+                    </article>`).join("")}</div>
+            </section>` : "";
+    }
+
+    function getSelectedBadgeExamples() {
+        const targetGroup = document.getElementById("shirtGuideBadgeTargetGroup")?.value || "";
+        return selectBadgeExamples(normalizeBadgeExamples(getBadgeExamples?.()), targetGroup);
+    }
+
+    function updateBadgeExamplesInGuide() {
+        const showExamples = document.getElementById("shirtGuideShowBadgeExamples");
+        const examplesContainer = document.getElementById("shirtGuideBadgeExamples");
+        if (!showExamples || !examplesContainer) return;
+        const examples = getSelectedBadgeExamples();
+        const isVisible = showExamples.checked && examples.length > 0;
+        examplesContainer.classList.toggle("hidden", !isVisible);
+        examplesContainer.innerHTML = isVisible ? renderBadgeExamplesMarkup(examples) : "";
+    }
+
+    function setupBadgeExampleControls() {
+        const controls = document.getElementById("shirtGuideBadgeControls");
+        const showExamples = document.getElementById("shirtGuideShowBadgeExamples");
+        const targetGroupSelect = document.getElementById("shirtGuideBadgeTargetGroup");
+        if (!controls || !showExamples || !targetGroupSelect) return;
+
+        const badges = normalizeBadgeExamples(getBadgeExamples?.());
+        const groups = [...new Set(badges.flatMap(badge => badge.targetGroups))]
+            .sort((left, right) => {
+                const leftOrder = TARGET_GROUP_ORDER.indexOf(left);
+                const rightOrder = TARGET_GROUP_ORDER.indexOf(right);
+                if (leftOrder === -1 && rightOrder === -1) return left.localeCompare(right, "sv");
+                if (leftOrder === -1) return 1;
+                if (rightOrder === -1) return -1;
+                return leftOrder - rightOrder;
+            });
+        const selectedGroup = targetGroupSelect.value || "Spårare";
+        targetGroupSelect.innerHTML = `<option value="">Alla målgrupper</option>${groups.map(group => `<option value="${escapeHtml(group)}">${escapeHtml(group)}</option>`).join("")}`;
+        targetGroupSelect.value = groups.includes(selectedGroup) ? selectedGroup : "";
+        controls.classList.toggle("hidden", badges.length === 0);
+        showExamples.disabled = badges.length === 0;
+        targetGroupSelect.disabled = badges.length === 0;
+        if (badges.length === 0) showExamples.checked = false;
+        updateBadgeExamplesInGuide();
+    }
+
+    function buildPrintDocument({ title, description, context, imageUrl, imageAlt, badgeExamples }) {
+        const examplesMarkup = renderBadgeExamplesMarkup(badgeExamples);
         return `<!DOCTYPE html><html lang="sv"><head><meta charset="UTF-8"><title>${escapeHtml(title)}</title><style>
             @page{size:A4 portrait;margin:12mm}
             *{box-sizing:border-box}
@@ -295,14 +384,23 @@
             p{margin:0 0 4mm;white-space:pre-wrap;overflow-wrap:anywhere}
             .context{color:#536477;font-size:9pt}
             .guide-image{display:block;width:100%;max-height:230mm;margin:5mm auto 0;object-fit:contain}
-            .source{margin-top:5mm;font-size:9pt}
+            .badge-examples{margin:2mm 0 0;break-inside:avoid}
+            .badge-examples h2{margin:0 0 2mm;font-size:11pt}
+            .badge-examples-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2mm}
+            .badge-example{display:grid;grid-template-columns:12mm minmax(0,1fr);align-items:center;gap:1mm;min-height:15mm;padding:1mm;border:.3mm solid #cbd5e1;break-inside:avoid}
+            .badge-example-image{width:11mm;height:11mm;object-fit:contain}
+            .badge-example-type{margin:0;font-size:6.5pt;font-weight:bold;line-height:1.2}
+            .badge-example-name{margin:1mm 0 0;font-size:7pt;font-weight:bold;line-height:1.2}
+            .sheet--with-badge-examples .guide-image{max-height:140mm;margin-top:2mm}
+            .source{margin-top:2mm;font-size:9pt}
             @media screen{body{padding:4mm}.sheet{width:186mm;margin:auto;zoom:var(--preview-scale,1);background:#fff;box-shadow:0 3px 14px rgba(0,0,0,.18);padding:10mm}}
             @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
-        </style></head><body><main class="sheet">
+        </style></head><body><main class="sheet${badgeExamples.length ? " sheet--with-badge-examples" : ""}">
             <header><img src="images/icons/GTorp_250px.png" alt="Gullbrandstorps Scoutkår"><div><p>Gullbrandstorps Scoutkår</p><h1>${escapeHtml(title)}</h1></div></header>
             ${context ? `<p class="context">${escapeHtml(context)}</p>` : ""}
             ${description ? `<p>${escapeHtml(description)}</p>` : ""}
             <img class="guide-image" src="${escapeHtml(imageUrl)}" alt="${escapeHtml(imageAlt)}">
+            ${examplesMarkup}
             <p class="source"><strong>Mer info:</strong> <a href="${SCOUTERNA_GUIDE_URL}">Scouternas placeringsguide</a></p>
             <p class="context" data-image-status role="status" aria-live="polite"></p>
         </main></body></html>`;
@@ -320,7 +418,9 @@
         preview.setAttribute("role", "dialog");
         preview.setAttribute("aria-modal", "true");
         preview.setAttribute("aria-label", "Förhandsvisning av märkesplaceringens utskrift");
-        preview.innerHTML = `<div class="arrangement-print-preview-toolbar"><div class="arrangement-print-preview-toolbar-heading"><strong>Märkesplacering · A4</strong><div class="arrangement-print-preview-toolbar-actions"><button class="btn-secondary" type="button" data-close-print-preview>Stäng</button><button class="btn-primary" type="button" data-print-preview disabled>Skriv ut</button></div></div></div>`;
+        const badgeExamples = getSelectedBadgeExamples();
+        const showExamplesByDefault = Boolean(document.getElementById("shirtGuideShowBadgeExamples")?.checked);
+        preview.innerHTML = `<div class="arrangement-print-preview-toolbar"><div class="arrangement-print-preview-toolbar-heading"><strong>Märkesplacering · A4</strong>${badgeExamples.length ? `<label class="shirt-guide-print-examples-toggle"><input type="checkbox" data-include-badge-examples${showExamplesByDefault ? " checked" : ""}> Ta med exemplen i utskriften</label>` : ""}<div class="arrangement-print-preview-toolbar-actions"><button class="btn-secondary" type="button" data-close-print-preview>Stäng</button><button class="btn-primary" type="button" data-print-preview disabled>Skriv ut</button></div></div></div>`;
 
         const frame = document.createElement("iframe");
         frame.title = "Förhandsvisning av märkesplaceringens utskrift";
@@ -334,6 +434,18 @@
             root.style.setProperty("--preview-scale", String(Math.min(1, Math.max(0.1, (root.clientWidth - padding) / pageWidth))));
         };
         const resizeObserver = new ResizeObserver(scalePreview);
+        const examplesToggle = preview.querySelector("[data-include-badge-examples]");
+        const printDocument = () => {
+            printButton.disabled = true;
+            frame.srcdoc = buildPrintDocument({
+                title: document.getElementById("shirtGuideDialogTitle").textContent,
+                description: document.getElementById("shirtGuideDialogDescription").textContent.trim(),
+                context: document.getElementById("shirtGuideDialogContext").textContent.trim(),
+                imageUrl: image.src,
+                imageAlt: image.alt,
+                badgeExamples: examplesToggle?.checked ? badgeExamples : []
+            });
+        };
         const handleKey = event => {
             if (event.key === "Escape") {
                 event.preventDefault();
@@ -367,23 +479,25 @@
             scalePreview();
             const printImage = frame.contentDocument.querySelector(".guide-image");
             const imageStatus = frame.contentDocument.querySelector("[data-image-status]");
+            const images = [printImage, ...frame.contentDocument.querySelectorAll(".badge-example-image")];
             const updateImageStatus = () => {
-                const loaded = printImage.complete && printImage.naturalWidth > 0;
+                const loaded = images.every(printImage => printImage.complete && printImage.naturalWidth > 0);
+                const failed = images.some(printImage => printImage.complete && printImage.naturalWidth <= 0);
                 printButton.disabled = !loaded;
-                imageStatus.textContent = loaded ? "" : "Bilden kunde inte laddas. Stäng förhandsvisningen och försök igen.";
+                imageStatus.textContent = loaded
+                    ? ""
+                    : failed
+                        ? "En eller flera bilder kunde inte laddas. Stäng förhandsvisningen och försök igen."
+                        : "Hämtar bilder...";
             };
-            printImage.addEventListener("load", updateImageStatus);
-            printImage.addEventListener("error", updateImageStatus);
-            if (printImage.complete) updateImageStatus();
+            images.forEach(printImage => {
+                printImage.addEventListener("load", updateImageStatus);
+                printImage.addEventListener("error", updateImageStatus);
+            });
+            updateImageStatus();
             frame.contentDocument.addEventListener("keydown", handleKey);
         });
-        frame.srcdoc = buildPrintDocument({
-            title: document.getElementById("shirtGuideDialogTitle").textContent,
-            description: document.getElementById("shirtGuideDialogDescription").textContent.trim(),
-            context: document.getElementById("shirtGuideDialogContext").textContent.trim(),
-            imageUrl: image.src,
-            imageAlt: image.alt
-        });
+        printDocument();
         preview.append(frame);
         document.body.append(preview);
         preview.showModal();
@@ -398,6 +512,14 @@
         printButton.addEventListener("click", () => {
             frame.contentWindow.focus();
             frame.contentWindow.print();
+        });
+        examplesToggle?.addEventListener("change", () => {
+            const showExamples = document.getElementById("shirtGuideShowBadgeExamples");
+            if (showExamples && showExamples.checked !== examplesToggle.checked) {
+                showExamples.checked = examplesToggle.checked;
+                updateBadgeExamplesInGuide();
+            }
+            printDocument();
         });
         document.addEventListener("keydown", handleKey);
         preview.querySelector("[data-close-print-preview]").focus();
@@ -475,6 +597,7 @@
             if (printButton) printButton.disabled = true;
         };
         image.src = imageUrl;
+        setupBadgeExampleControls();
         const dialog = document.getElementById("shirtGuideDialog");
         displayedKarId = currentKarId;
         updateButtons();
@@ -487,6 +610,8 @@
         const manageDialog = document.getElementById("manageShirtGuideDialog");
         const viewDialog = document.getElementById("shirtGuideDialog");
         const printButton = document.getElementById("printShirtGuideBtn");
+        const showBadgeExamples = document.getElementById("shirtGuideShowBadgeExamples");
+        const badgeTargetGroup = document.getElementById("shirtGuideBadgeTargetGroup");
         const fileInput = document.getElementById("shirtGuideFile");
         const form = document.getElementById("shirtGuideForm");
 
@@ -508,6 +633,8 @@
             }
         });
         printButton?.addEventListener("click", openPrintPreview);
+        showBadgeExamples?.addEventListener("change", updateBadgeExamplesInGuide);
+        badgeTargetGroup?.addEventListener("change", updateBadgeExamplesInGuide);
         document.getElementById("closeManageShirtGuideDialog")?.addEventListener("click", () => manageDialog.close());
         document.getElementById("closeShirtGuideDialog")?.addEventListener("click", () => viewDialog.close());
         [manageDialog, viewDialog].forEach(dialog => dialog?.addEventListener("click", event => {
@@ -582,6 +709,8 @@
             if (initialized) return;
             initialized = true;
             onChange = typeof config.onChange === "function" ? config.onChange : null;
+            getBadgeExamples = typeof config.getBadgeExamples === "function" ? config.getBadgeExamples : null;
+            getBadgeTargetGroups = typeof config.getBadgeTargetGroups === "function" ? config.getBadgeTargetGroups : null;
             bindDialogEvents();
             auth()?.onChange(reload);
             reload();

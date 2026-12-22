@@ -1037,6 +1037,8 @@ window.GTScoutBadgePlacements?.init({
 });
 
 window.GTScoutShirtGuide?.init({
+    getBadgeExamples: () => allMarken,
+    getBadgeTargetGroups: getTargetGroups,
     onChange: () => {
         if (activePopupBadge && !popup.classList.contains("hidden")) showPopup(activePopupBadge);
     }
