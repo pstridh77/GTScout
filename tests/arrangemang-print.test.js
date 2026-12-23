@@ -69,6 +69,24 @@ test("planning print omits empty sections but retains planned content", () => {
     assert.doesNotMatch(checklistOnly, /packing-grid|<h3>Tält<\/h3>/);
 });
 
+test("planning schedule prints effective agenda participant counts including zero", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(readScript("participants.js"), context);
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const arrangement = {
+        title: "Hajk", departments: ["Spårare"],
+        participants: { departments: { "Spårare": { scouts: 8, leaders: 2, parents: 0 } }, officials: 0 },
+        agenda: [
+            { kind: "activity", date: "2027-01-22", title: "Hajk", participants_override: { departments: { "Spårare": { scouts: 0, leaders: 0 } } } },
+            { kind: "program", date: "2027-01-22", title: "Samling" }
+        ]
+    };
+    const html = context.renderPlanningDocument(arrangement, [], [], []);
+    assert.match(html, /Aktivitet · Spårare · 0 deltagare/);
+    assert.match(html, /Program · Spårare · 10 deltagare/);
+});
+
 test("kitchen preview stays on the arrangement page and prints only after its content is ready", () => {
     const listeners = {};
     const classes = new Set();

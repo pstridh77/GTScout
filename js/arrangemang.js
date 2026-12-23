@@ -1225,8 +1225,11 @@ function showReadonlyAgendaEntryDetail(item, entry, trigger) {
     const departmentTags = entryDepartments.length
         ? entryDepartments.map(department => `<span class="arrangement-entry-detail-department department-tone-${departments.indexOf(department)}">${escapeArrangementHtml(department)}</span>`).join("")
         : `<span class="arrangement-entry-detail-department arrangement-entry-detail-department--shared">${entry.shared !== false ? "Gemensamt" : "Ingen avdelning vald"}</span>`;
+    const effectiveParticipants = window.GTScoutParticipants.resolve(item, entry.date, entry);
+    const participantSource = ["meal", "entry"].includes(effectiveParticipants.source) ? "Eget antal" : effectiveParticipants.source === "day" ? "Dagens antal" : "Arrangemangets antal";
+    const participantSummary = getParticipantSummary(item.departments || [], effectiveParticipants.participants, true);
     const additionalDetails = entry.kind === "activity" ? activityDetails : campfireDetails || mealDetails || (!entry.notes ? "<p>Inga ytterligare detaljer angivna.</p>" : "");
-    document.getElementById("agendaEntryDetailBody").innerHTML = `<div class="arrangement-entry-detail"><div class="arrangement-entry-detail-topline"><span class="arrangement-entry-detail-kind arrangement-entry-detail-kind--${kindClass}">${escapeArrangementHtml(kindLabel)}</span><time datetime="${escapeArrangementHtml(entry.date)}">${escapeArrangementHtml(formatArrangementDate(entry.date))}</time></div><h2 id="agendaEntryDetailTitle">${escapeArrangementHtml(title)}</h2><div class="arrangement-entry-detail-meta"><div class="arrangement-entry-detail-meta-item"><span>Tid</span><strong>${escapeArrangementHtml(time)}</strong></div>${entry.responsible ? `<div class="arrangement-entry-detail-meta-item"><span>Ansvarig</span><strong>${escapeArrangementHtml(entry.responsible)}</strong></div>` : ""}${entry.leaders_only ? '<span class="arrangement-entry-detail-audience">Endast ledare</span>' : ""}</div><div class="arrangement-entry-detail-departments" aria-label="Berörda avdelningar">${departmentTags}</div><div class="arrangement-entry-detail-content">${additionalDetails}${entry.notes ? `<section class="arrangement-entry-detail-notes"><h3>Anteckningar</h3><p class="arrangement-entry-detail-text">${escapeArrangementHtml(entry.notes)}</p></section>` : ""}</div></div>`;
+    document.getElementById("agendaEntryDetailBody").innerHTML = `<div class="arrangement-entry-detail"><div class="arrangement-entry-detail-topline"><span class="arrangement-entry-detail-kind arrangement-entry-detail-kind--${kindClass}">${escapeArrangementHtml(kindLabel)}</span><time datetime="${escapeArrangementHtml(entry.date)}">${escapeArrangementHtml(formatArrangementDate(entry.date))}</time></div><h2 id="agendaEntryDetailTitle">${escapeArrangementHtml(title)}</h2><div class="arrangement-entry-detail-meta"><div class="arrangement-entry-detail-meta-item"><span>Tid</span><strong>${escapeArrangementHtml(time)}</strong></div><div class="arrangement-entry-detail-meta-item"><span>Deltagare · ${participantSource}</span><strong>${escapeArrangementHtml(participantSummary)}</strong></div>${entry.responsible ? `<div class="arrangement-entry-detail-meta-item"><span>Ansvarig</span><strong>${escapeArrangementHtml(entry.responsible)}</strong></div>` : ""}${entry.leaders_only ? '<span class="arrangement-entry-detail-audience">Endast ledare</span>' : ""}</div><div class="arrangement-entry-detail-departments" aria-label="Berörda avdelningar">${departmentTags}</div><div class="arrangement-entry-detail-content">${additionalDetails}${entry.notes ? `<section class="arrangement-entry-detail-notes"><h3>Anteckningar</h3><p class="arrangement-entry-detail-text">${escapeArrangementHtml(entry.notes)}</p></section>` : ""}</div></div>`;
     agendaEntryDetailItem = item;
     agendaEntryDetailEntry = entry;
     agendaEntryDetailTrigger = trigger;
@@ -1660,23 +1663,25 @@ function renderAgendaEditor() {
     arrangementAgendaEmpty.classList.toggle("hidden", draftAgenda.length > 0);
 }
 
-function renderMealParticipantEditor(arrangement, entry) {
+function renderAgendaParticipantEditor(arrangement, entry) {
     const inherited = window.GTScoutParticipants.resolve(arrangement, entry.date);
     const effective = window.GTScoutParticipants.resolve(arrangement, entry.date, entry);
     const own = Boolean(window.GTScoutParticipants.normalizeOverride(entry.participants_override, arrangement.departments));
-    return `<fieldset class="meal-participants-editor"><legend>Deltagare</legend><div class="meal-participants-modes"><label><input type="radio" name="mealParticipantMode" value="day"${own ? "" : " checked"}>Använd dagens antal</label><label><input type="radio" name="mealParticipantMode" value="own"${own ? " checked" : ""}>Eget antal för måltiden</label></div><p data-meal-participant-summary>${escapeArrangementHtml(getParticipantSummary(arrangement.departments, effective.participants, true))}</p><div data-meal-participant-fields${own ? "" : " class=\"hidden\""}>${renderParticipantTable(arrangement.departments, entry.participants_override, true, inherited.participants)}</div><button class="btn-secondary" type="button" data-reset-meal-participants>Återställ till dagens antal</button></fieldset>`;
+    const label = entry.kind === "meal" ? "måltiden" : entry.kind === "activity" ? "aktiviteten" : entry.kind === "campfire" ? "lägerbålet" : "programpunkten";
+    const scopeNote = entry.kind === "meal" ? "" : `<small>Tomma fält ärver dagens antal för alla arrangemangets avdelningar och funktionärer, även när färre deltar. Ange 0 för dem som inte deltar.</small>`;
+    return `<fieldset class="agenda-participants-editor"><legend>Deltagare</legend><div class="agenda-participants-modes"><label><input type="radio" name="agendaParticipantMode" value="day"${own ? "" : " checked"}>Använd dagens antal</label><label><input type="radio" name="agendaParticipantMode" value="own"${own ? " checked" : ""}>Eget antal för ${label}</label></div>${scopeNote}<p data-agenda-participant-summary>${escapeArrangementHtml(getParticipantSummary(arrangement.departments, effective.participants, true))}</p><div data-agenda-participant-fields${own ? "" : " class=\"hidden\""}>${renderParticipantTable(arrangement.departments, entry.participants_override, true, inherited.participants)}</div><button class="btn-secondary" type="button" data-reset-agenda-participants>Återställ till dagens antal</button></fieldset>`;
 }
 
-function updateMealParticipantEditor(arrangement) {
+function updateAgendaParticipantEditor(arrangement) {
     const entry = readAgendaEntryDialog();
-    const container = agendaEntryDialogFields.querySelector("[data-meal-participant-fields]");
+    const container = agendaEntryDialogFields.querySelector("[data-agenda-participant-fields]");
     if (!container) return;
-    const own = agendaEntryDialogFields.querySelector('[name="mealParticipantMode"]:checked')?.value === "own";
+    const own = agendaEntryDialogFields.querySelector('[name="agendaParticipantMode"]:checked')?.value === "own";
     container.classList.toggle("hidden", !own);
     const inherited = window.GTScoutParticipants.resolve(arrangement, entry.date);
     updateParticipantInputTotals(container, arrangement.departments, inherited.participants);
     const effective = window.GTScoutParticipants.resolve(arrangement, entry.date, entry);
-    agendaEntryDialogFields.querySelector("[data-meal-participant-summary]").textContent = getParticipantSummary(arrangement.departments, effective.participants, true);
+    agendaEntryDialogFields.querySelector("[data-agenda-participant-summary]").textContent = getParticipantSummary(arrangement.departments, effective.participants, true);
 }
 
 function renderAgendaEntryDialog(arrangement, entry, focusField = "title") {
@@ -1700,7 +1705,7 @@ function renderAgendaEntryDialog(arrangement, entry, focusField = "title") {
     addCampfireFields(agendaEntryDialogFields, entry);
     agendaEntryDialogFields.append(createAgendaMaterialsField(entry.materials));
     appendAgendaLeadersOnlyField(agendaEntryDialogFields, entry);
-    if (entry.kind === "meal") agendaEntryDialogFields.insertAdjacentHTML("beforeend", renderMealParticipantEditor(arrangement, entry));
+    agendaEntryDialogFields.insertAdjacentHTML("beforeend", renderAgendaParticipantEditor(arrangement, entry));
     const startTimeInput = agendaEntryDialogFields.querySelector('[data-agenda-field="time"]');
     if (startTimeInput) startTimeInput.dataset.previousValue = startTimeInput.value;
     const entryLabel = entry.kind === "meal" ? "måltid" : "programpunkt";
@@ -1738,8 +1743,8 @@ function readAgendaEntryDialog() {
         recipe_ids: recipeIds,
         campfire_items: kind === "campfire" ? readCampfireItems(agendaEntryDialogFields.querySelector(".agenda-campfire-picker")) : [],
         recipe_aliases: readMealRecipeAliases(agendaEntryDialogFields.querySelector(".agenda-recipe-picker"), recipeIds),
-        participants_override: kind === "meal" && agendaEntryDialogFields.querySelector('[name="mealParticipantMode"]:checked')?.value === "own"
-            ? readParticipantInputs(agendaEntryDialogFields.querySelector("[data-meal-participant-fields]")) : null,
+        participants_override: agendaEntryDialogFields.querySelector('[name="agendaParticipantMode"]:checked')?.value === "own"
+            ? readParticipantInputs(agendaEntryDialogFields.querySelector("[data-agenda-participant-fields]")) : null,
         shared,
         departments: shared ? [] : selectedScopeDepartments,
         excluded_departments: shared ? activeDepartments.filter(department => !selectedScopeDepartments.includes(department)) : [],
@@ -1775,7 +1780,7 @@ function readAgendaFromDom() {
             recipe_ids: recipeIds,
             campfire_items: kind === "campfire" ? readCampfireItems(row.querySelector(".agenda-campfire-picker")) : [],
             recipe_aliases: readMealRecipeAliases(row.querySelector(".agenda-recipe-picker"), recipeIds),
-            participants_override: kind === "meal" ? existingEntry?.participants_override || null : null,
+            participants_override: existingEntry?.participants_override || null,
             shared,
             departments: shared ? [] : selectedScopeDepartments,
             excluded_departments: shared ? activeDepartments.filter(department => !selectedScopeDepartments.includes(department)) : [],
@@ -3246,8 +3251,8 @@ agendaEntryDialogFields.addEventListener("change", event => {
     if (changeCampfireSelection(event)) return;
     const entry = readAgendaEntryDialog();
     const field = event.target.dataset.agendaField;
-    if (event.target.name === "mealParticipantMode") {
-        updateMealParticipantEditor(arrangement);
+    if (event.target.name === "agendaParticipantMode") {
+        updateAgendaParticipantEditor(arrangement);
         return;
     }
     if (field === "kind") {
@@ -3264,8 +3269,8 @@ agendaEntryDialogFields.addEventListener("change", event => {
             : entry.source_type === "activity" ? activities.find(activity => String(activity.id) === entry.source_id) : null;
         if (source) entry.title = source.namn || "";
         renderAgendaEntryDialog(arrangement, entry, "source");
-    } else if (field === "date" && entry.kind === "meal") {
-        agendaEntryDialogFields.querySelector(".meal-participants-editor").outerHTML = renderMealParticipantEditor(arrangement, entry);
+    } else if (field === "date") {
+        agendaEntryDialogFields.querySelector(".agenda-participants-editor").outerHTML = renderAgendaParticipantEditor(arrangement, entry);
     } else if (event.target.matches(".agenda-recipe-target")) {
         updateMealRecipePicker(agendaEntryDialogFields.querySelector(".agenda-recipe-picker"));
     }
@@ -3280,17 +3285,17 @@ agendaEntryDialogFields.addEventListener("input", event => {
     }
     if (event.target.matches("[data-participant-field]")) {
         const arrangement = arrangements.find(item => item.id === activeAgendaArrangementId);
-        if (arrangement) updateMealParticipantEditor(arrangement);
+        if (arrangement) updateAgendaParticipantEditor(arrangement);
     }
 });
 agendaEntryDialogFields.addEventListener("keydown", event => campfirePicker.keydown(event));
 agendaEntryDialogFields.addEventListener("click", event => {
     if (handleCampfireAction(event)) return;
-    if (!event.target.closest("[data-reset-meal-participants]")) return;
-    agendaEntryDialogFields.querySelectorAll("[data-meal-participant-fields] input").forEach(input => { input.value = ""; });
-    agendaEntryDialogFields.querySelector('[name="mealParticipantMode"][value="day"]').checked = true;
+    if (!event.target.closest("[data-reset-agenda-participants]")) return;
+    agendaEntryDialogFields.querySelectorAll("[data-agenda-participant-fields] input").forEach(input => { input.value = ""; });
+    agendaEntryDialogFields.querySelector('[name="agendaParticipantMode"][value="day"]').checked = true;
     const arrangement = arrangements.find(item => item.id === activeAgendaArrangementId);
-    if (arrangement) updateMealParticipantEditor(arrangement);
+    if (arrangement) updateAgendaParticipantEditor(arrangement);
 });
 
 agendaEntryDialogFields.addEventListener("click", event => {

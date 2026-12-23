@@ -835,6 +835,29 @@ test("arrangement import rejects unsupported contents rather than silently dropp
     assert.match(app.elements.Status.textContent, /okända fältet future_field/);
 });
 
+test("arrangement import preserves participant overrides on non-meal agenda entries", async () => {
+    const data = fixture();
+    const counts = { departments: { "Spårare": { scouts: 0, leaders: 2, parents: null } }, officials: null };
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01",
+        status: "planned", share_token: null,
+        data: { id: "original", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned",
+            departments: ["Spårare"], agenda: ["activity", "program", "campfire"].map((kind, index) => ({
+                id: `entry-${index}`, date: "2026-06-01", title: kind, kind, participants_override: structuredClone(counts)
+            })) }
+    });
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Arrangemang");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    const copy = app.requests[0].args.items.arrangemang[0].data;
+    assert.deepEqual(copy.agenda.map(entry => entry.participants_override), [counts, counts, counts]);
+    const restored = normalizeArrangement(copy);
+    assert.deepEqual(Array.from(restored.agenda, entry => entry.participants_override.departments["Spårare"].scouts), [0, 0, 0]);
+});
+
 test("arrangement preserves long notes and records detached materials and legacy tents", async () => {
     const data = fixture();
     const notes = "A".repeat(2000);

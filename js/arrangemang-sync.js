@@ -58,7 +58,7 @@
                 time: String(entry.time || ""),
                 end_time: String(entry.end_time || ""),
                 kind,
-                participants_override: kind === "meal" ? window.GTScoutParticipants.normalizeOverride(entry.participants_override, departments) : null,
+                participants_override: window.GTScoutParticipants.normalizeOverride(entry.participants_override, departments),
                 leaders_only: kind !== "meal" && Boolean(entry.leaders_only),
                 meal_type: kind === "meal" ? String(entry.meal_type || "") : "",
                 source_type: ["recipe", "activity"].includes(entry.source_type) ? entry.source_type : "",

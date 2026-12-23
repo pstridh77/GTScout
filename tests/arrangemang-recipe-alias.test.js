@@ -307,6 +307,7 @@ test("arrangement schedule print uses aliases and falls back to cookbook names",
     const start = source.indexOf("    function getRecipeNames(entry, recipes)");
     const end = source.indexOf("    function renderAgendaDays", start);
     const context = vm.createContext({
+        window: {},
         escapeHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
         })[character]),
@@ -351,6 +352,7 @@ test("campfire print preserves order and uses saved titles when songs are missin
     const start = source.indexOf("    function getRecipeNames(entry, recipes)");
     const end = source.indexOf("    function renderAgendaDays", start);
     const context = vm.createContext({
+        window: {},
         escapeHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
         })[character]),

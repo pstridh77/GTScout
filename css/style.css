@@ -507,8 +507,8 @@ body {
 .participant-day > button { margin-top: 10px; }
 .participant-days-group { min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid #d7e1eb; }
 .participant-days-group[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
-.meal-participants-editor { grid-column: 1 / -1; min-width: 0; padding: 12px 0; border-top: 1px solid #d7e1eb; }
-.meal-participants-modes { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
+.agenda-participants-editor { grid-column: 1 / -1; min-width: 0; padding: 12px 0; border-top: 1px solid #d7e1eb; }
+.agenda-participants-modes { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
 .arrangement-participants-overview .arrangement-section-summary { flex-wrap: wrap; }
 .arrangement-participants-overview .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
 .arrangement-department-options { display: flex; flex-wrap: wrap; gap: 7px; }

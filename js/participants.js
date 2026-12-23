@@ -44,10 +44,10 @@
         return result;
     }
 
-    function resolve(arrangement, date, meal = null, base = arrangement.participants) {
+    function resolve(arrangement, date, entry = null, base = arrangement.participants) {
         const departments = arrangement.departments || [];
         const day = normalizeOverride(arrangement.participant_days?.[date], departments);
-        const override = normalizeOverride(meal?.participants_override, departments);
+        const override = normalizeOverride(entry?.participants_override, departments);
         const participants = {
             departments: Object.fromEntries(departments.map(department => {
                 const row = {};
@@ -61,7 +61,8 @@
             })),
             officials: override?.officials ?? day?.officials ?? base?.officials ?? null
         };
-        return { participants, totals: totals(departments, participants), source: override ? "meal" : day ? "day" : "arrangement" };
+        const source = override ? (entry?.kind === "meal" ? "meal" : "entry") : day ? "day" : "arrangement";
+        return { participants, totals: totals(departments, participants), source };
     }
 
     window.GTScoutParticipants = { normalizeOverride, totals, resolve };

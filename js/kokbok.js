@@ -679,7 +679,7 @@ if (isKitchenPrintPreview) {
     });
 } else if (isShoppingListView) {
     const script = document.createElement("script");
-    script.src = "js/arrangemang-sync.js";
+    script.src = "js/arrangemang-sync.js?v=agenda-participants-1";
     script.onload = () => window.GTScoutArrangements.init({ onChange(items) {
         shoppingArrangement = items.find(item => item.id === shoppingArrangementId) || null;
         if (isKitchenPacketView) renderKitchenPacket();

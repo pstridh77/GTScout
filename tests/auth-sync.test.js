@@ -1100,6 +1100,121 @@ test("participant overrides inherit by field from arrangement to day to meal and
     assert.equal(resolve(reopened.window.GTScoutArrangements.getAll()[0], "2026-10-10").totals.total, 45);
 });
 
+for (const signedIn of [false, true]) {
+    test(`all agenda kinds retain participant overrides ${signedIn ? "in database writes" : "locally"} and after reload`, async () => {
+        const backend = createBackend(signedIn ? leaderSession : null);
+        const page = createPage(backend);
+        await page.auth.init();
+        await page.runTimers();
+        page.load("arrangemang-sync.js");
+        const item = {
+            id: "agenda-counts", title: "Läger", start_date: "2026-10-10",
+            departments: ["Spårare", "Rover"],
+            participants: { departments: { "Spårare": { scouts: 12, leaders: 2, parents: 0 }, Rover: { scouts: 5, leaders: 1, parents: 0 } }, officials: 1 },
+            participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 8 } } } },
+            agenda: ["activity", "program", "campfire", "meal"].map((kind, index) => ({
+                id: kind, kind, date: "2026-10-10", title: kind,
+                shared: false, departments: ["Spårare"],
+                participants_override: { departments: { "Spårare": { scouts: index === 0 ? 0 : 3 } } }
+            }))
+        };
+        await page.window.GTScoutArrangements.save(item);
+        const saved = page.window.GTScoutArrangements.getAll()[0];
+        const resolve = page.window.GTScoutParticipants.resolve;
+        assert.deepEqual(saved.agenda.map(entry => resolve(saved, entry.date, entry).totals.total), [9, 12, 12, 12]);
+        assert.deepEqual(saved.agenda.map(entry => resolve(saved, entry.date, entry).source), ["entry", "entry", "entry", "meal"]);
+        if (signedIn) {
+            const write = backend.requests.find(request => request.table === "arrangemang" && request.operation === "upsert");
+            assert.equal(write.rows.data.agenda[0].participants_override.departments["Spårare"].scouts, 0);
+        }
+        saved.agenda[0].participants_override.departments["Spårare"].scouts = 99;
+        assert.equal(page.window.GTScoutArrangements.getAll()[0].agenda[0].participants_override.departments["Spårare"].scouts, 0);
+        const reopened = createPage(createBackend(null), page.storage);
+        reopened.load("arrangemang-sync.js");
+        reopened.window.GTScoutArrangements.init({ onChange() {} });
+        const restored = reopened.window.GTScoutArrangements.getAll()[0];
+        assert.deepEqual(Array.from(restored.agenda, entry => entry.participants_override.departments["Spårare"].scouts), [0, 3, 3, 3]);
+        restored.agenda[0].participants_override = null;
+        assert.equal(resolve(restored, "2026-10-10", restored.agenda[0]).totals.total, 17);
+    });
+}
+
+test("agenda participant editor supports all kinds and inherits every department", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const context = vm.createContext({
+        escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character])
+    });
+    loadParticipantHelpers(context);
+    vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function readParticipantInputs(")), context);
+    vm.runInContext(source.slice(source.indexOf("function renderAgendaParticipantEditor("), source.indexOf("function updateAgendaParticipantEditor(")), context);
+    const arrangement = {
+        departments: ["Spårare", "Rover"],
+        participants: { departments: { "Spårare": { scouts: 10, leaders: 2, parents: 0 }, Rover: { scouts: 5, leaders: 1, parents: 0 } }, officials: 0 },
+        participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 6 } } } }
+    };
+    for (const [kind, label] of [["meal", "måltiden"], ["activity", "aktiviteten"], ["program", "programpunkten"], ["campfire", "lägerbålet"]]) {
+        const entry = { kind, date: "2026-10-10", shared: false, departments: ["Spårare"], participants_override: { departments: { "Spårare": { scouts: 0 } } } };
+        const html = context.renderAgendaParticipantEditor(arrangement, entry);
+        assert.match(html, new RegExp(`Eget antal för ${label}`));
+        assert.match(html, /8 deltagare/);
+        assert.match(html, /name="agendaParticipantMode" value="own" checked/);
+        assert.match(html, /value="0" placeholder="6"/);
+        assert.match(html, /Återställ till dagens antal/);
+        if (kind !== "meal") assert.match(html, /alla arrangemangets avdelningar/);
+    }
+});
+
+test("the arrangement editor preserves existing participant overrides for every agenda kind", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const kinds = ["activity", "program", "campfire", "meal"];
+    const counts = { departments: { "Spårare": { scouts: 0 } } };
+    const rows = kinds.map(kind => ({
+        dataset: { agendaId: kind },
+        querySelector(selector) {
+            if (selector === '[data-agenda-field="kind"]') return { value: kind };
+            if (selector === '[data-agenda-field="title"]') return { value: kind };
+            return null;
+        },
+        querySelectorAll: () => []
+    }));
+    const context = vm.createContext({
+        arrangementAgendaList: { querySelectorAll: () => rows },
+        draftAgenda: kinds.map(kind => ({ id: kind, participants_override: counts })),
+        getSelectedArrangementDepartments: () => ["Spårare"],
+        readCampfireItems: () => [],
+        readMealRecipeAliases: () => ({}),
+        parseAgendaMaterials: () => []
+    });
+    vm.runInContext(source.slice(source.indexOf("function readAgendaFromDom("), source.indexOf("function syncDraftAgenda(")), context);
+    for (const entry of context.readAgendaFromDom()) assert.equal(entry.participants_override, counts);
+});
+
+test("read-only agenda details show the resolved participant count and its source", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const body = {};
+    const context = vm.createContext({
+        document: { getElementById: id => id === "agendaEntryDetailBody" ? body : { focus() {} } },
+        agendaEntryDetailModal: { classList: { remove() {} } },
+        activities: [{ id: "a", namn: "Hajk" }], recipes: [], departments: ["Spårare"],
+        formatArrangementDate: value => value,
+        escapeArrangementHtml: value => String(value ?? ""),
+        getMealRecipeIds: () => [],
+        getMealRecipeName: () => "",
+        campfireSongs: [], campfireCatalogState: "loaded"
+    });
+    loadParticipantHelpers(context);
+    vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function renderParticipantTable(")), context);
+    vm.runInContext(source.slice(source.indexOf("function showReadonlyAgendaEntryDetail("), source.indexOf("function renderArrangements(")), context);
+    const arrangement = { departments: ["Spårare"], participants: { departments: { "Spårare": { scouts: 5, leaders: 0, parents: 0 } }, officials: 0 } };
+    const entry = { kind: "activity", source_id: "a", title: "Hajk", date: "2026-10-10", participants_override: { departments: { "Spårare": { scouts: 0 } } } };
+    context.showReadonlyAgendaEntryDetail(arrangement, entry, null);
+    assert.match(body.innerHTML, /Deltagare · Eget antal<\/span><strong>0 deltagare/);
+    context.showReadonlyAgendaEntryDetail(arrangement, { ...entry, participants_override: null }, null);
+    assert.match(body.innerHTML, /Deltagare · Arrangemangets antal<\/span><strong>5 deltagare/);
+});
+
 test("participant overview days show only differences while the dialog retains all days", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getParticipantTotals(");

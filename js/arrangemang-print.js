@@ -117,7 +117,9 @@
             ? `<p>Sånger: ${campfireItems.map(item => escapeHtml(songs.find(song => song.id === item.id)?.titel || item.title)).join(", ")}</p>` : "";
         const materials = Array.isArray(entry.materials) && entry.materials.length
             ? `<p>Material: ${entry.materials.map(escapeHtml).join(", ")}</p>` : "";
-        return `<article class="agenda-entry"><div class="agenda-time">${time}</div><div><h3>${escapeHtml(entry.title || kindNames[entry.kind] || "Programpunkt")}</h3><p class="agenda-meta">${escapeHtml(kindNames[entry.kind] || "Programpunkt")}${targetDepartments.length ? ` · ${targetDepartments.map(escapeHtml).join(", ")}` : ""}${entry.responsible ? ` · Ansvarig: ${escapeHtml(entry.responsible)}` : ""}${entry.leaders_only ? " · Endast ledare" : ""}</p>${recipeText}${campfireText}${entry.notes ? `<p>${escapeHtml(entry.notes)}</p>` : ""}${materials}</div></article>`;
+        const totals = window.GTScoutParticipants?.resolve(arrangement, entry.date, entry).totals;
+        const participantText = totals?.hasCounts ? ` · ${totals.total} deltagare${totals.complete ? "" : " (preliminärt)"}` : "";
+        return `<article class="agenda-entry"><div class="agenda-time">${time}</div><div><h3>${escapeHtml(entry.title || kindNames[entry.kind] || "Programpunkt")}</h3><p class="agenda-meta">${escapeHtml(kindNames[entry.kind] || "Programpunkt")}${targetDepartments.length ? ` · ${targetDepartments.map(escapeHtml).join(", ")}` : ""}${participantText}${entry.responsible ? ` · Ansvarig: ${escapeHtml(entry.responsible)}` : ""}${entry.leaders_only ? " · Endast ledare" : ""}</p>${recipeText}${campfireText}${entry.notes ? `<p>${escapeHtml(entry.notes)}</p>` : ""}${materials}</div></article>`;
     }
 
     function renderAgendaDays(arrangement, recipes, songs) {
