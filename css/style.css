@@ -446,9 +446,11 @@ body {
 @media (max-width: 760px) { .arrangement-equipment-add { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-add label:first-child, .arrangement-equipment-add [data-equipment-status] { grid-column: 1 / -1; } .arrangement-equipment-edit-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-edit-form label:first-child, .arrangement-equipment-edit-form [data-equipment-status] { grid-column: 1 / -1; } }
 #arrangementNotesModal { z-index: 3100; }
 #arrangementCoordinatesModal { z-index: 3100; }
-.arrangement-notes-dialog-content { box-sizing: border-box; max-height: calc(100vh - 24px); overflow-y: auto; }
+.modal-content.arrangement-notes-dialog-content { box-sizing: border-box; width: min(800px, calc(100vw - 32px)); max-width: 800px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.arrangement-notes-dialog-content h2 { padding-right: 28px; overflow-wrap: anywhere; }
+.arrangement-notes-dialog-content .modal-field { overflow-wrap: anywhere; }
 .arrangement-notes-dialog-content .modal-field textarea { min-height: 160px; resize: vertical; }
-.arrangement-notes-dialog-actions { gap: 10px; }
+.arrangement-notes-dialog-actions { flex-wrap: wrap; gap: 10px; }
 .arrangement-responsibilities-overview { display: block; margin: 0; }
 .arrangement-responsibilities-summary { display: block; min-width: 0; margin: 0; }
 .arrangement-responsibility-add { min-height: 32px; margin: 4px 6px 8px; white-space: nowrap; }
