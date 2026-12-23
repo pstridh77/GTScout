@@ -959,7 +959,8 @@ test("kitchen recipe packets scale repeated recipes to each meal's participant c
     const end = source.indexOf("function renderIngredientEditor(", start);
     const elements = {
         kitchenStatus: { textContent: "" },
-        kitchenRecipePages: { innerHTML: "", replaceChildren() { this.innerHTML = ""; } }
+        kitchenRecipePages: { innerHTML: "", replaceChildren() { this.innerHTML = ""; } },
+        printKitchenBtn: { disabled: true }
     };
     const recipe = {
         id: "porridge", namn: "Havregröt", portioner: 4,
@@ -969,6 +970,7 @@ test("kitchen recipe packets scale repeated recipes to each meal's participant c
     const context = vm.createContext({
         RECIPE_SCALE_OPTIONS: [4, 10, 25, 50, 100],
         isKitchenPacketView: true,
+        isKitchenPrintPreview: false,
         recipes: [recipe],
         shoppingArrangement: {
             title: "Hösthajk",

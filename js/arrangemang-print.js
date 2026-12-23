@@ -91,8 +91,10 @@
     function renderResponsibilities(arrangement) {
         const rows = (arrangement.responsibilities || []).map(entry => {
             const title = [entry.role, entry.person].filter(Boolean).map(escapeHtml).join(" · ");
-            const details = [entry.role_description, entry.description].filter(Boolean).map(escapeHtml).join(" — ");
-            return `<li><strong>${title || "Ansvarig"}</strong>${details ? `<small>${details}</small>` : ""}</li>`;
+            const roleDescription = String(entry.role_description || "").trim();
+            const description = String(entry.description || "").trim();
+            const details = [roleDescription, description !== roleDescription ? description : ""].filter(Boolean).map(escapeHtml).join(" — ");
+            return `<strong>${title || "Ansvarig"}</strong>${details ? ` <small>— ${details}</small>` : ""}`;
         });
         return `<section><h2>Ansvariga och roller</h2>${renderList(rows, "Inga ansvariga angivna.")}</section>`;
     }
@@ -350,7 +352,9 @@
     }
 
     function openDocument(item, mode, recipes = [], activities = [], songs = []) {
-        const title = mode === "overview" ? `${item.title} - schemaöversikt` : `${item.title} - planering och packning`;
+        const title = mode === "overview" ? `${item.title} - schemaöversikt`
+            : mode === "kitchen" ? `${item.title} - recept till köket`
+            : `${item.title} - planering och packning`;
         const overviewDates = mode === "overview" ? getOverviewDates(item) : [];
         const selectedDates = new Set(overviewDates);
         document.getElementById("arrangementPrintPreview")?.remove();
@@ -380,16 +384,34 @@
         preview.append(frame);
         document.body.append(preview);
         document.body.classList.add("arrangement-print-preview-open");
-        frame.addEventListener("load", () => { preview.querySelector("[data-print-preview]").disabled = false; });
-        renderFrame();
+        const printButton = preview.querySelector("[data-print-preview]");
+        const handleKitchenState = event => {
+            if (event.source !== frame.contentWindow || event.origin !== window.location.origin || event.data?.type !== "gtscout-kitchen-print-state") return;
+            printButton.disabled = !event.data.ready;
+        };
+        if (mode === "kitchen") {
+            window.addEventListener("message", handleKitchenState);
+            frame.addEventListener("load", () => {
+                frame.contentWindow.postMessage({ type: "gtscout-kitchen-print-arrangement", arrangement: item }, window.location.origin === "null" ? "*" : window.location.origin);
+            });
+            const url = new URL("kokbok.html", window.location.href);
+            url.searchParams.set("shopping", item.id);
+            url.searchParams.set("kitchen", "1");
+            url.searchParams.set("printPreview", "1");
+            frame.src = url.href;
+        } else {
+            frame.addEventListener("load", () => { printButton.disabled = false; });
+            renderFrame();
+        }
         const close = () => {
             preview.remove();
             document.body.classList.remove("arrangement-print-preview-open");
             document.removeEventListener("keydown", handleEscape);
+            window.removeEventListener("message", handleKitchenState);
         };
         const handleEscape = event => { if (event.key === "Escape") close(); };
         preview.querySelector("[data-close-print-preview]").addEventListener("click", close);
-        preview.querySelector("[data-print-preview]").addEventListener("click", () => frame.contentWindow.print());
+        printButton.addEventListener("click", () => frame.contentWindow.print());
         if (mode === "overview") {
             const dayInputs = [...preview.querySelectorAll("[data-print-date]")];
             const updateDaySelection = () => {

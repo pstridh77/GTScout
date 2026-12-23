@@ -327,6 +327,25 @@ test("arrangement schedule print uses aliases and falls back to cookbook names",
     assert.match(context.renderAgendaEntry({ ...entry, recipe_aliases: {} }, arrangement, [recipe]), /Recept: Pasta och köttfärssås/);
 });
 
+test("arrangement print renders each responsibility and unique description once", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({});
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function formatDate")), context);
+    vm.runInContext(source.slice(source.indexOf("    function renderList"), source.indexOf("    function renderSummary")), context);
+    vm.runInContext(source.slice(source.indexOf("    function renderResponsibilities"), source.indexOf("    function getRecipeNames")), context);
+
+    const html = context.renderResponsibilities({ responsibilities: [
+        { role: "Lägerchef", person: "Patrik", role_description: " Leder lägret ", description: "Leder lägret" },
+        { role: "Matansvarig", person: "Kajsa", role_description: "Planerar mat", description: "Beställer <varor>" },
+        { person: "Kim" }
+    ] });
+    assert.equal((html.match(/<li>/g) || []).length, 3);
+    assert.match(html, /<li><strong>Lägerchef · Patrik<\/strong> <small>— Leder lägret<\/small><\/li>/);
+    assert.match(html, /<li><strong>Matansvarig · Kajsa<\/strong> <small>— Planerar mat — Beställer &lt;varor&gt;<\/small><\/li>/);
+    assert.match(html, /<li><strong>Kim<\/strong><\/li>/);
+    assert.match(context.renderResponsibilities({ responsibilities: [] }), /Inga ansvariga angivna\./);
+});
+
 test("campfire print preserves order and uses saved titles when songs are missing", () => {
     const source = readScript("arrangemang-print.js");
     const start = source.indexOf("    function getRecipeNames(entry, recipes)");

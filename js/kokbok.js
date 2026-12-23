@@ -17,6 +17,7 @@ const sharedRecipeIdFromUrl = recipeUrlParams.get("recipe");
 const shoppingArrangementId = recipeUrlParams.get("shopping");
 const isShoppingListView = Boolean(shoppingArrangementId);
 const isKitchenPacketView = isShoppingListView && recipeUrlParams.get("kitchen") === "1";
+const isKitchenPrintPreview = isKitchenPacketView && recipeUrlParams.get("printPreview") === "1" && window.parent !== window;
 let shoppingArrangement = null;
 let shoppingServings = null;
 let useUniformShoppingCount = false;
@@ -27,6 +28,10 @@ if (isShoppingListView) {
     document.getElementById("kitchenView").classList.toggle("hidden", !isKitchenPacketView);
     if (isKitchenPacketView) {
         document.body.classList.add("kitchen-packet-view");
+        if (isKitchenPrintPreview) document.body.classList.add("kitchen-print-preview");
+        const pageStyle = document.createElement("style");
+        pageStyle.textContent = "@page { size: A4 portrait; }";
+        document.head.append(pageStyle);
         document.title = "Kökets recept - GTScout";
     } else {
         document.title = "Inköpslista - GTScout";
@@ -375,13 +380,19 @@ function renderKitchenPacket() {
     if (!isKitchenPacketView) return;
     const status = document.getElementById("kitchenStatus");
     const pages = document.getElementById("kitchenRecipePages");
-    if (!shoppingArrangement) {
+    const setReady = ready => {
+        document.getElementById("printKitchenBtn").disabled = !ready;
+        if (isKitchenPrintPreview) window.parent.postMessage({ type: "gtscout-kitchen-print-state", ready }, window.location.origin === "null" ? "*" : window.location.origin);
+    };
+    if (!shoppingArrangement || window.GTScoutAuth?.getState().loading) {
+        setReady(false);
         status.textContent = window.GTScoutAuth?.getState().loading ? "Kontrollerar inloggning..." : "Arrangemanget hämtas eller är inte tillgängligt.";
         pages.replaceChildren();
         return;
     }
     const syncState = window.GTScoutCookbook.getSyncState();
     if (syncState.loading) {
+        setReady(false);
         status.textContent = "Hämtar recept...";
         pages.replaceChildren();
         return;
@@ -410,6 +421,7 @@ function renderKitchenPacket() {
     });
     if (syncState.error) cards.unshift(`<p class="kitchen-warning">Recept kunde inte hämtas från databasen. Tillgängliga lokala recept visas.</p>`);
     pages.innerHTML = cards.length ? cards.join("") : `<p>Inga måltider är planerade.</p>`;
+    setReady(true);
 }
 
 function renderIngredientEditor(rows) {
@@ -634,7 +646,9 @@ recipeGrid.addEventListener("click", event => {
 });
 collapseAllRecipeButtons.forEach(button => button.addEventListener("click", toggleAllRecipeGroups));
 document.getElementById("printShoppingBtn").addEventListener("click", () => window.print());
-document.getElementById("printKitchenBtn").addEventListener("click", () => window.print());
+document.getElementById("printKitchenBtn").addEventListener("click", () => {
+    if (shoppingArrangement) window.GTScoutArrangementPrint.openDocument(shoppingArrangement, "kitchen");
+});
 document.getElementById("shoppingBreakdown").addEventListener("change", renderShoppingList);
 document.getElementById("shoppingServings").addEventListener("change", event => {
     if (!event.target.reportValidity()) return;
@@ -656,7 +670,14 @@ document.getElementById("shoppingIngredients").addEventListener("change", event 
     if (event.target.checked) checkedShoppingItems.add(key);
     else checkedShoppingItems.delete(key);
 });
-if (isShoppingListView) {
+if (isKitchenPrintPreview) {
+    window.addEventListener("message", event => {
+        if (event.source !== window.parent || event.origin !== window.location.origin || event.data?.type !== "gtscout-kitchen-print-arrangement") return;
+        if (event.data.arrangement?.id !== shoppingArrangementId) return;
+        shoppingArrangement = event.data.arrangement;
+        renderKitchenPacket();
+    });
+} else if (isShoppingListView) {
     const script = document.createElement("script");
     script.src = "js/arrangemang-sync.js";
     script.onload = () => window.GTScoutArrangements.init({ onChange(items) {

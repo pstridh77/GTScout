@@ -2670,15 +2670,6 @@ arrangementsGrid.addEventListener("click", event => {
     event.stopPropagation();
     const arrangement = arrangements.find(item => item.id === button.dataset.arrangementId);
     if (!arrangement) return;
-    if (button.dataset.printArrangement === "kitchen") {
-        const url = new URL("kokbok.html", window.location.href);
-        url.searchParams.set("shopping", arrangement.id);
-        url.searchParams.set("kitchen", "1");
-        const shareToken = new URLSearchParams(window.location.search).get("share");
-        if (shareToken) url.searchParams.set("share", shareToken);
-        window.location.assign(url.href);
-        return;
-    }
     const opened = window.GTScoutArrangementPrint?.openDocument(arrangement, button.dataset.printArrangement, recipes, activities, campfireSongs);
     if (!opened) showArrangementToast("Tillåt popup-fönster för att öppna utskriften.", "error");
 });
