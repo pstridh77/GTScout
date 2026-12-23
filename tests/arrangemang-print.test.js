@@ -6,6 +6,24 @@ const vm = require("node:vm");
 
 const readScript = name => fs.readFileSync(path.join(__dirname, "..", "js", name), "utf8");
 
+test("planning print shows arrangement notes once before the schedule, not in packing", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const arrangement = {
+        title: "Läger", notes: "Gemensam <anteckning>",
+        agenda: [{ date: "2027-01-22", kind: "program", title: "Aktivitet", notes: "Programanteckning" }],
+        equipment: { items: [{ scope: "general", name: "Rep" }] }
+    };
+    const html = context.renderPlanningDocument(arrangement, [], [], []);
+    assert.equal((html.match(/Gemensam &lt;anteckning&gt;/g) || []).length, 1);
+    assert.ok(html.indexOf("Gemensam &lt;anteckning&gt;") < html.indexOf('<section class="schedule-section">'));
+    assert.match(html, /Programanteckning/);
+    assert.match(html.slice(html.indexOf('<section class="packing-section')), /Rep/);
+    assert.doesNotMatch(html.slice(html.indexOf('<section class="packing-section')), /Anteckningar|Gemensam &lt;anteckning&gt;/);
+    assert.doesNotMatch(context.renderPlanningDocument({ ...arrangement, notes: "" }, [], [], []), /<h2>Anteckningar<\/h2>/);
+});
+
 test("kitchen preview stays on the arrangement page and prints only after its content is ready", () => {
     const listeners = {};
     const classes = new Set();

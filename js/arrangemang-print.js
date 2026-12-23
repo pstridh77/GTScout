@@ -163,8 +163,7 @@
             return counts.length ? `<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>` : "";
         }).filter(Boolean);
         const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
-        const notes = String(arrangement.notes || "").trim();
-        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2><div class="packing-grid">${materialSections}</div><section><h3>Tält</h3>${renderList(tentRows, "Ingen tältfördelning angiven.")}</section><section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>${notes ? `<section><h3>Anteckningar</h3><p class="notes">${escapeHtml(notes)}</p></section>` : ""}</section>`;
+        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2><div class="packing-grid">${materialSections}</div><section><h3>Tält</h3>${renderList(tentRows, "Ingen tältfördelning angiven.")}</section><section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section></section>`;
     }
 
     function renderPlanningDocument(arrangement, recipes, activities, songs) {
