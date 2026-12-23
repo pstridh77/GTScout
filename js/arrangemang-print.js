@@ -96,7 +96,7 @@
             const details = [roleDescription, description !== roleDescription ? description : ""].filter(Boolean).map(escapeHtml).join(" — ");
             return `<strong>${title || "Ansvarig"}</strong>${details ? ` <small>— ${details}</small>` : ""}`;
         });
-        return `<section><h2>Ansvariga och roller</h2>${renderList(rows, "Inga ansvariga angivna.")}</section>`;
+        return rows.length ? `<section><h2>Ansvariga och roller</h2>${renderList(rows, "Inga ansvariga angivna.")}</section>` : "";
     }
 
     function getRecipeNames(entry, recipes) {
@@ -153,8 +153,11 @@
             });
         });
         const materialSections = [
-            `<section><h3>Gemensamt</h3>${renderList(generalRows, "Inget gemensamt material angivet.")}</section>`,
-            ...departments.map(department => `<section><h3>${escapeHtml(department)}</h3>${renderList(rowsByDepartment.get(department) || [], "Inget avdelningsspecifikt material angivet.")}</section>`)
+            generalRows.length ? `<section><h3>Gemensamt</h3>${renderList(generalRows, "Inget gemensamt material angivet.")}</section>` : "",
+            ...departments.map(department => {
+                const rows = rowsByDepartment.get(department) || [];
+                return rows.length ? `<section><h3>${escapeHtml(department)}</h3>${renderList(rows, "Inget avdelningsspecifikt material angivet.")}</section>` : "";
+            })
         ].join("");
         const tents = equipment.tents_by_department || {};
         const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält"];
@@ -163,11 +166,14 @@
             return counts.length ? `<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>` : "";
         }).filter(Boolean);
         const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
-        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2><div class="packing-grid">${materialSections}</div><section><h3>Tält</h3>${renderList(tentRows, "Ingen tältfördelning angiven.")}</section><section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section></section>`;
+        if (!materialSections && !tentRows.length && !checklist.length) return "";
+        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält</h3>${renderList(tentRows, "Ingen tältfördelning angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
     }
 
     function renderPlanningDocument(arrangement, recipes, activities, songs) {
-        return `${renderSummary(arrangement)}<div class="intro-grid">${renderResponsibilities(arrangement)}${arrangement.notes ? `<section><h2>Anteckningar</h2><p>${escapeHtml(arrangement.notes)}</p></section>` : ""}</div><section class="schedule-section"><h2>Schema</h2>${renderAgendaDays(arrangement, recipes, songs)}</section>${renderPacking(arrangement, activities)}`;
+        const intro = `${renderResponsibilities(arrangement)}${arrangement.notes ? `<section><h2>Anteckningar</h2><p>${escapeHtml(arrangement.notes)}</p></section>` : ""}`;
+        const schedule = (arrangement.agenda || []).length ? `<section class="schedule-section"><h2>Schema</h2>${renderAgendaDays(arrangement, recipes, songs)}</section>` : "";
+        return `${renderSummary(arrangement)}${intro ? `<div class="intro-grid">${intro}</div>` : ""}${schedule}${renderPacking(arrangement, activities)}`;
     }
 
     function getOverviewDates(arrangement) {

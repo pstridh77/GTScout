@@ -343,7 +343,7 @@ test("arrangement print renders each responsibility and unique description once"
     assert.match(html, /<li><strong>Lägerchef · Patrik<\/strong> <small>— Leder lägret<\/small><\/li>/);
     assert.match(html, /<li><strong>Matansvarig · Kajsa<\/strong> <small>— Planerar mat — Beställer &lt;varor&gt;<\/small><\/li>/);
     assert.match(html, /<li><strong>Kim<\/strong><\/li>/);
-    assert.match(context.renderResponsibilities({ responsibilities: [] }), /Inga ansvariga angivna\./);
+    assert.equal(context.renderResponsibilities({ responsibilities: [] }), "");
 });
 
 test("campfire print preserves order and uses saved titles when songs are missing", () => {
