@@ -172,6 +172,7 @@ body {
 .arrangement-card-summary .arrangement-card-description { grid-area: description; min-width: 0; margin: 0; color: #52636a; font-size: .82rem; line-height: 1.35; overflow-wrap: anywhere; }
 .arrangement-card-summary-times { display: none; }
 .arrangement-card[open] > .arrangement-card-summary .arrangement-card-summary-times { display: inline; }
+.arrangement-card:not([open]) > .arrangement-card-summary .arrangement-card-sun { display: none; }
 .arrangement-card-summary .arrangement-card-location { display: flex; grid-area: location; align-items: center; gap: 7px; min-width: 0; margin: 0; color: #52636a; }
 .arrangement-card-location svg { width: 16px; height: 16px; flex: 0 0 16px; color: #4d8275; }
 .arrangement-card-location span { overflow-wrap: anywhere; }
