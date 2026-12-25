@@ -533,13 +533,15 @@ body {
 .arrangement-attendee-row > summary > span { color: #65767b; font-size: .78rem; }
 .arrangement-attendee-row-details { display: grid; grid-template-columns: minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 0 10px 10px; }
 .arrangement-attendee-row-details label, .arrangement-attendance-add-fields label, .arrangement-attendance-search label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .75rem; font-weight: 650; }
-.arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-add-fields textarea, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
 .arrangement-attendee-comment-text { grid-column: 1 / -1; margin: 0; color: #52636a; font-size: .82rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .arrangement-attendee-remove { padding: 6px 9px; border: 1px solid #d8b7b3; border-radius: 4px; background: #fff; color: #8e2020; cursor: pointer; font: inherit; font-size: .76rem; }
 .arrangement-attendance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .arrangement-attendance-add-form { padding-top: 10px; border-top: 1px solid #e2e8e8; }
 .arrangement-attendance-add-form h4 { margin: 0 0 8px; color: #153c4a; font-size: .84rem; }
 .arrangement-attendance-add-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, .45fr) auto; align-items: end; gap: 8px; }
+.arrangement-attendance-add-options { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(130px, .45fr) minmax(0, 1fr); gap: 8px; }
+.arrangement-attendance-add-options textarea { resize: vertical; }
 .arrangement-attendance-search { display: grid; gap: 6px; }
 .arrangement-attendance-search-results { display: flex; flex-wrap: wrap; gap: 6px; }
 .arrangement-attendance-search-result { padding: 6px 9px; border: 1px solid #c8d5d8; border-radius: 4px; background: #f7f9f8; color: #153c4a; cursor: pointer; font: inherit; font-size: .8rem; }
@@ -843,7 +845,7 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     .arrangement-section-heading { align-items: flex-start; flex-direction: column; }
     .arrangement-agenda-entry-grid { grid-template-columns: minmax(0, 1fr); }
     .arrangement-responsibility-grid { grid-template-columns: minmax(0, 1fr); }
-    .arrangement-attendance-add-fields, .arrangement-attendee-row-details, .agenda-attendance-addition { grid-template-columns: minmax(0, 1fr); }
+    .arrangement-attendance-add-fields, .arrangement-attendance-add-options, .arrangement-attendee-row-details, .agenda-attendance-addition { grid-template-columns: minmax(0, 1fr); }
     .agenda-attendance-addition-comment { grid-column: auto; }
     .agenda-entry-title, .agenda-entry-notes { grid-column: auto; }
     .arrangement-card-agenda li { grid-template-columns: 82px minmax(0, 1fr); gap: 6px; }

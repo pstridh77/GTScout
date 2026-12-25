@@ -68,7 +68,9 @@ const collapsedArrangementMeals = new Set();
 const collapsedArrangementChecklist = new Set();
 const collapsedArrangementEquipment = new Set();
 const expandedArrangementIds = new Set();
+const expandedParticipantOverviewIds = new Set();
 const expandedAttendanceIds = new Set();
+const expandedAttendanceRowIds = new Set();
 const collapsedArrangementYears = new Set();
 const arrangementDetailEditModes = new Set();
 const collapseAllArrangementButtons = document.querySelectorAll('[data-collapse-all="arrangements"]');
@@ -634,7 +636,7 @@ function renderArrangementParticipants(item, canEdit) {
         daysHtml = container.innerHTML;
     }
     const attendanceHtml = showAttendance ? renderArrangementAttendance(item, canEdit) : "";
-    return `<details class="arrangement-participants-overview"><summary class="arrangement-section-summary"><strong>Deltagare</strong>${editButton}<span>${escapeArrangementHtml(getParticipantSummary(item.departments, item.participants))}</span></summary><div class="arrangement-participants-content">${renderParticipantTable(item.departments, item.participants)}${daysHtml}${attendanceHtml}</div></details>`;
+    return `<details class="arrangement-participants-overview" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedParticipantOverviewIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Deltagare</strong>${editButton}<span>${escapeArrangementHtml(getParticipantSummary(item.departments, item.participants))}</span></summary><div class="arrangement-participants-content">${renderParticipantTable(item.departments, item.participants)}${daysHtml}${attendanceHtml}</div></details>`;
 }
 
 function closeMealRecipeDialog() {
@@ -1270,20 +1272,24 @@ function renderArrangementAttendance(item, canEditDetails) {
     const statusLabels = { planned: "Planerad", registered: "Anmäld", declined: "Kan inte" };
     const rows = attendees.length ? attendees.map(person => {
         const status = statusLabels[person.status] || statusLabels.planned;
+        const rowKey = `${item.id}:${person.id}`;
         const controls = canEdit
             ? `<label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`
             : `${person.comment ? `<p class="arrangement-attendee-comment-text">${escapeArrangementHtml(person.comment)}</p>` : ""}`;
-        return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"><summary><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${status}</span></summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
+        return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"${expandedAttendanceRowIds.has(rowKey) ? " open" : ""}><summary><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${status}</span></summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
     }).join("") : `<p class="arrangement-attendance-empty">Inga namngivna deltagare. Arrangemangets antal kan fortsätta användas som vanligt.</p>`;
     const defaultDepartment = item.departments?.[0] || "Spårare";
     const departmentOptions = [...departments, "Förälder", "Gäst"].map(department =>
         `<option value="${escapeArrangementHtml(department)}"${department === defaultDepartment ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
     ).join("");
+    const statusOptions = Object.entries(statusLabels).map(([value, label]) =>
+        `<option value="${value}"${value === "planned" ? " selected" : ""}>${label}</option>`
+    ).join("");
     const searchField = canEdit && window.GTScoutAuth?.canReadScouts?.()
         ? `<div class="arrangement-attendance-search"><label><span>Sök i scoutregistret</span><input type="search" maxlength="80" autocomplete="off" data-attendance-scout-search placeholder="Sök på namn"></label><div class="arrangement-attendance-search-results" data-attendance-search-results role="status" aria-live="polite"></div></div>`
         : "";
     const editor = canEdit
-        ? `<div class="arrangement-attendance-editor"><div class="arrangement-attendance-list">${rows}</div><div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara namn och kommentarer</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till manuellt</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><button class="btn-secondary" type="submit">Lägg till</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
+        ? `<div class="arrangement-attendance-editor"><div class="arrangement-attendance-list">${rows}</div><div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara namn och kommentarer</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till manuellt</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till</button><div class="arrangement-attendance-add-options"><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label></div></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
         : `<div class="arrangement-attendance-list">${rows}</div>`;
     return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>${escapeArrangementHtml(summary)}</span></summary><div class="arrangement-attendance-content">${editor}</div></details>`;
 }
@@ -1316,17 +1322,64 @@ async function saveArrangementAttendance(card, item, data, message) {
     if (status) status.textContent = "Sparar deltagarlistan...";
     try {
         await window.GTScoutArrangementAttendance.save(item.id, data);
+        expandedParticipantOverviewIds.add(item.id);
         expandedAttendanceIds.add(item.id);
         renderArrangements();
         const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
             .find(element => element.dataset.arrangementId === item.id);
         const updatedStatus = updatedCard?.querySelector("[data-attendance-status-message]");
         if (updatedStatus) updatedStatus.textContent = message;
+        if (message === "Deltagaren har lagts till.") {
+            updatedCard?.querySelector("[data-attendance-manual-name]")?.focus();
+        }
     } catch (error) {
         if (status) status.textContent = error.message || "Kunde inte spara deltagarlistan.";
     } finally {
         if (saveButton?.isConnected) saveButton.disabled = false;
     }
+}
+
+function createArrangementUuid() {
+    const cryptoApi = window.crypto;
+    if (typeof cryptoApi.randomUUID === "function") return cryptoApi.randomUUID();
+    if (typeof cryptoApi.getRandomValues !== "function") {
+        throw new Error("Webbläsaren kan inte skapa ett säkert ID för deltagaren.");
+    }
+    const bytes = cryptoApi.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = [...bytes].map(value => value.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+async function addManualArrangementAttendee(form, card, item) {
+    const nameInput = form?.querySelector("[data-attendance-manual-name]");
+    const name = nameInput?.value.trim();
+    if (!item || !card || !name) {
+        nameInput?.focus();
+        return;
+    }
+    let id;
+    try {
+        id = createArrangementUuid();
+    } catch (error) {
+        const status = card.querySelector("[data-attendance-status-message]");
+        if (status) status.textContent = error.message || "Kunde inte skapa ett ID för deltagaren.";
+        return;
+    }
+    const data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id));
+    data.attendees.push({
+        id,
+        scout_id: null,
+        name,
+        department: form.querySelector("[data-attendance-manual-department]")?.value || "Gäst",
+        status: form.querySelector("[data-attendance-manual-status]")?.value || "planned",
+        comment: form.querySelector("[data-attendance-manual-comment]")?.value.trim().slice(0, 2000) || "",
+        scope: "arrangement",
+        agenda_id: ""
+    });
+    expandedAttendanceRowIds.add(`${item.id}:${id}`);
+    await saveArrangementAttendance(card, item, data, "Deltagaren har lagts till.");
 }
 
 function renderAgendaAttendanceDetails(item, entry) {
@@ -2345,6 +2398,9 @@ arrangementsGrid.addEventListener("toggle", event => {
         } else {
             const arrangementId = day.dataset.arrangementId;
             expandedArrangementIds.delete(arrangementId);
+            expandedParticipantOverviewIds.delete(arrangementId);
+            expandedAttendanceIds.delete(arrangementId);
+            [...expandedAttendanceRowIds].filter(key => key.startsWith(`${arrangementId}:`)).forEach(key => expandedAttendanceRowIds.delete(key));
             arrangementDetailEditModes.delete(arrangementId);
             collapsedArrangementNotes.add(arrangementId);
             collapsedArrangementMeals.add(arrangementId);
@@ -2946,31 +3002,23 @@ arrangementsGrid.addEventListener("submit", async event => {
     const attendanceSection = form.closest(".arrangement-attendance-summary");
     const card = form.closest(".arrangement-card");
     const item = arrangements.find(arrangement => arrangement.id === attendanceSection?.dataset.arrangementId);
-    const nameInput = form.querySelector("[data-attendance-manual-name]");
-    if (!item || !nameInput?.value.trim()) return;
-    const data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id));
-    data.attendees.push({
-        id: crypto.randomUUID(),
-        scout_id: null,
-        name: nameInput.value.trim(),
-        department: form.querySelector("[data-attendance-manual-department]")?.value || "Gäst",
-        status: "planned",
-        comment: "",
-        scope: "arrangement",
-        agenda_id: ""
-    });
-    await saveArrangementAttendance(card, item, data, "Deltagaren har lagts till.");
+    await addManualArrangementAttendee(form, card, item);
 });
 arrangementsGrid.addEventListener("click", async event => {
     const saveButton = event.target.closest("[data-save-attendance]");
     const removeButton = event.target.closest("[data-remove-attendee]");
     const scoutButton = event.target.closest("[data-add-roster-scout]");
-    if (!saveButton && !removeButton && !scoutButton) return;
+    const manualAddButton = event.target.closest("[data-add-manual-attendee]");
+    if (!saveButton && !removeButton && !scoutButton && !manualAddButton) return;
     event.preventDefault();
     const attendanceSection = event.target.closest(".arrangement-attendance-summary");
     const card = event.target.closest(".arrangement-card");
     const item = arrangements.find(arrangement => arrangement.id === attendanceSection?.dataset.arrangementId);
     if (!item || !card) return;
+    if (manualAddButton) {
+        await addManualArrangementAttendee(manualAddButton.closest("[data-attendance-add-form]"), card, item);
+        return;
+    }
     let data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id), removeButton?.dataset.removeAttendee || "");
     if (scoutButton) {
         if (data.attendees.some(person => person.scout_id === scoutButton.dataset.addRosterScout)) {
@@ -2978,8 +3026,9 @@ arrangementsGrid.addEventListener("click", async event => {
             if (status) status.textContent = "Scouten finns redan i listan.";
             return;
         }
+        const attendeeId = createArrangementUuid();
         data.attendees.push({
-            id: crypto.randomUUID(),
+            id: attendeeId,
             scout_id: scoutButton.dataset.addRosterScout,
             name: scoutButton.dataset.scoutName || "",
             department: card.querySelector("[data-attendance-manual-department]")?.value || item.departments[0] || "Spårare",
@@ -2988,16 +3037,30 @@ arrangementsGrid.addEventListener("click", async event => {
             scope: "arrangement",
             agenda_id: ""
         });
+        expandedAttendanceRowIds.add(`${item.id}:${attendeeId}`);
         await saveArrangementAttendance(card, item, data, "Scouten har lagts till.");
         return;
     }
     await saveArrangementAttendance(card, item, data, removeButton ? "Deltagaren har tagits bort." : "Namn och kommentarer har sparats.");
 });
 document.addEventListener("toggle", event => {
-    if (!event.target.matches?.(".arrangement-attendance-summary")) return;
-    const arrangementId = event.target.dataset.arrangementId;
-    if (event.target.open) expandedAttendanceIds.add(arrangementId);
-    else expandedAttendanceIds.delete(arrangementId);
+    const details = event.target;
+    if (details.matches?.("details.arrangement-participants-overview[data-arrangement-id]")) {
+        if (details.open) expandedParticipantOverviewIds.add(details.dataset.arrangementId);
+        else expandedParticipantOverviewIds.delete(details.dataset.arrangementId);
+        return;
+    }
+    if (details.matches?.("details.arrangement-attendance-summary")) {
+        const arrangementId = details.dataset.arrangementId;
+        if (details.open) expandedAttendanceIds.add(arrangementId);
+        else expandedAttendanceIds.delete(arrangementId);
+        return;
+    }
+    if (!details.matches?.("details.arrangement-attendee-row[data-person-id]")) return;
+    const arrangementId = details.closest(".arrangement-attendance-summary")?.dataset.arrangementId;
+    const key = `${arrangementId}:${details.dataset.personId}`;
+    if (details.open) expandedAttendanceRowIds.add(key);
+    else expandedAttendanceRowIds.delete(key);
 }, true);
 arrangementsGrid.addEventListener("click", event => {
     const button = event.target.closest("[data-show-experience]");

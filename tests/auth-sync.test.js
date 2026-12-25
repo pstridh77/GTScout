@@ -815,7 +815,12 @@ test("arrangement participant section hides unknown counts only in read mode", (
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getParticipantTotals(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
-    const context = vm.createContext({ escapeArrangementHtml: value => String(value ?? ""), isSharedArrangementView: false, window: {} });
+    const context = vm.createContext({
+        escapeArrangementHtml: value => String(value ?? ""),
+        expandedParticipantOverviewIds: new Set(),
+        isSharedArrangementView: false,
+        window: {}
+    });
     loadParticipantHelpers(context);
     vm.runInContext(source.slice(start, end), context);
     const item = { id: "participants-test", title: "Test", departments: ["Spårare"] };
@@ -1272,6 +1277,7 @@ test("participant overview days show only differences while the dialog retains a
         escapeArrangementHtml: value => String(value ?? ""),
         arrangementDates: () => dates,
         formatArrangementDate: date => date,
+        expandedParticipantOverviewIds: new Set(),
         isSharedArrangementView: false,
         window: {}
     });

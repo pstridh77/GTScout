@@ -224,6 +224,7 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
         const context = vm.createContext({
             isSharedArrangementView: false,
             expandedAttendanceIds: new Set(),
+            expandedAttendanceRowIds: new Set(["event-1:person-1"]),
             departments: ["Spårare"],
             escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
                 "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -247,9 +248,111 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
     assert.match(leaderHtml, /Nötallergi/);
     assert.match(leaderHtml, /data-attendance-comment/);
     assert.match(leaderHtml, /data-attendance-add-form/);
+    assert.match(leaderHtml, /data-attendance-manual-status/);
+    assert.match(leaderHtml, /data-attendance-manual-comment/);
+    assert.match(leaderHtml, /class="arrangement-attendee-row"[^>]* open/);
+    assert.match(leaderHtml, /type="button" data-add-manual-attendee/);
     const memberHtml = render(false);
     assert.match(memberHtml, /Nötallergi/);
     assert.doesNotMatch(memberHtml, /data-attendance-comment|data-attendance-add-form/);
+});
+
+test("manual attendee button saves the entered name, group, status and comment", async () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("function createArrangementUuid(");
+    const end = source.indexOf("function renderAgendaAttendanceDetails(", start);
+    const existingData = { attendees: [], agenda_overrides: {} };
+    const cryptoApi = { randomUUID: () => "person-1" };
+    const context = vm.createContext({
+        window: { crypto: cryptoApi },
+        expandedAttendanceRowIds: new Set(),
+        getAgendaAttendanceData: () => existingData,
+        readArrangementAttendanceEditor: () => ({ ...existingData, attendees: [] }),
+        saveArrangementAttendance: async (...args) => { context.saved = args; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const form = {
+        querySelector(selector) {
+            if (selector === "[data-attendance-manual-name]") return { value: "  Patric  " };
+            if (selector === "[data-attendance-manual-department]") return { value: "Ledare" };
+            if (selector === "[data-attendance-manual-status]") return { value: "registered" };
+            if (selector === "[data-attendance-manual-comment]") return { value: "  Kommer efter lunch  " };
+            return null;
+        }
+    };
+    const card = {};
+    const item = { id: "event-1" };
+
+    await context.addManualArrangementAttendee(form, card, item);
+
+    const [savedCard, savedItem, data, message] = context.saved;
+    assert.equal(savedCard, card);
+    assert.equal(savedItem, item);
+    assert.deepEqual(JSON.parse(JSON.stringify(data.attendees)), [{
+        id: "person-1",
+        scout_id: null,
+        name: "Patric",
+        department: "Ledare",
+        status: "registered",
+        comment: "Kommer efter lunch",
+        scope: "arrangement",
+        agenda_id: ""
+    }]);
+    assert.equal(context.expandedAttendanceRowIds.has("event-1:person-1"), true);
+    assert.equal(message, "Deltagaren har lagts till.");
+});
+
+test("saving attendance keeps the participant overview and attendance list expanded", async () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("async function saveArrangementAttendance(");
+    const end = source.indexOf("function createArrangementUuid(", start);
+    const status = { textContent: "" };
+    const saveButton = { disabled: false, isConnected: true };
+    const card = {
+        querySelector(selector) {
+            if (selector === "[data-attendance-status-message]") return status;
+            if (selector === "[data-save-attendance]") return saveButton;
+            return null;
+        }
+    };
+    const updatedCard = {
+        dataset: { arrangementId: "event-1" },
+        querySelector: selector => selector === "[data-attendance-status-message]" ? status : null
+    };
+    const context = vm.createContext({
+        window: { GTScoutArrangementAttendance: { canWrite: () => true, save: async () => {} } },
+        isArrangementDetailEditable: () => true,
+        expandedParticipantOverviewIds: new Set(),
+        expandedAttendanceIds: new Set(),
+        renderArrangements() {},
+        arrangementsGrid: { querySelectorAll: () => [updatedCard] }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.");
+
+    assert.equal(context.expandedParticipantOverviewIds.has("event-1"), true);
+    assert.equal(context.expandedAttendanceIds.has("event-1"), true);
+    assert.equal(status.textContent, "Sparat.");
+});
+
+test("attendee UUID generation works when randomUUID is unavailable", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("function createArrangementUuid(");
+    const end = source.indexOf("async function addManualArrangementAttendee(", start);
+    const context = vm.createContext({
+        window: {
+            crypto: {
+                getRandomValues(bytes) {
+                    bytes.set(Array.from({ length: 16 }, (_, index) => index));
+                    return bytes;
+                }
+            }
+        }
+    });
+    vm.runInContext(source.slice(start, end), context);
+
+    assert.equal(context.createArrangementUuid(), "00010203-0405-4607-8809-0a0b0c0d0e0f");
 });
 
 test("named attendance is nested under participants and hidden from shared views", () => {
@@ -259,6 +362,7 @@ test("named attendance is nested under participants and hidden from shared views
     const render = shared => {
         const context = vm.createContext({
             isSharedArrangementView: shared,
+            expandedParticipantOverviewIds: new Set(["event-1"]),
             escapeArrangementHtml: value => String(value ?? ""),
             getParticipantTotals: () => ({ hasCounts: false }),
             renderArrangementAttendance: () => '<details class="arrangement-attendance-summary"><summary>Anmälda</summary></details>',
@@ -275,6 +379,7 @@ test("named attendance is nested under participants and hidden from shared views
     const participantsStart = html.indexOf("arrangement-participants-content");
     const attendanceStart = html.indexOf("arrangement-attendance-summary");
     assert.ok(participantsStart >= 0);
+    assert.match(html, /class="arrangement-participants-overview"[^>]* open/);
     assert.ok(attendanceStart > participantsStart);
     assert.equal(render(true), "");
 });
