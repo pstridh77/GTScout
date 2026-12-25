@@ -525,7 +525,7 @@ body {
 .arrangement-attendance-summary .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
 .arrangement-attendance-content { display: grid; gap: 12px; padding: 8px 2px 0; }
 .arrangement-attendance-editor { display: grid; gap: 7px; min-width: 0; }
-.arrangement-attendance-list-scroll { min-width: 0; max-width: 100%; overflow-x: auto; }
+.arrangement-attendance-list-scroll { container-type: inline-size; min-width: 0; max-width: 100%; overflow-x: auto; }
 .arrangement-attendance-list-content { min-width: 544px; }
 .arrangement-attendance-list { min-width: 0; }
 .arrangement-attendance-empty, .arrangement-attendance-unavailable, .arrangement-attendance-error { margin: 0; color: #65767b; font-size: .82rem; }
@@ -541,7 +541,8 @@ body {
 .arrangement-attendee-row > summary::-webkit-details-marker { display: none; }
 .arrangement-attendee-row > summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-attendee-row > summary strong::after { margin-left: 6px; color: #65767b; content: "\270E"; font-size: .75rem; }
-.arrangement-attendee-row-details { display: grid; grid-template-columns: minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; padding: 0 2px 10px; }
+.arrangement-attendee-row[open] .arrangement-attendee-fields > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
 .arrangement-attendee-row-details label, .arrangement-attendance-add-fields label, .arrangement-attendance-search label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .75rem; font-weight: 650; }
 .arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-add-fields textarea, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
 .arrangement-attendee-comment-text { white-space: pre-wrap; }
