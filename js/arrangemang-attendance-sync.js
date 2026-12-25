@@ -1,6 +1,6 @@
 (function () {
     const DEPARTMENTS = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare", "Förälder", "Gäst"];
-    const STATUSES = ["planned", "registered", "declined"];
+    const STATUSES = ["planned", "registered", "declined", "uncertain"];
     let arrangements = [];
     let attendanceByArrangement = new Map();
     let onChange = null;

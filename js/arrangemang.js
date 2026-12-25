@@ -12,6 +12,8 @@ const arrangementNotesModal = document.getElementById("arrangementNotesModal");
 const arrangementNotesForm = document.getElementById("arrangementNotesForm");
 const arrangementCoordinatesModal = document.getElementById("arrangementCoordinatesModal");
 const arrangementCoordinatesForm = document.getElementById("arrangementCoordinatesForm");
+const attendanceImportModal = document.getElementById("attendanceImportModal");
+const attendanceImportForm = document.getElementById("attendanceImportForm");
 const shareArrangementModal = document.getElementById("shareArrangementModal");
 const arrangementActionToast = document.getElementById("arrangementActionToast");
 const scheduleGesturePreview = document.createElement("div");
@@ -58,6 +60,9 @@ let draftParticipantDays = {};
 let arrangementToastTimer = null;
 let attendanceSearchTimer = null;
 let attendanceSearchRevision = 0;
+let attendanceImportContext = null;
+let attendanceImportSaving = false;
+const attendanceImportInertState = new Map();
 let activeScheduleGesture = null;
 let suppressScheduleClickUntil = 0;
 const arrangementDayExpansion = new Map();
@@ -1213,9 +1218,11 @@ function renderScheduleEntry(entry, departmentIndex = null, arrangementId = "", 
         : [];
     const registeredAttendeeCount = namedAttendees.filter(person => person.status === "registered").length;
     const plannedAttendeeCount = namedAttendees.filter(person => person.status === "planned").length;
+    const uncertainAttendeeCount = namedAttendees.filter(person => person.status === "uncertain").length;
     const attendeeSummary = [
         registeredAttendeeCount ? `${registeredAttendeeCount} anmälda` : "",
-        plannedAttendeeCount ? `${plannedAttendeeCount} planerade` : ""
+        plannedAttendeeCount ? `${plannedAttendeeCount} planerade` : "",
+        uncertainAttendeeCount ? `${uncertainAttendeeCount} vet ej` : ""
     ].filter(Boolean).join(" · ");
     const participantCount = [participantSummary, attendeeSummary].filter(Boolean).length
         ? `<small class="arrangement-schedule-participant-count">${escapeArrangementHtml([participantSummary, attendeeSummary].filter(Boolean).join(" · "))}</small>`
@@ -1232,6 +1239,81 @@ function renderScheduleEntry(entry, departmentIndex = null, arrangementId = "", 
 
 function getAgendaAttendanceData(arrangementId) {
     return window.GTScoutArrangementAttendance?.get?.(arrangementId) || { attendees: [], agenda_overrides: {} };
+}
+
+function getAttendanceStatusLabels() {
+    return { planned: "Planerad", registered: "Anmäld", declined: "Kan inte", uncertain: "Vet ej" };
+}
+
+function parseAttendanceImport(input) {
+    const text = String(input || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+    const records = [];
+    let cells = [];
+    let field = "";
+    let line = 1;
+    let rowLine = 1;
+    let quoted = false;
+    let afterQuote = false;
+    const finishRow = () => {
+        cells.push(field);
+        if (cells.some(value => value.trim())) records.push({ line: rowLine, cells });
+        cells = [];
+        field = "";
+        afterQuote = false;
+    };
+    for (let i = 0; i < text.length; i++) {
+        const char = text[i];
+        if (quoted) {
+            if (char === '"' && text[i + 1] === '"') {
+                field += '"';
+                i++;
+            } else if (char === '"') {
+                quoted = false;
+                afterQuote = true;
+            } else {
+                field += char;
+                if (char === "\n") line++;
+            }
+        } else if (char === "\t") {
+            cells.push(field);
+            field = "";
+            afterQuote = false;
+        } else if (char === "\n") {
+            finishRow();
+            rowLine = ++line;
+        } else if (afterQuote) {
+            return { rows: [], errors: [`Rad ${rowLine}: oväntad text efter ett avslutande citattecken.`] };
+        } else if (char === '"' && !field) {
+            quoted = true;
+        } else {
+            field += char;
+        }
+    }
+    if (quoted) return { rows: [], errors: [`Rad ${rowLine}: ett citerat fält saknar avslutande citattecken.`] };
+    finishRow();
+    const normalize = value => value.trim().toLocaleLowerCase("sv");
+    const header = ["namn", "grupp", "status", "kommentar"];
+    if (records.length && (records[0].cells.length === 3 || records[0].cells.length === 4)
+        && records[0].cells.every((cell, index) => normalize(cell) === header[index])) {
+        records.shift();
+    }
+    const groups = [...departments, "Förälder", "Gäst"];
+    const statuses = getAttendanceStatusLabels();
+    const rows = records.map(record => {
+        const values = record.cells.map(value => value.trim());
+        const [name = "", group = "", status = "", comment = ""] = values;
+        const department = groups.find(value => normalize(value) === normalize(group));
+        const statusCode = Object.keys(statuses).find(value => normalize(statuses[value]) === normalize(status));
+        const errors = [];
+        if (values.length < 3 || values.length > 4) errors.push("Ange tre eller fyra kolumner.");
+        if (!name) errors.push("Namn saknas.");
+        else if (name.length > 120) errors.push("Namnet får vara högst 120 tecken.");
+        if (!department) errors.push(group ? `Okänd grupp: ${group}.` : "Grupp saknas.");
+        if (!statusCode) errors.push(status ? `Okänd status: ${status}.` : "Status saknas.");
+        if (comment.length > 2000) errors.push("Kommentaren får vara högst 2000 tecken.");
+        return { line: record.line, name, group, department, status, statusCode, comment, errors };
+    });
+    return { rows, errors: rows.length ? [] : ["Klistra in minst en deltagare."] };
 }
 
 function getEffectiveAgendaAttendees(data, entryId) {
@@ -1261,23 +1343,34 @@ function renderArrangementAttendance(item, canEditDetails) {
     const plannedCount = attendees.filter(person => person.status === "planned").length;
     const registeredCount = attendees.filter(person => person.status === "registered").length;
     const declinedCount = attendees.filter(person => person.status === "declined").length;
+    const uncertainCount = attendees.filter(person => person.status === "uncertain").length;
     const summary = attendees.length
         ? [
             plannedCount ? `${plannedCount} planerade` : "",
             registeredCount ? `${registeredCount} anmälda` : "",
-            declinedCount ? `${declinedCount} kan inte` : ""
+            declinedCount ? `${declinedCount} kan inte` : "",
+            uncertainCount ? `${uncertainCount} vet ej` : ""
         ].filter(Boolean).join(" · ")
         : "Valfritt · namngivna deltagare";
     const canEdit = canEditDetails && attendance.canWrite?.();
-    const statusLabels = { planned: "Planerad", registered: "Anmäld", declined: "Kan inte" };
+    const statusLabels = getAttendanceStatusLabels();
+    attendees.sort((left, right) =>
+        left.department.localeCompare(right.department, "sv")
+        || (statusLabels[left.status] || statusLabels.planned).localeCompare(statusLabels[right.status] || statusLabels.planned, "sv")
+    );
     const rows = attendees.length ? attendees.map(person => {
         const status = statusLabels[person.status] || statusLabels.planned;
+        const fields = `<span class="arrangement-attendee-fields"><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)}</span><span${canEdit ? " data-attendance-status-preview" : ""}>${status}</span><span class="arrangement-attendee-comment-text"${canEdit ? " data-attendance-comment-preview" : ""}>${escapeArrangementHtml(person.comment)}</span></span>`;
+        if (!canEdit) {
+            return `<li class="arrangement-attendee-readonly">${fields}</li>`;
+        }
         const rowKey = `${item.id}:${person.id}`;
-        const controls = canEdit
-            ? `<label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`
-            : `${person.comment ? `<p class="arrangement-attendee-comment-text">${escapeArrangementHtml(person.comment)}</p>` : ""}`;
-        return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"${expandedAttendanceRowIds.has(rowKey) ? " open" : ""}><summary><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${status}</span></summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
+        const controls = `<label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`;
+        return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"${expandedAttendanceRowIds.has(rowKey) ? " open" : ""}><summary>${fields}</summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
     }).join("") : `<p class="arrangement-attendance-empty">Inga namngivna deltagare. Arrangemangets antal kan fortsätta användas som vanligt.</p>`;
+    const list = attendees.length
+        ? `<div class="arrangement-attendance-list-scroll" role="region" aria-label="Deltagarlista, rulla åt sidan för fler kolumner" tabindex="0"><div class="arrangement-attendance-list-content"><div class="arrangement-attendance-list-heading" aria-hidden="true"><span>Namn</span><span>Grupp</span><span>Status</span><span>Kommentar</span></div>${canEdit ? `<div class="arrangement-attendance-list">${rows}</div>` : `<ul class="arrangement-attendance-readonly-list" role="list">${rows}</ul>`}</div></div>`
+        : rows;
     const defaultDepartment = item.departments?.[0] || "Spårare";
     const departmentOptions = [...departments, "Förälder", "Gäst"].map(department =>
         `<option value="${escapeArrangementHtml(department)}"${department === defaultDepartment ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
@@ -1289,8 +1382,8 @@ function renderArrangementAttendance(item, canEditDetails) {
         ? `<div class="arrangement-attendance-search"><label><span>Sök i scoutregistret</span><input type="search" maxlength="80" autocomplete="off" data-attendance-scout-search placeholder="Sök på namn"></label><div class="arrangement-attendance-search-results" data-attendance-search-results role="status" aria-live="polite"></div></div>`
         : "";
     const editor = canEdit
-        ? `<div class="arrangement-attendance-editor"><div class="arrangement-attendance-list">${rows}</div><div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara namn och kommentarer</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till manuellt</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till</button><div class="arrangement-attendance-add-options"><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label></div></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
-        : `<div class="arrangement-attendance-list">${rows}</div>`;
+        ? `<div class="arrangement-attendance-editor">${list}<div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara ändringar i listan</button><button class="btn-secondary" type="button" data-open-attendance-import>Klistra in flera</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till deltagare</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar (valfritt)</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label></div><div class="arrangement-attendance-add-actions"><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till deltagare</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
+        : list;
     return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>${escapeArrangementHtml(summary)}</span></summary><div class="arrangement-attendance-content">${editor}</div></details>`;
 }
 
@@ -1311,17 +1404,29 @@ function readArrangementAttendanceEditor(card, data, omittedId = "") {
     };
 }
 
-async function saveArrangementAttendance(card, item, data, message) {
+function updateArrangementAttendeePreview(row) {
+    const status = row.querySelector("[data-attendance-status]");
+    const statusPreview = row.querySelector("[data-attendance-status-preview]");
+    const comment = row.querySelector("[data-attendance-comment]");
+    const commentPreview = row.querySelector("[data-attendance-comment-preview]");
+    if (statusPreview && status?.selectedOptions[0]) statusPreview.textContent = status.selectedOptions[0].textContent;
+    if (commentPreview && comment) commentPreview.textContent = comment.value;
+}
+
+async function saveArrangementAttendance(card, item, data, message, closeRows = false, errorTarget = null) {
     const status = card.querySelector("[data-attendance-status-message]");
     const saveButton = card.querySelector("[data-save-attendance]");
     if (!window.GTScoutArrangementAttendance?.canWrite?.() || !isArrangementDetailEditable(item)) {
-        if (status) status.textContent = "Aktivera redigering för att ändra deltagarlistan.";
-        return;
+        if (errorTarget || status) (errorTarget || status).textContent = "Aktivera redigering för att ändra deltagarlistan.";
+        return false;
     }
     if (saveButton) saveButton.disabled = true;
-    if (status) status.textContent = "Sparar deltagarlistan...";
+    if (status && !errorTarget) status.textContent = "Sparar deltagarlistan...";
     try {
         await window.GTScoutArrangementAttendance.save(item.id, data);
+        if (closeRows) {
+            [...expandedAttendanceRowIds].filter(key => key.startsWith(`${item.id}:`)).forEach(key => expandedAttendanceRowIds.delete(key));
+        }
         expandedParticipantOverviewIds.add(item.id);
         expandedAttendanceIds.add(item.id);
         renderArrangements();
@@ -1332,8 +1437,10 @@ async function saveArrangementAttendance(card, item, data, message) {
         if (message === "Deltagaren har lagts till.") {
             updatedCard?.querySelector("[data-attendance-manual-name]")?.focus();
         }
+        return true;
     } catch (error) {
-        if (status) status.textContent = error.message || "Kunde inte spara deltagarlistan.";
+        if (errorTarget || status) (errorTarget || status).textContent = error.message || "Kunde inte spara deltagarlistan.";
+        return false;
     } finally {
         if (saveButton?.isConnected) saveButton.disabled = false;
     }
@@ -1350,6 +1457,117 @@ function createArrangementUuid() {
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     const hex = [...bytes].map(value => value.toString(16).padStart(2, "0")).join("");
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function updateAttendanceImportPreview() {
+    const text = document.getElementById("attendanceImportText").value;
+    const status = document.getElementById("attendanceImportStatus");
+    const preview = document.getElementById("attendanceImportPreview");
+    const button = document.getElementById("saveAttendanceImport");
+    if (!text.trim()) {
+        status.textContent = "";
+        preview.innerHTML = "";
+        button.disabled = true;
+        return { rows: [], errors: ["Klistra in minst en deltagare."] };
+    }
+    const result = parseAttendanceImport(text);
+    const invalid = result.rows.filter(row => row.errors.length).length;
+    const errors = [...result.errors, ...(invalid ? [`${invalid} ${invalid === 1 ? "rad behöver" : "rader behöver"} rättas innan import.`] : [])];
+    status.textContent = errors.length ? errors.join(" ") : `${result.rows.length} deltagare är redo att läggas till.`;
+    button.disabled = errors.length > 0;
+    preview.innerHTML = result.rows.length
+        ? `<div class="attendance-import-preview"><table><caption>Förhandsgranskning av inklistrade deltagare</caption><thead><tr><th>Rad</th><th>Namn</th><th>Grupp</th><th>Status</th><th>Kommentar</th><th>Fel</th></tr></thead><tbody>${result.rows.map(row => `<tr><td>${row.line}</td><td>${escapeArrangementHtml(row.name)}</td><td>${escapeArrangementHtml(row.department || row.group)}</td><td>${escapeArrangementHtml(getAttendanceStatusLabels()[row.statusCode] || row.status)}</td><td>${escapeArrangementHtml(row.comment)}</td><td class="attendance-import-errors">${escapeArrangementHtml(row.errors.join(" "))}</td></tr>`).join("")}</tbody></table></div>`
+        : "";
+    return result;
+}
+
+function openAttendanceImport(item, card, trigger) {
+    if (attendanceImportSaving) return;
+    const auth = window.GTScoutAuth;
+    const userId = auth?.getUser?.()?.id;
+    const karId = auth?.getState?.()?.karId;
+    if (!userId || !karId || !window.GTScoutArrangementAttendance?.canWrite?.() || !isArrangementDetailEditable(item)) {
+        const status = card.querySelector("[data-attendance-status-message]");
+        if (status) status.textContent = "Aktivera redigering för att ändra deltagarlistan.";
+        return;
+    }
+    attendanceImportContext = { arrangementId: item.id, card, trigger, userId, karId };
+    document.getElementById("attendanceImportText").value = "";
+    updateAttendanceImportPreview();
+    [...document.body.children].filter(element => element !== attendanceImportModal && element.tagName !== "SCRIPT").forEach(element => {
+        attendanceImportInertState.set(element, element.inert);
+        element.inert = true;
+    });
+    attendanceImportModal.classList.remove("hidden");
+    document.getElementById("attendanceImportText").focus();
+}
+
+function closeAttendanceImport(force = false) {
+    if (attendanceImportSaving && !force) return;
+    const context = attendanceImportContext;
+    attendanceImportModal.classList.add("hidden");
+    attendanceImportContext = null;
+    document.getElementById("attendanceImportText").value = "";
+    document.getElementById("attendanceImportPreview").innerHTML = "";
+    document.getElementById("attendanceImportStatus").textContent = "";
+    attendanceImportInertState.forEach((inert, element) => { element.inert = inert; });
+    attendanceImportInertState.clear();
+    if (!force && context) {
+        const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
+            .find(element => element.dataset.arrangementId === context.arrangementId);
+        (context.trigger?.isConnected ? context.trigger : updatedCard?.querySelector("[data-open-attendance-import]"))?.focus();
+    }
+}
+
+async function submitAttendanceImport() {
+    const context = attendanceImportContext;
+    const status = document.getElementById("attendanceImportStatus");
+    if (!context || attendanceImportSaving) return;
+    const result = updateAttendanceImportPreview();
+    if (result.errors.length || result.rows.some(row => row.errors.length)) return;
+    const auth = window.GTScoutAuth;
+    if (auth?.getUser?.()?.id !== context.userId || auth?.getState?.()?.karId !== context.karId) {
+        closeAttendanceImport(true);
+        return;
+    }
+    const item = arrangements.find(arrangement => arrangement.id === context.arrangementId);
+    if (!item || !context.card.isConnected) {
+        status.textContent = "Deltagarlistan har uppdaterats. Stäng dialogen och öppna den igen innan du försöker på nytt.";
+        return;
+    }
+    let additions;
+    try {
+        additions = result.rows.map(row => ({
+            id: createArrangementUuid(), scout_id: null, name: row.name, department: row.department,
+            status: row.statusCode, comment: row.comment, scope: "arrangement", agenda_id: ""
+        }));
+    } catch (error) {
+        status.textContent = error.message || "Kunde inte skapa ID för deltagarna.";
+        return;
+    }
+    const data = readArrangementAttendanceEditor(context.card, getAgendaAttendanceData(item.id));
+    data.attendees.push(...additions);
+    attendanceImportSaving = true;
+    const controls = attendanceImportForm.querySelectorAll("button, textarea");
+    controls.forEach(control => { control.disabled = true; });
+    status.textContent = "Sparar deltagarna...";
+    try {
+        const saved = await saveArrangementAttendance(context.card, item, data, `${additions.length} deltagare har lagts till.`, false, status);
+        if (saved && attendanceImportContext === context) {
+            closeAttendanceImport(true);
+            const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
+                .find(element => element.dataset.arrangementId === context.arrangementId);
+            updatedCard?.querySelector("[data-open-attendance-import]")?.focus();
+        }
+    } finally {
+        attendanceImportSaving = false;
+        controls.forEach(control => { control.disabled = false; });
+        if (attendanceImportContext === context) {
+            const button = document.getElementById("saveAttendanceImport");
+            button.disabled = false;
+            button.focus();
+        }
+    }
 }
 
 async function addManualArrangementAttendee(form, card, item) {
@@ -1378,7 +1596,6 @@ async function addManualArrangementAttendee(form, card, item) {
         scope: "arrangement",
         agenda_id: ""
     });
-    expandedAttendanceRowIds.add(`${item.id}:${id}`);
     await saveArrangementAttendance(card, item, data, "Deltagaren har lagts till.");
 }
 
@@ -1387,8 +1604,9 @@ function renderAgendaAttendanceDetails(item, entry) {
     if (isSharedArrangementView || item.local_only || !attendance?.canRead?.()) return "";
     const attendees = getEffectiveAgendaAttendees(getAgendaAttendanceData(item.id), entry.id);
     if (!attendees.length && !attendance.getError?.()) return "";
+    const statusLabels = getAttendanceStatusLabels();
     const rows = attendees.map(person =>
-        `<li><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(person.status === "registered" ? "Anmäld" : "Planerad")}</span>${person.comment ? `<p>${escapeArrangementHtml(person.comment)}</p>` : ""}</li>`
+        `<li><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(statusLabels[person.status] || statusLabels.planned)}</span>${person.comment ? `<p>${escapeArrangementHtml(person.comment)}</p>` : ""}</li>`
     ).join("");
     const error = attendance.getError?.()
         ? `<p class="arrangement-attendance-error">Kunde inte läsa deltagarlistan: ${escapeArrangementHtml(attendance.getError())}</p>`
@@ -1901,7 +2119,7 @@ function renderAgendaAttendanceAddition(person, canEdit) {
     const options = [...new Set(attendeeDepartments)].map(department =>
         `<option value="${escapeArrangementHtml(department)}"${person.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
     ).join("");
-    const statuses = { planned: "Planerad", registered: "Anmäld", declined: "Kan inte" };
+    const statuses = getAttendanceStatusLabels();
     const statusOptions = Object.entries(statuses).map(([value, label]) =>
         `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`
     ).join("");
@@ -1927,12 +2145,13 @@ function renderAgendaAttendanceEditor(arrangement, entry) {
     const included = new Set(override.included_ids || []);
     const excluded = new Set(override.excluded_ids || []);
     const canEdit = attendance.canWrite?.() && isArrangementDetailEditable(arrangement);
+    const statusLabels = getAttendanceStatusLabels();
     if (!canEdit && !baseAttendees.length && !additions.length) return "";
     const baseRows = baseAttendees.length
         ? baseAttendees.map(person => {
             const checked = included.has(person.id) || (!excluded.has(person.id) && person.status !== "declined");
             const comment = person.comment ? `<small>${escapeArrangementHtml(person.comment)}</small>` : "";
-            return `<label class="agenda-attendance-person"><input type="checkbox" data-agenda-attendance-person="${escapeArrangementHtml(person.id)}"${checked ? " checked" : ""}${canEdit ? "" : " disabled"}><span>${escapeArrangementHtml(person.name)}<small>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(person.status === "registered" ? "Anmäld" : person.status === "declined" ? "Kan inte" : "Planerad")}</small>${comment}</span></label>`;
+            return `<label class="agenda-attendance-person"><input type="checkbox" data-agenda-attendance-person="${escapeArrangementHtml(person.id)}"${checked ? " checked" : ""}${canEdit ? "" : " disabled"}><span>${escapeArrangementHtml(person.name)}<small>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(statusLabels[person.status] || statusLabels.planned)}</small>${comment}</span></label>`;
         }).join("")
         : `<p class="agenda-attendance-empty">Ingen deltagarlista från arrangemanget ännu.</p>`;
     const extraRows = additions.map(person => renderAgendaAttendanceAddition(person, canEdit)).join("");
@@ -2971,6 +3190,10 @@ arrangementsGrid.addEventListener("click", event => {
 document.getElementById("arrangementSearch").addEventListener("input", renderArrangements);
 document.getElementById("arrangementStatusFilter").addEventListener("change", renderArrangements);
 arrangementsGrid.addEventListener("input", event => {
+    if (event.target.matches?.("[data-attendance-comment]")) {
+        updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
+        return;
+    }
     const input = event.target.closest("[data-attendance-scout-search]");
     if (!input) return;
     clearTimeout(attendanceSearchTimer);
@@ -2995,6 +3218,11 @@ arrangementsGrid.addEventListener("input", event => {
         }
     }, 250);
 });
+arrangementsGrid.addEventListener("change", event => {
+    if (event.target.matches?.("[data-attendance-status]")) {
+        updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
+    }
+});
 arrangementsGrid.addEventListener("submit", async event => {
     const form = event.target.closest("[data-attendance-add-form]");
     if (!form) return;
@@ -3009,12 +3237,17 @@ arrangementsGrid.addEventListener("click", async event => {
     const removeButton = event.target.closest("[data-remove-attendee]");
     const scoutButton = event.target.closest("[data-add-roster-scout]");
     const manualAddButton = event.target.closest("[data-add-manual-attendee]");
-    if (!saveButton && !removeButton && !scoutButton && !manualAddButton) return;
+    const importButton = event.target.closest("[data-open-attendance-import]");
+    if (!saveButton && !removeButton && !scoutButton && !manualAddButton && !importButton) return;
     event.preventDefault();
     const attendanceSection = event.target.closest(".arrangement-attendance-summary");
     const card = event.target.closest(".arrangement-card");
     const item = arrangements.find(arrangement => arrangement.id === attendanceSection?.dataset.arrangementId);
     if (!item || !card) return;
+    if (importButton) {
+        openAttendanceImport(item, card, importButton);
+        return;
+    }
     if (manualAddButton) {
         await addManualArrangementAttendee(manualAddButton.closest("[data-attendance-add-form]"), card, item);
         return;
@@ -3037,11 +3270,38 @@ arrangementsGrid.addEventListener("click", async event => {
             scope: "arrangement",
             agenda_id: ""
         });
-        expandedAttendanceRowIds.add(`${item.id}:${attendeeId}`);
         await saveArrangementAttendance(card, item, data, "Scouten har lagts till.");
         return;
     }
-    await saveArrangementAttendance(card, item, data, removeButton ? "Deltagaren har tagits bort." : "Namn och kommentarer har sparats.");
+    await saveArrangementAttendance(card, item, data, removeButton ? "Deltagaren har tagits bort." : "Namn och kommentarer har sparats.", Boolean(saveButton));
+});
+document.getElementById("attendanceImportText").addEventListener("input", updateAttendanceImportPreview);
+document.getElementById("closeAttendanceImport").addEventListener("click", () => closeAttendanceImport());
+document.getElementById("cancelAttendanceImport").addEventListener("click", () => closeAttendanceImport());
+attendanceImportModal.addEventListener("click", event => {
+    if (event.target === attendanceImportModal) closeAttendanceImport();
+});
+attendanceImportModal.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeAttendanceImport();
+    } else if (event.key === "Tab") {
+        const focusable = [...attendanceImportModal.querySelectorAll("button:not([disabled]), textarea:not([disabled])")];
+        if (!focusable.length) {
+            event.preventDefault();
+        } else if (event.shiftKey && document.activeElement === focusable[0]) {
+            event.preventDefault();
+            focusable[focusable.length - 1].focus();
+        } else if (!event.shiftKey && document.activeElement === focusable[focusable.length - 1]) {
+            event.preventDefault();
+            focusable[0].focus();
+        }
+    }
+});
+attendanceImportForm.addEventListener("submit", event => {
+    event.preventDefault();
+    submitAttendanceImport();
 });
 document.addEventListener("toggle", event => {
     const details = event.target;
@@ -3934,5 +4194,11 @@ window.GTScoutArrangements.init({
         updateSyncStatus();
     }
 });
-window.GTScoutAuth?.onChange(() => updateSyncStatus());
+window.GTScoutAuth?.onChange(() => {
+    if (attendanceImportContext && (window.GTScoutAuth.getUser?.()?.id !== attendanceImportContext.userId
+        || window.GTScoutAuth.getState?.()?.karId !== attendanceImportContext.karId)) {
+        closeAttendanceImport(true);
+    }
+    updateSyncStatus();
+});
 updateSyncStatus();

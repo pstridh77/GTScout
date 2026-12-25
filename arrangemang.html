@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="images/marken/lagerbal.png">
     <link rel="shortcut icon" type="image/png" href="images/marken/lagerbal.png">
     <link rel="apple-touch-icon" href="images/marken/lagerbal.png">
-    <link rel="stylesheet" href="css/style.css?v=attendance-2">
+    <link rel="stylesheet" href="css/style.css?v=attendance-7">
     <script src="js/supabase-config.js"></script>
     <script src="js/supabase-config.local.js"></script>
     <script src="js/auth.js"></script>
@@ -276,6 +276,25 @@
         </form>
     </div>
 
+    <div id="attendanceImportModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="attendanceImportTitle" aria-describedby="attendanceImportHelp">
+        <form id="attendanceImportForm" class="modal-content modal-content--wide attendance-import-content">
+            <button id="closeAttendanceImport" class="close-popup" type="button" aria-label="Stäng">&times;</button>
+            <h2 id="attendanceImportTitle">Klistra in flera deltagare</h2>
+            <p id="attendanceImportHelp">Kopiera kolumnerna Namn, Grupp, Status och Kommentar från Excel och klistra in dem nedan. Rubrikrad och kommentar är valfria. Namn, grupp och status måste anges för varje deltagare.</p>
+            <p class="attendance-import-hint">Grupper: Familjescouter, Spårare, Upptäckare, Äventyrare, Utmanare, Rover, Ledare, Förälder eller Gäst. Status: Planerad, Anmäld, Kan inte eller Vet ej.</p>
+            <label class="modal-field">
+                <span>Inklistrade deltagare</span>
+                <textarea id="attendanceImportText" rows="6" spellcheck="false" placeholder="Klistra in rader från Excel här"></textarea>
+            </label>
+            <p id="attendanceImportStatus" class="detail-planning-status" role="status" aria-live="polite"></p>
+            <div id="attendanceImportPreview"></div>
+            <div class="modal-actions">
+                <button id="cancelAttendanceImport" class="btn-secondary" type="button">Avbryt</button>
+                <button id="saveAttendanceImport" class="btn-primary" type="submit" disabled>Lägg till alla</button>
+            </div>
+        </form>
+    </div>
+
     <div id="agendaEntryModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="agendaEntryDialogTitle">
         <form id="agendaEntryForm" class="modal-content modal-content--wide agenda-entry-dialog-content">
             <button id="closeAgendaEntryModal" class="close-popup" type="button" aria-label="Stäng">&times;</button>
@@ -381,14 +400,14 @@
     <script src="js/kokbok-sync.js"></script>
     <script src="js/participants.js?v=agenda-participants-1"></script>
     <script src="js/arrangemang-sync.js?v=attendance-1"></script>
-    <script src="js/arrangemang-attendance-sync.js?v=attendance-1"></script>
+    <script src="js/arrangemang-attendance-sync.js?v=attendance-2"></script>
     <script src="js/nav-preferences.js"></script><script src="js/nav-preferences.js"></script><script src="js/version.js"></script>
     <script src="js/sun-times.js"></script>
     <script src="js/arrangemang-print.js?v=agenda-participants-1"></script>
     <script src="js/songs-catalog.js"></script>
     <script src="js/campfire-picker.js"></script>
     <script src="js/campfire-plans-sync.js"></script>
-    <script src="js/arrangemang.js?v=attendance-4"></script>
+    <script src="js/arrangemang.js?v=attendance-12"></script>
     <script src="js/nav-preferences.js"></script><script src="js/header-controls.js"></script>
 </body>
 </html>

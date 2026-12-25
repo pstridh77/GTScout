@@ -173,6 +173,10 @@ Visa måltidsfördelning expanderar inköpslistan åt höger med en kolumn per m
 
 Arrangemangens övriga innehåll har en lokal kopia i webbläsaren. För synkning mellan kårens användare kör du `db/arrangemang.sql` i samma Supabase-projekt efter `db/schema.sql`. Läsning av kårens arrangemang kräver inloggning och kårtillhörighet; redigering och delning kräver ledar- eller administratörsroll. Den valfria namngivna deltagarlistan och personkommentarer lagras bara separat i databasen, kan läsas av inloggade användare i kåren och kan bara ändras av ledare eller administratörer. Delade arrangemang visar inte deltagarlistor, kommentarer eller deltagarantal och kan visas av alla med länken utan inloggning. Lokala ändringar i övriga arrangemangsuppgifter synkas när användaren kan skriva och nätverket är tillgängligt.
 
+Deltagare kan ha status Planerad, Anmäld, Kan inte eller Vet ej. Vet ej ärvs till programpunkter på samma sätt som Planerad, men visas och räknas separat. Äldre appversioner känner inte igen Vet ej och kan ändra statusen vid sparning av deltagarlistan, så ladda om appen på alla enheter och i alla flikar innan statusen används.
+
+Med **Klistra in flera** kan ledare kopiera tabulatorseparerade kolumner från exempelvis Excel till en egen dialog: Namn, Grupp, Status och valfri Kommentar. Rubrikraden är valfri. Grupp och status måste motsvara valen i appen; fel visas per rad och måste rättas före import. Förhandsgranska innan **Lägg till alla** sparar deltagarna tillsammans med eventuella osparade ändringar i listan. Namn får förekomma flera gånger, så granska eventuella dubbletter. Importen ändrar inte arrangemangets numeriska deltagarantal.
+
 ## Utvecklingstrappan
 
 På skärmar upp till 600 px visas Detaljer som standard, även när skärmen växlar från bred till smal. Bredare skärmar startar i Översikt. Visningsläget kan ändras med knapparna i verktygsfältet. Verktygsfältet är dolt som standard på smala skärmar; ett manuellt val att visa eller dölja det sparas separat i webbläsaren.
