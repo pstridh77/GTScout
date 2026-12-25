@@ -260,6 +260,124 @@ test("agenda attendance inherits arrangement attendees and applies point overrid
     assert.deepEqual(Array.from(names), ["Ada", "De", "Eli"]);
 });
 
+test("agenda attendance survives a pending arrangement save and a failed retry", async () => {
+    const page = createAttendancePage({
+        stored: [{
+            arrangemang_id: "event-1", kar_id: "kar-1",
+            data: { attendees: [{ id: "inherited", name: "Ada", department: "Ledare", status: "registered" }], agenda_overrides: {} }
+        }]
+    });
+    page.api.init({ onChange() {} });
+    page.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const status = { textContent: "" };
+    const saveButton = { disabled: false };
+    const checkbox = { checked: false, dataset: { agendaAttendancePerson: "inherited" } };
+    const guestFields = {
+        "[data-agenda-attendee-name]": { value: "Guest" },
+        "[data-agenda-attendee-department]": { value: "Gäst" },
+        "[data-agenda-attendee-status]": { value: "registered" },
+        "[data-agenda-attendee-comment]": { value: "Guest comment" }
+    };
+    const guest = { dataset: { personId: "guest-1" }, querySelector: selector => guestFields[selector] };
+    const editor = { querySelectorAll: selector => selector === "[data-agenda-attendance-person]" ? [checkbox] : [guest] };
+    const auth = { getUser: () => ({ id: "leader-1" }), getState: () => ({ karId: "kar-1" }) };
+    const context = vm.createContext({
+        agendaEntrySaveInFlight: false,
+        agendaAttendanceSaveHold: null,
+        activeAgendaEntryId: "activity-1",
+        activeAgendaEntryIsNew: true,
+        activeAgendaEntryIsCopy: false,
+        arrangements: [{ id: "event-1", local_only: false }],
+        window: { GTScoutArrangementAttendance: page.api, GTScoutAuth: auth, GTScoutArrangements: {} },
+        document: { getElementById: id => id === "saveAgendaEntryBtn" ? saveButton : status },
+        agendaEntryDialogFields: { querySelector: () => editor },
+        isArrangementDetailEditable: () => true,
+        closeAgendaEntryDialog() { context.closed = true; context.agendaAttendanceSaveHold = null; context.syncAttendanceArrangements(context.arrangements); },
+        showArrangementToast() {},
+        arrangementSyncStatus: { textContent: "" }
+    });
+    vm.runInContext(source.slice(source.indexOf("function getAgendaAttendanceData("), source.indexOf("function getAttendanceStatusLabels(")), context);
+    vm.runInContext(source.slice(source.indexOf("function readAgendaAttendance("), source.indexOf("function readAgendaFromDom(")), context);
+    const saveStart = source.indexOf("async function saveAgendaEntryChanges(");
+    vm.runInContext(source.slice(saveStart, source.indexOf('document.getElementById("responsibilityDialogRole")', saveStart)), context);
+    let fail = true;
+    context.window.GTScoutArrangements.save = async item => {
+        context.arrangements = [{ ...item, local_only: true }];
+        context.syncAttendanceArrangements(context.arrangements);
+        if (fail) return { localOnly: true, error: new Error("offline") };
+        context.arrangements = [{ ...item, local_only: false }];
+        context.syncAttendanceArrangements(context.arrangements);
+        return { localOnly: false };
+    };
+    const agenda = [{ id: "activity-1" }];
+    const draft = context.readAgendaAttendance("event-1", "activity-1");
+    await context.saveAgendaEntryChanges(context.arrangements[0], agenda, "Sparat", draft);
+    assert.match(status.textContent, /Namngivna deltagare och kommentarer sparas inte lokalt/);
+    assert.equal(context.activeAgendaEntryIsNew, false);
+    assert.equal(context.closed, undefined);
+    assert.equal(page.api.isLoading(), false);
+    assert.equal(page.api.get("event-1").attendees[0].name, "Ada");
+    assert.equal(page.requests.filter(request => request.operation === "select").length, 1);
+
+    fail = false;
+    await context.saveAgendaEntryChanges(context.arrangements[0], agenda, "Sparat", context.readAgendaAttendance("event-1", "activity-1"));
+    const write = page.requests.find(request => request.operation === "upsert");
+    assert.deepEqual(Array.from(write.row.data.agenda_overrides["activity-1"].excluded_ids), ["inherited"]);
+    assert.equal(write.row.data.attendees.find(person => person.id === "guest-1").comment, "Guest comment");
+    assert.equal(context.closed, true);
+    const reloaded = createAttendancePage({ stored: [write.row] });
+    reloaded.api.init({ onChange() {} });
+    reloaded.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+    const loaded = reloaded.api.get("event-1");
+    assert.deepEqual(Array.from(loaded.agenda_overrides["activity-1"].excluded_ids), ["inherited"]);
+    assert.equal(loaded.attendees.find(person => person.id === "guest-1").name, "Guest");
+
+    const writesBefore = page.requests.filter(request => request.operation === "upsert").length;
+    context.window.GTScoutArrangements.save = async () => {
+        auth.getState = () => ({ karId: "other-kar" });
+        return { localOnly: false };
+    };
+    await context.saveAgendaEntryChanges(context.arrangements[0], agenda, "Sparat", context.readAgendaAttendance("event-1", "activity-1"));
+    assert.match(status.textContent, /Inloggning eller kår ändrades/);
+    assert.equal(page.requests.filter(request => request.operation === "upsert").length, writesBefore);
+});
+
+test("attendance updates do not replace the agenda editor during a pending save", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("window.GTScoutArrangementAttendance?.init({");
+    const end = source.indexOf("window.GTScoutArrangements.init({", start);
+    let onChange;
+    let renders = 0;
+    let readable = true;
+    const context = vm.createContext({
+        agendaAttendeeContext: null,
+        agendaAttendanceSaveHold: { arrangementId: "event-1" },
+        agendaEntryModal: { classList: { contains: () => false } },
+        agendaEntryDetailModal: { classList: { contains: () => true } },
+        agendaEntryDialogFields: { contains: () => false },
+        arrangements: [{ id: "event-1" }],
+        activeAgendaArrangementId: "event-1",
+        document: { activeElement: {} },
+        window: { GTScoutArrangementAttendance: { init: config => { onChange = config.onChange; }, canRead: () => readable } },
+        renderArrangements() {},
+        renderAgendaEntryDialog() { renders++; },
+        readAgendaEntryDialog: () => ({})
+    });
+    vm.runInContext(source.slice(start, end), context);
+    onChange();
+    assert.equal(renders, 0);
+    readable = false;
+    onChange();
+    assert.equal(renders, 1);
+    readable = true;
+    context.agendaAttendanceSaveHold = null;
+    onChange();
+    assert.equal(renders, 2);
+});
+
 test("shared arrangement rendering omits attendee details", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getAgendaAttendanceData(");
@@ -375,7 +493,7 @@ test("arrangement attendees are sorted by group and displayed status without cha
     assert.deepEqual(data.attendees.map(person => person.id), originalOrder);
 });
 
-test("uncertain attendees are visible with their status in arrangements and agenda views", () => {
+test("uncertain attendees retain their status in arrangements and agenda views", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const data = {
         attendees: [
@@ -404,7 +522,7 @@ test("uncertain attendees are visible with their status in arrangements and agen
     vm.runInContext(source.slice(source.indexOf("function renderScheduleEntry("), source.indexOf("function showReadonlyAgendaEntryDetail(")), context);
     vm.runInContext(source.slice(source.indexOf("function renderAgendaAttendanceAddition("), source.indexOf("function renderAgendaEntryDialog(")), context);
     const item = { id: "event-1", departments: ["Spårare"] };
-    const entry = { id: "activity-1", title: "Test", kind: "program" };
+    const entry = { id: "activity-1", title: "Test", kind: "program", responsible: "Emma" };
 
     const overview = context.renderArrangementAttendance(item, true);
     assert.match(overview, /1 vet ej/);
@@ -412,16 +530,131 @@ test("uncertain attendees are visible with their status in arrangements and agen
     assert.match(context.renderArrangementAttendance(item, false), /Ada<\/strong><span>Spårare<\/span><span>Vet ej/);
     const editor = context.renderAgendaAttendanceEditor(item, entry);
     assert.match(editor, /data-agenda-attendance-person="person-1" checked/);
-    assert.match(editor, /Ada<small>Spårare · Vet ej/);
     assert.match(editor, /<option value="uncertain" selected>Vet ej<\/option>/);
-    assert.match(context.renderAgendaAttendanceAddition(data.attendees[1], false), /Spårare · Vet ej/);
     const details = context.renderAgendaAttendanceDetails(item, entry);
-    assert.match(details, /Ada<\/strong><span>Spårare · Vet ej/);
-    assert.match(details, /Bo<\/strong><span>Spårare · Vet ej/);
-    assert.match(details, /Ce<\/strong><span>Spårare · Kan inte/);
+    assert.match(details, /data-agenda-attendee-detail="person-1"[^>]*>Ada<\/button> <span class="agenda-attendance-person-meta" data-agenda-attendee-summary-meta>Spårare · Vet ej/);
+    assert.match(details, /data-agenda-attendee-detail="person-2"[^>]*>Bo<\/button> <span class="agenda-attendance-person-meta" data-agenda-attendee-summary-meta>Spårare · Vet ej/);
+    assert.match(details, /data-agenda-attendee-detail="person-3"[^>]*>Ce<\/button> <span class="agenda-attendance-person-meta" data-agenda-attendee-summary-meta>Spårare · Kan inte/);
     const schedule = context.renderScheduleEntry(entry, null, item.id, false, item);
     assert.match(schedule, /2 vet ej/);
     assert.doesNotMatch(schedule, /planerade/);
+    assert.match(schedule, /class="arrangement-schedule-responsible">Ansvarig: Emma<\/small><small class="arrangement-schedule-participant-count">2 vet ej<\/small>/);
+});
+
+test("agenda attendance lists are collapsed and show names, groups and statuses without inherited comments", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const data = {
+        attendees: [
+            { id: "inherited", name: "Ada <Scout>", department: "Spårare", status: "registered", comment: "Lång kommentar" },
+            { id: "extra", name: "Bo", department: "Ledare", status: "planned", comment: "Extra kommentar", scope: "agenda", agenda_id: "activity-1" }
+        ],
+        agenda_overrides: {}
+    };
+    const context = vm.createContext({
+        isSharedArrangementView: false,
+        departments: ["Spårare", "Ledare"],
+        escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character]),
+        isArrangementDetailEditable: () => true,
+        window: { GTScoutArrangementAttendance: { canRead: () => true, canWrite: () => true, get: () => data } }
+    });
+    vm.runInContext(source.slice(source.indexOf("function getAgendaAttendanceData("), source.indexOf("function showReadonlyAgendaEntryDetail(")), context);
+    vm.runInContext(source.slice(source.indexOf("function renderAgendaAttendanceAddition("), source.indexOf("function renderAgendaEntryDialog(")), context);
+    const item = { id: "event-1" };
+    const entry = { id: "activity-1" };
+    const editor = context.renderAgendaAttendanceEditor(item, entry);
+    assert.match(editor, /<details class="agenda-attendance-editor" data-agenda-attendance-editor><summary>Namngivna deltagare <span class="agenda-attendance-count" data-agenda-attendance-count>· 2 personer i listan<\/span><\/summary>/);
+    assert.match(editor, /data-agenda-attendance-person="inherited" checked><span class="agenda-attendance-person-info"><button[^>]*data-agenda-attendee-detail="inherited"[^>]*>Ada &lt;Scout&gt;<\/button> <span class="agenda-attendance-person-meta" data-agenda-attendee-summary-meta>Spårare · Anmäld<\/span>/);
+    assert.doesNotMatch(editor, /Lång kommentar/);
+    assert.match(editor, /data-agenda-attendance-addition data-person-id="extra"><summary data-agenda-attendee-summary><span class="agenda-attendance-person-info"><button[^>]*data-agenda-attendee-detail="extra"[^>]*>Bo<\/button> <span class="agenda-attendance-person-meta" data-agenda-attendee-summary-meta>Ledare · Planerad<\/span>/);
+    assert.match(editor, /data-agenda-attendee-comment>Extra kommentar<\/textarea>/);
+    assert.match(context.renderAgendaAttendanceAddition({ id: "new", name: "", department: "Gäst", status: "planned", comment: "" }, true), /data-person-id="new" open>/);
+    assert.match(context.renderAgendaAttendanceAddition(data.attendees[1], false), /Ledare · Planerad/);
+    const details = context.renderAgendaAttendanceDetails(item, entry);
+    assert.match(details, /<details><summary>Anmälda till programpunkten <span class="agenda-attendance-count">· 2 personer i listan<\/span><\/summary>/);
+    assert.match(details, /Ada &lt;Scout&gt;[\s\S]*Spårare · Anmäld[\s\S]*Bo[\s\S]*Ledare · Planerad/);
+    assert.doesNotMatch(details, /Lång kommentar|Extra kommentar/);
+    const fields = {
+        "[data-agenda-attendee-name]": { value: "  Bea  " },
+        "[data-agenda-attendee-department]": { value: "Ledare" },
+        "[data-agenda-attendee-status]": { value: "uncertain" },
+        "[data-agenda-attendee-summary-name]": { textContent: "" },
+        "[data-agenda-attendee-summary-meta]": { textContent: "" }
+    };
+    context.updateAgendaAttendanceAdditionSummary({ querySelector: selector => fields[selector] });
+    assert.equal(fields["[data-agenda-attendee-summary-name]"].textContent, "Bea");
+    assert.equal(fields["[data-agenda-attendee-summary-meta]"].textContent, "Ledare · Vet ej");
+    data.agenda_overrides["activity-1"] = { included_ids: [], excluded_ids: ["inherited"] };
+    assert.match(context.renderAgendaAttendanceEditor(item, entry), /· 2 personer i listan/);
+    assert.match(context.renderAgendaAttendanceDetails(item, entry), /· 1 person i listan/);
+    const counter = { textContent: "" };
+    const names = [{ value: "  " }, { value: "Bo" }];
+    const countEditor = {
+        querySelectorAll: selector => selector === "[data-agenda-attendance-person]" ? [{ checked: false }] : names,
+        querySelector: () => counter
+    };
+    context.updateAgendaAttendanceCount(countEditor);
+    assert.equal(counter.textContent, "· 2 personer i listan");
+    names[0].value = "Ce";
+    context.updateAgendaAttendanceCount(countEditor);
+    assert.equal(counter.textContent, "· 3 personer i listan");
+    names.splice(0, 2);
+    context.updateAgendaAttendanceCount(countEditor);
+    assert.equal(counter.textContent, "· 1 person i listan");
+});
+
+test("attendee dialog reads current comments, restores focus and clears private data", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("function openAgendaAttendeeDetails(");
+    const end = source.indexOf("function renderAgendaAttendanceEditor(", start);
+    const elements = Object.fromEntries(["agendaAttendeeTitle", "agendaAttendeeMeta", "agendaAttendeeComment", "closeAgendaAttendeeModal", "closeAgendaEntryModal", "closeAgendaEntryDetail"].map(id => [id, { textContent: "", focus() { this.focused = true; } }]));
+    const modal = { classList: { add() { modal.hidden = true; }, remove() { modal.hidden = false; } } };
+    const background = { tagName: "MAIN", inert: false };
+    const alreadyInert = { tagName: "DIV", inert: true };
+    const attendee = { id: "inherited", name: "Ada", department: "Ledare", status: "registered", comment: "Allergi\n<test>", scope: "arrangement" };
+    const context = vm.createContext({
+        isSharedArrangementView: false,
+        agendaAttendeeModal: modal,
+        agendaAttendeeContext: null,
+        agendaAttendeeInertState: new Map(),
+        agendaEntryModal: { classList: { contains: () => false } },
+        document: { getElementById: id => elements[id], body: { children: [background, alreadyInert, modal] } },
+        window: {
+            GTScoutArrangementAttendance: { canRead: () => true },
+            GTScoutAuth: { getUser: () => ({ id: "user-1" }), getState: () => ({ karId: "kar-1" }) }
+        },
+        getAgendaAttendanceData: () => ({ attendees: [attendee] }),
+        getAttendanceStatusLabels: () => ({ planned: "Planerad", registered: "Anmäld", uncertain: "Vet ej" })
+    });
+    vm.runInContext(source.slice(start, end), context);
+    const trigger = { dataset: { agendaAttendeeDetail: "inherited" }, isConnected: true, closest: () => null, focus() { this.focused = true; } };
+    context.openAgendaAttendeeDetails(trigger, "event-1", "activity-1");
+    assert.equal(elements.agendaAttendeeTitle.textContent, "Ada");
+    assert.equal(elements.agendaAttendeeComment.textContent, "Allergi\n<test>");
+    assert.equal(background.inert, true);
+    context.closeAgendaAttendeeDetails();
+    assert.equal(elements.agendaAttendeeComment.textContent, "");
+    assert.equal(background.inert, false);
+    assert.equal(alreadyInert.inert, true);
+    assert.equal(trigger.focused, true);
+
+    const fields = {
+        "[data-agenda-attendee-name]": { value: "  Bo  " },
+        "[data-agenda-attendee-department]": { value: "Spårare" },
+        "[data-agenda-attendee-status]": { value: "uncertain" },
+        "[data-agenda-attendee-comment]": { value: "Osparad kommentar" }
+    };
+    const extra = { ...trigger, closest: () => ({ querySelector: selector => fields[selector] }) };
+    context.openAgendaAttendeeDetails(extra, "event-1", "activity-1");
+    assert.equal(elements.agendaAttendeeTitle.textContent, "Bo");
+    assert.equal(elements.agendaAttendeeMeta.textContent, "Spårare · Vet ej");
+    assert.equal(elements.agendaAttendeeComment.textContent, "Osparad kommentar");
+    context.closeAgendaAttendeeDetails(true);
+    context.window.GTScoutArrangementAttendance.canRead = () => false;
+    context.openAgendaAttendeeDetails(trigger, "event-1", "activity-1");
+    assert.equal(modal.hidden, true);
+    assert.equal(elements.agendaAttendeeComment.textContent, "");
 });
 
 test("manual attendee button saves the entered name, group, status and comment", async () => {

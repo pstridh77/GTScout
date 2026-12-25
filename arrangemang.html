@@ -7,7 +7,7 @@
     <link rel="icon" type="image/png" href="images/marken/lagerbal.png">
     <link rel="shortcut icon" type="image/png" href="images/marken/lagerbal.png">
     <link rel="apple-touch-icon" href="images/marken/lagerbal.png">
-    <link rel="stylesheet" href="css/style.css?v=attendance-8">
+    <link rel="stylesheet" href="css/style.css?v=attendance-13">
     <script src="js/supabase-config.js"></script>
     <script src="js/supabase-config.local.js"></script>
     <script src="js/auth.js"></script>
@@ -316,6 +316,19 @@
         </form>
     </div>
 
+    <div id="agendaAttendeeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="agendaAttendeeTitle">
+        <div class="modal-content agenda-attendee-dialog">
+            <button id="closeAgendaAttendeeModal" class="close-popup" type="button" aria-label="Stäng">&times;</button>
+            <h2 id="agendaAttendeeTitle"></h2>
+            <p id="agendaAttendeeMeta" class="agenda-attendee-dialog-meta"></p>
+            <div class="agenda-attendee-dialog-comment">
+                <strong>Kommentar</strong>
+                <p id="agendaAttendeeComment"></p>
+            </div>
+            <div class="modal-actions"><button id="closeAgendaAttendeeBtn" class="btn-secondary" type="button">Stäng</button></div>
+        </div>
+    </div>
+
     <div id="responsibilityModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="responsibilityDialogTitle">
         <form id="responsibilityForm" class="modal-content responsibility-dialog-content">
             <button id="closeResponsibilityModal" class="close-popup" type="button" aria-label="Stäng">&times;</button>
@@ -407,7 +420,7 @@
     <script src="js/songs-catalog.js"></script>
     <script src="js/campfire-picker.js"></script>
     <script src="js/campfire-plans-sync.js"></script>
-    <script src="js/arrangemang.js?v=attendance-12"></script>
+    <script src="js/arrangemang.js?v=attendance-19"></script>
     <script src="js/nav-preferences.js"></script><script src="js/header-controls.js"></script>
 </body>
 </html>

@@ -1376,6 +1376,19 @@ test("arrangement deletion requires unlocked editing in cards and dialogs", asyn
     assert.equal(removals, 2);
 });
 
+test("schedule cards use compact layout at one hour and below", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("function getScheduleCompactClasses(");
+    const end = source.indexOf("function renderArrangementScheduleOverview(", start);
+    const context = vm.createContext({});
+    vm.runInContext(source.slice(start, end), context);
+    assert.match(context.getScheduleCompactClasses(60), /--compact/);
+    assert.doesNotMatch(context.getScheduleCompactClasses(60), /--short/);
+    assert.match(context.getScheduleCompactClasses(45), /--compact.*--short/);
+    assert.equal(context.getScheduleCompactClasses(61), "");
+    assert.match(context.getScheduleCompactClasses(1440, false), /--compact/);
+});
+
 test("empty arrangement schedules hide only in read mode and retain every agenda kind", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function renderArrangementSchedule(item)");
@@ -1387,6 +1400,7 @@ test("empty arrangement schedules hide only in read mode and retain every agenda
         arrangementScheduleOverview: new Set(["schedule-test"]),
         arrangementDayExpansion: new Map(),
         arrangementSchemaExpansion: new Set(),
+        getScheduleCompactClasses: () => "",
         arrangementDates: () => [],
         renderArrangementScheduleOverview: () => "<p>Agenda</p>",
         escapeArrangementHtml: value => String(value ?? "")
@@ -1664,6 +1678,10 @@ test("agenda save feedback includes the database error and preserves local fallb
     const syncStatus = { textContent: "" };
     let toast;
     const context = vm.createContext({
+        agendaEntrySaveInFlight: false,
+        agendaAttendanceSaveHold: null,
+        activeAgendaEntryIsNew: false,
+        activeAgendaEntryIsCopy: false,
         document: { getElementById: id => id === "saveAgendaEntryBtn" ? saveButton : status },
         window: { GTScoutArrangements: { save: async () => ({
             localOnly: true, error: { code: "42501", message: "Permission denied" }
