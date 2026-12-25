@@ -1139,7 +1139,7 @@ for (const signedIn of [false, true]) {
     });
 }
 
-test("agenda participant editor supports all kinds and inherits every department", () => {
+test("agenda participant editor keeps inherited counts compact and supports overrides for every kind", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const context = vm.createContext({
         escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
@@ -1154,15 +1154,24 @@ test("agenda participant editor supports all kinds and inherits every department
         participants: { departments: { "Spårare": { scouts: 10, leaders: 2, parents: 0 }, Rover: { scouts: 5, leaders: 1, parents: 0 } }, officials: 0 },
         participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 6 } } } }
     };
-    for (const [kind, label] of [["meal", "måltiden"], ["activity", "aktiviteten"], ["program", "programpunkten"], ["campfire", "lägerbålet"]]) {
+    const inheritedHtml = context.renderAgendaParticipantEditor(arrangement, { kind: "program", date: "2026-10-10" });
+    assert.match(inheritedHtml, /14 deltagare · Dagens antal/);
+    assert.match(inheritedHtml, /Anpassa antal/);
+    assert.match(inheritedHtml, /value="day" checked/);
+    assert.match(inheritedHtml, /class="agenda-participant-fields hidden"[^>]*data-agenda-participant-fields/);
+    assert.match(inheritedHtml, /agenda-participants-reset hidden[^>]*data-reset-agenda-participants/);
+
+    for (const kind of ["meal", "activity", "program", "campfire"]) {
         const entry = { kind, date: "2026-10-10", shared: false, departments: ["Spårare"], participants_override: { departments: { "Spårare": { scouts: 0 } } } };
         const html = context.renderAgendaParticipantEditor(arrangement, entry);
-        assert.match(html, new RegExp(`Eget antal för ${label}`));
+        assert.match(html, /Redigera antal/);
+        assert.match(html, /8 deltagare · Eget antal/);
         assert.match(html, /8 deltagare/);
         assert.match(html, /name="agendaParticipantMode" value="own" checked/);
+        assert.match(html, /class="agenda-participant-fields hidden"[^>]*data-agenda-participant-fields/);
         assert.match(html, /value="0" placeholder="6"/);
-        assert.match(html, /Återställ till dagens antal/);
-        if (kind !== "meal") assert.match(html, /alla arrangemangets avdelningar/);
+        assert.match(html, /data-reset-agenda-participants>Återställ till dagens antal/);
+        if (kind !== "meal") assert.match(html, /Tomma fält använder dagens antal/);
     }
 });
 

@@ -509,8 +509,14 @@ body {
 .participant-day > button { margin-top: 10px; }
 .participant-days-group { min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid #d7e1eb; }
 .participant-days-group[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
-.agenda-participants-editor { grid-column: 1 / -1; min-width: 0; padding: 12px 0; border-top: 1px solid #d7e1eb; }
-.agenda-participants-modes { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
+.agenda-participants-editor { grid-column: 1 / -1; min-width: 0; padding: 10px 0; border: 0; border-top: 1px solid #d7e1eb; }
+.agenda-participants-editor > legend { padding: 0 5px; color: #52636a; font-size: .78rem; font-weight: 700; }
+.agenda-participants-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.agenda-participants-heading > p { min-width: 0; margin: 0; color: #52636a; font-size: .82rem; overflow-wrap: anywhere; }
+.agenda-participants-toggle { flex: 0 0 auto; margin: 0; padding: 6px 10px; font-size: .76rem; }
+.agenda-participant-fields { padding-top: 8px; }
+.agenda-participant-fields > small { display: block; margin-bottom: 8px; color: #65767b; font-size: .76rem; }
+.agenda-participants-reset { margin: 8px 0 0; padding: 6px 10px; font-size: .76rem; }
 .arrangement-participants-overview .arrangement-section-summary { flex-wrap: wrap; }
 .arrangement-participants-overview .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
 .arrangement-department-options { display: flex; flex-wrap: wrap; gap: 7px; }
