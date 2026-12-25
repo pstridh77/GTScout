@@ -1200,7 +1200,7 @@ test("the arrangement editor preserves existing participant overrides for every 
     for (const entry of context.readAgendaFromDom()) assert.equal(entry.participants_override, counts);
 });
 
-test("read-only agenda details show the resolved participant count and its source", () => {
+test("read-only agenda details show only differing participant counts without source labels", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const body = {};
     const context = vm.createContext({
@@ -1219,9 +1219,38 @@ test("read-only agenda details show the resolved participant count and its sourc
     const arrangement = { departments: ["Spårare"], participants: { departments: { "Spårare": { scouts: 5, leaders: 0, parents: 0 } }, officials: 0 } };
     const entry = { kind: "activity", source_id: "a", title: "Hajk", date: "2026-10-10", participants_override: { departments: { "Spårare": { scouts: 0 } } } };
     context.showReadonlyAgendaEntryDetail(arrangement, entry, null);
-    assert.match(body.innerHTML, /Deltagare · Eget antal<\/span><strong>0 deltagare/);
+    assert.match(body.innerHTML, /<span>Deltagare<\/span><strong>0 deltagare/);
+    assert.doesNotMatch(body.innerHTML, /Eget antal|Dagens antal/);
     context.showReadonlyAgendaEntryDetail(arrangement, { ...entry, participants_override: null }, null);
-    assert.match(body.innerHTML, /Deltagare · Arrangemangets antal<\/span><strong>5 deltagare/);
+    assert.doesNotMatch(body.innerHTML, /<span>Deltagare<\/span>/);
+});
+
+test("schedule agenda entries show only differing participant counts", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const context = vm.createContext({
+        departments: ["Spårare"],
+        escapeArrangementHtml: value => String(value ?? ""),
+        parseScheduleTime: () => null,
+        getMealRecipeIds: () => [],
+        getMealRecipeName: () => ""
+    });
+    loadParticipantHelpers(context);
+    vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function renderParticipantTable(")), context);
+    vm.runInContext(source.slice(source.indexOf("function renderScheduleEntry("), source.indexOf("function showReadonlyAgendaEntryDetail(")), context);
+    const arrangement = {
+        departments: ["Spårare"],
+        participants: { departments: { "Spårare": { scouts: 5, leaders: 0, parents: 0 } }, officials: 0 },
+        participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 3 } } } }
+    };
+    const baseEntry = { kind: "program", date: "2026-10-10", title: "Lägerbål" };
+    const dayOverride = context.renderScheduleEntry(baseEntry, null, "camp", false, arrangement);
+    assert.match(dayOverride, /3 deltagare/);
+    assert.doesNotMatch(dayOverride, /Eget antal|Dagens antal/);
+    assert.doesNotMatch(context.renderScheduleEntry({ ...baseEntry, date: "2026-10-11" }, null, "camp", false, arrangement), /arrangement-schedule-participant-count/);
+    const ownCount = { ...baseEntry, participants_override: { departments: { "Spårare": { scouts: 2 } } } };
+    const entryOverride = context.renderScheduleEntry(ownCount, null, "camp", false, arrangement);
+    assert.match(entryOverride, /2 deltagare/);
+    assert.doesNotMatch(entryOverride, /Eget antal|Dagens antal/);
 });
 
 test("participant overview days show only differences while the dialog retains all days", () => {
@@ -1247,6 +1276,8 @@ test("participant overview days show only differences while the dialog retains a
     assert.doesNotMatch(container.innerHTML, /data-participant-date="2026-10-09"/);
     assert.match(container.innerHTML, /data-participant-date="2026-10-10"/);
     assert.match(container.innerHTML, /data-participant-date="2026-10-11"/);
+    assert.match(container.innerHTML, /4 deltagare/);
+    assert.doesNotMatch(container.innerHTML, /Dagens antal|Eget antal/);
     context.renderParticipantDaysEditor(container, item, item.participants, {}, true);
     assert.match(container.innerHTML, /class="participant-days-group"/);
     assert.doesNotMatch(container.innerHTML, /class="participant-days-group" open/);
