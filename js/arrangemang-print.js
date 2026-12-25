@@ -1,4 +1,6 @@
 (function () {
+    let closeActivePreview = null;
+
     function escapeHtml(value) {
         return String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
     }
@@ -176,6 +178,82 @@
         const intro = `${renderResponsibilities(arrangement)}${arrangement.notes ? `<section><h2>Anteckningar</h2><p>${escapeHtml(arrangement.notes)}</p></section>` : ""}`;
         const schedule = (arrangement.agenda || []).length ? `<section class="schedule-section"><h2>Schema</h2>${renderAgendaDays(arrangement, recipes, songs)}</section>` : "";
         return `${renderSummary(arrangement)}${intro ? `<div class="intro-grid">${intro}</div>` : ""}${schedule}${renderPacking(arrangement, activities)}`;
+    }
+
+    function attendanceStatusLabels() {
+        return { registered: "Anmäld", planned: "Planerad", uncertain: "Vet ej", declined: "Kan inte" };
+    }
+
+    function attendanceReportGroups(report) {
+        const people = [...(report?.attendees || []), ...Object.values(report?.agendaAttendees || {}).flat()];
+        return [...new Set(people.map(person => person.department))].sort((a, b) => a.localeCompare(b, "sv"));
+    }
+
+    function renderAttendanceReport(arrangement, report, includeComments = false, filters = {}) {
+        const departments = arrangement.departments || [];
+        const participants = arrangement.participants || {};
+        const totals = window.GTScoutParticipants.totals(departments, participants);
+        const count = value => Number.isSafeInteger(value) && value >= 0 ? String(value) : "–";
+        const participantRows = departments.map(department => {
+            const row = participants.departments?.[department] || {};
+            return `<tr><th scope="row">${escapeHtml(department)}</th><td>${department === "Ledare" ? "–" : count(row.scouts)}</td><td>${count(row.leaders)}</td><td>${department === "Ledare" ? "–" : count(row.parents === undefined ? 0 : row.parents)}</td></tr>`;
+        }).join("");
+        const totalText = totals.hasCounts ? `${totals.total} deltagare${totals.complete ? "" : " · preliminärt"}` : "Antal ej angivet";
+        const countSection = `<section class="report-section"><h2>Planerat deltagarantal</h2><table class="report-table"><thead><tr><th>Avdelning</th><th>Scouter</th><th>Ledare</th><th>Föräldrar</th></tr></thead><tbody>${participantRows}<tr><th scope="row">Övriga funktionärer</th><td>–</td><td>${count(participants.officials)}</td><td>–</td></tr></tbody></table><p><strong>${escapeHtml(totalText)}</strong></p><p class="report-note">Planerat antal är separat från de namngivna anmälningarna.</p></section>`;
+        const statuses = attendanceStatusLabels();
+        const attendees = report?.attendees || [];
+        const matchesFilter = person => (!filters.statuses || filters.statuses.has(person.status))
+            && (!filters.groups || filters.groups.has(person.department));
+        const comparePeople = (a, b) => a.department.localeCompare(b.department, "sv")
+            || (statuses[a.status] || a.status).localeCompare(statuses[b.status] || b.status, "sv")
+            || a.name.localeCompare(b.name, "sv");
+        const baseAttendees = attendees.filter(person => person.status !== "declined");
+        const baseById = new Map(baseAttendees.map(person => [person.id, person]));
+        let attendeeSection;
+        if (report?.unavailable) {
+            attendeeSection = `<section class="report-section"><h2>Namngivna anmälningar</h2><p>${escapeHtml(report.unavailable)}</p></section>`;
+        } else {
+            const selectedAttendees = attendees.filter(matchesFilter);
+            const statusSummary = Object.entries(statuses).filter(([status]) => !filters.statuses || filters.statuses.has(status))
+                .map(([status, label]) => `${label}: ${selectedAttendees.filter(person => person.status === status).length}`).join(" · ");
+            const groups = new Map();
+            selectedAttendees.sort(comparePeople)
+                .forEach(person => {
+                    if (!groups.has(person.department)) groups.set(person.department, []);
+                    groups.get(person.department).push(person);
+                });
+            const tables = [...groups].map(([group, people]) => `<h3>${escapeHtml(group)}</h3><table class="report-table"><thead><tr><th>Avprickning</th><th>Namn</th><th>Status</th>${includeComments ? "<th>Kommentar</th>" : ""}</tr></thead><tbody>${people.map(person =>
+                `<tr><td class="report-check"><span class="checkbox" aria-label="Ej avprickad"></span></td><td>${escapeHtml(person.name)}</td><td>${escapeHtml(statuses[person.status] || person.status)}</td>${includeComments ? `<td class="report-comment">${escapeHtml(person.comment || "")}</td>` : ""}</tr>`).join("")}</tbody></table>`).join("");
+            const selectionNote = filters.statuses || filters.groups
+                ? `<p class="report-note">Urval: ${escapeHtml(Object.entries(statuses).filter(([status]) => !filters.statuses || filters.statuses.has(status)).map(([, label]) => label).join(", ") || "inga statusar")} · ${escapeHtml((filters.groups ? [...filters.groups].sort((a, b) => a.localeCompare(b, "sv")) : attendanceReportGroups(report)).join(", ") || "inga grupper")}</p>` : "";
+            const emptyMessage = attendees.length ? "Inga deltagare matchar urvalet." : "Inga namngivna deltagare.";
+            attendeeSection = `<section class="report-section"><h2>Namngivna anmälningar</h2>${selectionNote}${statusSummary ? `<p>${escapeHtml(statusSummary)}</p>` : ""}${tables || `<p class="empty">${emptyMessage}</p>`}</section>`;
+        }
+        const deviations = [...(arrangement.agenda || [])]
+            .sort((a, b) => String(a.date || "").localeCompare(String(b.date || "")) || String(a.time || "").localeCompare(String(b.time || "")))
+            .map(entry => {
+                const effectiveTotals = window.GTScoutParticipants.resolve(arrangement, entry.date, entry).totals;
+                const countDiffers = effectiveTotals.hasCounts && (!totals.hasCounts || effectiveTotals.total !== totals.total);
+                const countText = countDiffers ? `${effectiveTotals.total} deltagare${effectiveTotals.complete ? "" : " · preliminärt"}` : "";
+                const effective = report?.unavailable ? [] : report?.agendaAttendees?.[entry.id] || [];
+                const effectiveById = new Map(effective.map(person => [person.id, person]));
+                const added = effective.filter(person => !baseById.has(person.id) && matchesFilter(person)).sort(comparePeople);
+                const removed = baseAttendees.filter(person => !effectiveById.has(person.id) && matchesFilter(person)).sort(comparePeople);
+                const describePerson = person => `${escapeHtml(person.name)} (${escapeHtml(statuses[person.status] || person.status)})${includeComments && person.comment ? ` – ${escapeHtml(person.comment)}` : ""}`;
+                const changes = [
+                    added.length ? `Tillkommer: ${added.map(describePerson).join(", ")}` : "",
+                    removed.length ? `Deltar inte: ${removed.map(describePerson).join(", ")}` : ""
+                ].filter(Boolean);
+                if (!countText && !changes.length) return "";
+                const date = formatDate(entry.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) || "Datum saknas";
+                return `<li><strong>${escapeHtml(date)}${entry.time ? ` · ${escapeHtml(entry.time)}` : ""} · ${escapeHtml(entry.title || "Programpunkt")}</strong>${countText ? `<div>${escapeHtml(countText)}</div>` : ""}${changes.map(change => `<div class="report-comment">${change}</div>`).join("")}</li>`;
+            }).filter(Boolean);
+        const deviationSection = `<section class="report-section"><h2>Avvikelser per programpunkt</h2>${deviations.length ? `<ul class="report-deviations">${deviations.join("")}</ul>` : '<p class="empty">Inga avvikelser att visa för urvalet.</p>'}${report?.unavailable ? "<p>Avvikelser i namngivna deltagare är inte tillgängliga.</p>" : ""}</section>`;
+        return `${renderSummary(arrangement)}${countSection}${attendeeSection}${deviationSection}`;
+    }
+
+    function attendanceReportStyles() {
+        return `.report-section{margin:0 0 7mm}.report-section h2{margin-bottom:2mm}.report-section h3{margin:4mm 0 2mm;break-after:avoid}.report-table{width:100%;border-collapse:collapse;margin:0 0 3mm;font-size:9pt}.report-table th,.report-table td{padding:2mm;border-bottom:1px solid #cbd9d6;text-align:left;vertical-align:top}.report-table thead{display:table-header-group}.report-table tr{break-inside:avoid}.report-check{width:25mm}.report-check .checkbox{display:block}.report-comment{white-space:pre-wrap;overflow-wrap:anywhere}.report-note{font-size:8pt;color:#52686d}.report-deviations{padding-left:5mm}.report-deviations li{padding:2mm 0;break-inside:avoid}`;
     }
 
     function getOverviewDates(arrangement) {
@@ -358,12 +436,19 @@
         return `.overview-page{display:flex;flex-direction:column;min-height:0;break-inside:avoid-page}.overview-grid{position:relative;display:grid;grid-template-columns:15mm repeat(var(--overview-day-count),minmax(0,1fr));grid-template-rows:14mm minmax(30px,auto) var(--overview-rows);gap:0;border-top:1px solid #aebfbc;border-left:1px solid #aebfbc;break-inside:avoid-page}.overview-legend-row{display:flex;align-items:center;flex-wrap:wrap;gap:2mm 3mm;margin:0 0 3mm;color:#52686d;font-size:8pt;break-after:avoid-page}.overview-legend-row>strong{flex:0 0 auto;color:#164a4d}.overview-time-heading,.overview-day-heading,.overview-time-cell,.overview-time-slot{min-width:0;box-sizing:border-box;border-right:1px solid #aebfbc;border-bottom:1px solid #aebfbc}.overview-time-heading,.overview-day-heading{display:flex;align-items:center;justify-content:center;padding:1.5mm;background:#eaf1ef;font-weight:700}.overview-day-heading{flex-direction:column;gap:1mm;font-size:9pt;color:#164a4d;text-align:center}.overview-day-heading strong{font-size:11pt}.overview-time-heading{font-size:8pt}.overview-time-cell{padding:1mm 1.5mm;background:#f5f8f7;color:#52636a;font-size:7.5pt;font-weight:700;text-align:right}.overview-all-day-label{display:flex;align-items:center;justify-content:center;text-align:center}.overview-time-slot{display:grid;align-content:start;gap:1mm;min-height:0;padding:1mm;background:#fff}.overview-timed-entry{position:relative;z-index:2;align-self:stretch;width:var(--lane-width);min-width:0;height:100%;margin-left:var(--lane-offset);padding:1.5mm;overflow:hidden;border:0;border-left:1.5mm solid rgba(255,255,255,.75);border-radius:2mm;background:var(--event-color);color:var(--event-text);line-height:1.15}.overview-entry>strong{display:block;margin:0;font-size:8pt;overflow-wrap:anywhere}.overview-entry>small{display:block;margin-top:1mm;color:inherit;font-size:7pt;overflow-wrap:anywhere}.overview-entry--meal{background:#d94c79!important;color:#fff!important}.overview-all-day .overview-entry{padding:1.5mm;border:0;border-radius:2mm;background:var(--event-color);color:var(--event-text)}.overview-legend{display:flex;flex-wrap:wrap;gap:1mm 2mm;margin-top:1mm}.overview-team{display:inline-flex;align-items:center;gap:1mm;padding:.5mm 1.5mm;border:1px solid #c4d1ce;border-radius:1mm;background:var(--team-color);color:var(--team-text);font-size:7pt;font-weight:700}@media print{.overview-grid,.overview-entry{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
     }
 
-    function openDocument(item, mode, recipes = [], activities = [], songs = []) {
+    function openDocument(item, mode, recipes = [], activities = [], songs = [], attendanceReport = null) {
         const title = mode === "overview" ? `${item.title} - schemaöversikt`
             : mode === "kitchen" ? `${item.title} - recept till köket`
+            : mode === "attendance" ? `${item.title} - deltagare och anmälningar`
             : `${item.title} - planering och packning`;
+        if (mode === "attendance" && !attendanceReport) return false;
         const overviewDates = mode === "overview" ? getOverviewDates(item) : [];
         const selectedDates = new Set(overviewDates);
+        const attendanceStatuses = attendanceStatusLabels();
+        const attendanceGroups = mode === "attendance" && !attendanceReport.unavailable ? attendanceReportGroups(attendanceReport) : [];
+        const selectedStatuses = new Set(Object.keys(attendanceStatuses));
+        const selectedGroups = new Set(attendanceGroups);
+        closeActivePreview?.();
         document.getElementById("arrangementPrintPreview")?.remove();
         const preview = document.createElement("section");
         preview.id = "arrangementPrintPreview";
@@ -374,16 +459,25 @@
         const dayPicker = mode === "overview"
             ? `<fieldset class="arrangement-print-days"><legend data-print-days-count>Dagar som skrivs ut (${overviewDates.length}/${overviewDates.length})</legend><div class="arrangement-print-days-options">${overviewDates.map(date => `<label><input type="checkbox" data-print-date="${escapeHtml(date)}" checked><span>${escapeHtml(formatDate(date, { weekday: "short", day: "numeric", month: "short" }))}</span></label>`).join("")}</div></fieldset>`
             : "";
+        const commentPicker = mode === "attendance" && !attendanceReport.unavailable
+            ? `<label class="arrangement-print-comments"><input type="checkbox" data-print-comments> Skriv ut kommentarer (kan innehålla känslig information)</label>`
+            : "";
+        const attendancePicker = mode === "attendance" && !attendanceReport.unavailable
+            ? `<div class="arrangement-print-attendance-filters"><fieldset class="arrangement-print-days"><legend>Status för namngivna deltagare</legend><div class="arrangement-print-days-options">${Object.entries(attendanceStatuses).map(([status, label]) => `<label><input type="checkbox" data-print-status="${escapeHtml(status)}" checked><span>${escapeHtml(label)}</span></label>`).join("")}</div></fieldset><fieldset class="arrangement-print-days"><legend>Grupper för namngivna deltagare</legend><div class="arrangement-print-days-options">${attendanceGroups.length ? attendanceGroups.map(group => `<label><input type="checkbox" data-print-group="${escapeHtml(group)}" checked><span>${escapeHtml(group)}</span></label>`).join("") : "<span>Inga grupper i deltagarlistan.</span>"}</div></fieldset></div>`
+            : "";
         const toolbarActions = `<div class="arrangement-print-preview-toolbar-actions"><button class="btn-secondary" type="button" data-close-print-preview>Stäng</button><button class="btn-primary" type="button" data-print-preview disabled>Skriv ut</button></div>`;
-        preview.innerHTML = `<div class="arrangement-print-preview-toolbar${mode === "overview" ? " arrangement-print-preview-toolbar--overview" : ""}"><div class="arrangement-print-preview-toolbar-heading"><strong>${escapeHtml(title)}</strong>${toolbarActions}</div>${dayPicker}</div>`;
+        preview.innerHTML = `<div class="arrangement-print-preview-toolbar${mode === "overview" ? " arrangement-print-preview-toolbar--overview" : mode === "attendance" ? " arrangement-print-preview-toolbar--attendance" : ""}"><div class="arrangement-print-preview-toolbar-heading"><strong>${escapeHtml(title)}</strong>${toolbarActions}</div>${dayPicker}${attendancePicker}${commentPicker}</div>`;
         const frame = document.createElement("iframe");
         frame.title = `Förhandsvisning: ${title}`;
-        const extraStyles = mode === "overview" ? `${overviewStyles()}.overview-grid .overview-timed-entry{display:block}.overview-grid .overview-wide-meal{display:flex;align-items:center;justify-content:center;width:auto;margin-left:0;text-align:center;z-index:1}.overview-timed-entry>strong,.overview-timed-entry>small{color:inherit}.overview-entry-label{width:fit-content;max-width:100%;margin:0 auto 1mm;padding:1mm 1.5mm;border-radius:2mm;background:#fff;color:#123f60!important;font-size:7.5pt;line-height:1.1;text-align:center;white-space:normal;overflow-wrap:anywhere}.overview-wide-meal .overview-entry-label{background:transparent;color:#fff!important;font-size:11pt}.overview-page>.document-header h1{text-align:center;color:#123f60;font-size:22pt}.overview-page>.document-header{margin-bottom:2mm;padding-bottom:2mm}.overview-page>.document-header .eyebrow{text-align:center}.overview-legend-row{margin-bottom:2mm}` : "";
+        const extraStyles = mode === "overview" ? `${overviewStyles()}.overview-grid .overview-timed-entry{display:block}.overview-grid .overview-wide-meal{display:flex;align-items:center;justify-content:center;width:auto;margin-left:0;text-align:center;z-index:1}.overview-timed-entry>strong,.overview-timed-entry>small{color:inherit}.overview-entry-label{width:fit-content;max-width:100%;margin:0 auto 1mm;padding:1mm 1.5mm;border-radius:2mm;background:#fff;color:#123f60!important;font-size:7.5pt;line-height:1.1;text-align:center;white-space:normal;overflow-wrap:anywhere}.overview-wide-meal .overview-entry-label{background:transparent;color:#fff!important;font-size:11pt}.overview-page>.document-header h1{text-align:center;color:#123f60;font-size:22pt}.overview-page>.document-header{margin-bottom:2mm;padding-bottom:2mm}.overview-page>.document-header .eyebrow{text-align:center}.overview-legend-row{margin-bottom:2mm}` : mode === "attendance" ? attendanceReportStyles() : "";
         const guideStyles = mode === "overview" ? `.overview-page{height:279mm}.overview-grid{flex:1 1 auto;min-height:0;grid-template-rows:14mm minmax(30px,auto) var(--overview-rows);border-right:1px solid #aebfbc}.overview-grid .overview-time-cell:not(.overview-all-day-label),.overview-grid .overview-time-slot{border-bottom:0}.overview-grid .overview-all-day{border-bottom:1px solid #aebfbc}.overview-grid .overview-day-heading,.overview-grid .overview-time-slot{border-right:0}.overview-grid .overview-hour-line{height:0!important;border-top:1px solid #aebfbc!important;background:none!important;z-index:1}.overview-grid .overview-day-line{width:0!important;border-left:1px solid #aebfbc!important;background:none!important;z-index:1}` : "";
         const headerStyles = mode === "overview" ? `.overview-document-header{text-align:center;margin-bottom:2mm;padding-bottom:2mm}.overview-document-header>.eyebrow{margin-bottom:2mm;text-align:center}.overview-title-line{display:flex;align-items:baseline;justify-content:center;flex-wrap:wrap;gap:1mm 7mm;margin:0}.overview-page>.overview-document-header .overview-title-line h1{margin:0;color:#123f60;font-size:22pt}.overview-location{display:inline-flex;align-items:center;gap:2mm;color:#52636a;font-size:12pt;font-weight:600}.overview-location>span{color:#93a7a7}.overview-document-header>.description{margin-top:2mm}` : "";
         const renderFrame = () => {
             const content = mode === "overview"
                 ? renderOverviewPages(item, recipes, [...selectedDates])
+                : mode === "attendance"
+                ? renderAttendanceReport(item, attendanceReport, Boolean(preview.querySelector("[data-print-comments]")?.checked),
+                    attendanceReport.unavailable ? {} : { statuses: selectedStatuses, groups: selectedGroups })
                 : renderPlanningDocument(item, recipes, activities, songs);
             preview.querySelector("[data-print-preview]").disabled = true;
             frame.srcdoc = `<!DOCTYPE html><html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${documentStyles(mode)}${extraStyles}${headerStyles}${guideStyles}</style></head><body>${content}</body></html>`;
@@ -410,15 +504,35 @@
             frame.addEventListener("load", () => { printButton.disabled = false; });
             renderFrame();
         }
+        let unsubscribeAuth = null;
+        let closed = false;
         const close = () => {
+            closed = true;
             preview.remove();
             document.body.classList.remove("arrangement-print-preview-open");
             document.removeEventListener("keydown", handleEscape);
             window.removeEventListener("message", handleKitchenState);
+            unsubscribeAuth?.();
+            unsubscribeAuth = null;
+            if (closeActivePreview === close) closeActivePreview = null;
         };
+        closeActivePreview = close;
         const handleEscape = event => { if (event.key === "Escape") close(); };
         preview.querySelector("[data-close-print-preview]").addEventListener("click", close);
         printButton.addEventListener("click", () => frame.contentWindow.print());
+        preview.querySelector("[data-print-comments]")?.addEventListener("change", renderFrame);
+        if (mode === "attendance" && !attendanceReport.unavailable) {
+            preview.querySelectorAll("[data-print-status]").forEach(input => input.addEventListener("change", () => {
+                if (input.checked) selectedStatuses.add(input.dataset.printStatus);
+                else selectedStatuses.delete(input.dataset.printStatus);
+                renderFrame();
+            }));
+            preview.querySelectorAll("[data-print-group]").forEach(input => input.addEventListener("change", () => {
+                if (input.checked) selectedGroups.add(input.dataset.printGroup);
+                else selectedGroups.delete(input.dataset.printGroup);
+                renderFrame();
+            }));
+        }
         if (mode === "overview") {
             const dayInputs = [...preview.querySelectorAll("[data-print-date]")];
             const updateDaySelection = () => {
@@ -434,6 +548,19 @@
             updateDaySelection();
         }
         document.addEventListener("keydown", handleEscape);
+        if (mode === "attendance" && !attendanceReport.unavailable) {
+            const userId = window.GTScoutAuth?.getUser?.()?.id;
+            const karId = window.GTScoutAuth?.getState?.()?.karId;
+            unsubscribeAuth = window.GTScoutAuth?.onChange?.(() => {
+                if (!window.GTScoutArrangementAttendance?.canRead?.()
+                    || window.GTScoutAuth?.getUser?.()?.id !== userId
+                    || window.GTScoutAuth?.getState?.()?.karId !== karId) close();
+            }) || null;
+            if (closed) {
+                unsubscribeAuth?.();
+                return true;
+            }
+        }
         preview.querySelector("[data-close-print-preview]").focus();
         return true;
     }

@@ -1748,7 +1748,8 @@ function renderArrangements() {
             : "";
         const detailsOpen = expandedArrangementIds.has(item.id);
         const cardWidth = detailsOpen && item.departments.length > 2 ? " arrangement-card--wide" : "";
-        const printActions = `<div class="arrangement-card-print"><details class="arrangement-print-menu"><summary class="btn-secondary">Skriv ut</summary><div class="arrangement-print-menu-options" role="group" aria-label="Utskriftsformat"><button type="button" data-print-arrangement="planning" data-arrangement-id="${escapeArrangementHtml(item.id)}">Planering och packning · A4</button><button type="button" data-print-arrangement="overview" data-arrangement-id="${escapeArrangementHtml(item.id)}">Schemaöversikt · A3</button><button type="button" data-print-arrangement="kitchen" data-arrangement-id="${escapeArrangementHtml(item.id)}">Recept till köket · A4</button></div></details></div>`;
+        const attendancePrint = !isSharedArrangementView ? `<button type="button" data-print-arrangement="attendance" data-arrangement-id="${escapeArrangementHtml(item.id)}">Deltagare och anmälningar · A4</button>` : "";
+        const printActions = `<div class="arrangement-card-print"><details class="arrangement-print-menu"><summary class="btn-secondary">Skriv ut</summary><div class="arrangement-print-menu-options" role="group" aria-label="Utskriftsformat"><button type="button" data-print-arrangement="planning" data-arrangement-id="${escapeArrangementHtml(item.id)}">Planering och packning · A4</button><button type="button" data-print-arrangement="overview" data-arrangement-id="${escapeArrangementHtml(item.id)}">Schemaöversikt · A3</button><button type="button" data-print-arrangement="kitchen" data-arrangement-id="${escapeArrangementHtml(item.id)}">Recept till köket · A4</button>${attendancePrint}</div></details></div>`;
         const canShare = !item.local_only && window.GTScoutArrangements?.canWrite?.();
         const deleteAction = canEditDetails
             ? `<button class="arrangement-delete-icon" type="button" data-delete-arrangement="${escapeArrangementHtml(item.id)}" aria-label="Ta bort ${escapeArrangementHtml(item.title)}" title="Ta bort arrangemang"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3h6l1 2h5v2H3V5h5l1-2Zm-3 6h12l-1 12H7L6 9Zm3 2v7h2v-7H9Zm4 0v7h2v-7h-2Z"/></svg></button>`
@@ -3283,7 +3284,25 @@ arrangementsGrid.addEventListener("click", event => {
     event.stopPropagation();
     const arrangement = arrangements.find(item => item.id === button.dataset.arrangementId);
     if (!arrangement) return;
-    const opened = window.GTScoutArrangementPrint?.openDocument(arrangement, button.dataset.printArrangement, recipes, activities, campfireSongs);
+    const mode = button.dataset.printArrangement;
+    let attendanceReport = null;
+    if (mode === "attendance") {
+        const attendance = window.GTScoutArrangementAttendance;
+        if (isSharedArrangementView) return;
+        if (arrangement.local_only) attendanceReport = { unavailable: "Namngivna deltagare är inte tillgängliga för lokala arrangemang." };
+        else if (!attendance?.canRead?.()) attendanceReport = { unavailable: "Logga in med kårtillhörighet för att visa namngivna deltagare." };
+        else if (attendance.isLoading?.()) attendanceReport = { unavailable: "Deltagarlistan hämtas fortfarande. Stäng och öppna rapporten igen när den har laddats." };
+        else if (attendance.getError?.()) attendanceReport = { unavailable: `Kunde inte läsa deltagarlistan: ${attendance.getError()}` };
+        else {
+            const data = attendance.get(arrangement.id);
+            attendanceReport = {
+                attendees: data.attendees.filter(person => person.scope !== "agenda"),
+                agendaAttendees: Object.fromEntries((arrangement.agenda || []).map(entry =>
+                    [entry.id, getEffectiveAgendaAttendees(data, entry.id)]))
+            };
+        }
+    }
+    const opened = window.GTScoutArrangementPrint?.openDocument(arrangement, mode, recipes, activities, campfireSongs, attendanceReport);
     if (!opened) showArrangementToast("Tillåt popup-fönster för att öppna utskriften.", "error");
 });
 document.getElementById("arrangementSearch").addEventListener("input", renderArrangements);

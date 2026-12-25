@@ -252,6 +252,10 @@ body {
 .arrangement-print-days-options label { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid rgba(255,255,255,.32); border-radius: 4px; background: rgba(255,255,255,.1); color: #fff; font-size: .75rem; white-space: nowrap; cursor: pointer; }
 .arrangement-print-days-options input { width: 14px; height: 14px; margin: 0; accent-color: #58c5a4; }
 .arrangement-print-days-options input:disabled { opacity: .65; }
+.arrangement-print-preview-toolbar--attendance { max-height: 45vh; overflow-y: auto; }
+.arrangement-print-attendance-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.arrangement-print-comments { display: inline-flex; align-items: center; gap: 6px; color: #fff; font-size: .9rem; cursor: pointer; }
+.arrangement-print-comments input { width: 16px; height: 16px; margin: 0; accent-color: #58c5a4; }
 .arrangement-print-preview iframe { width: min(100%, 1200px); height: 100%; justify-self: center; border: 0; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .2); }
 @media (max-width: 520px) {
     .arrangement-print-preview { padding: 8px; }
