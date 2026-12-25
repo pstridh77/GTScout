@@ -557,8 +557,13 @@ body {
 .attendance-import-content .attendance-import-hint { font-size: .77rem; }
 .attendance-import-content textarea { min-height: 110px; resize: vertical; }
 .attendance-import-preview { max-height: 35vh; overflow: auto; border: 1px solid #d7e1eb; }
-.attendance-import-preview table { width: 100%; min-width: 620px; border-collapse: collapse; font-size: .8rem; }
-.attendance-import-preview th, .attendance-import-preview td { padding: 7px; border-bottom: 1px solid #e2e8e8; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.attendance-import-preview table { width: 100%; min-width: 680px; table-layout: fixed; border-collapse: collapse; font-size: .8rem; }
+.attendance-import-preview th, .attendance-import-preview td { box-sizing: border-box; padding: 7px; border-bottom: 1px solid #e2e8e8; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.attendance-import-preview th:nth-child(1) { width: 40px; }
+.attendance-import-preview th:nth-child(2) { width: 120px; }
+.attendance-import-preview th:nth-child(3) { width: 105px; }
+.attendance-import-preview th:nth-child(4) { width: 90px; }
+.attendance-import-preview th:nth-child(6) { width: 100px; }
 .attendance-import-preview th { color: #52636a; background: #f5f8f8; }
 .attendance-import-preview td { white-space: pre-wrap; }
 .attendance-import-preview .attendance-import-errors { color: #8e2020; }
