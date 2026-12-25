@@ -1222,18 +1222,25 @@ function renderScheduleEntry(entry, departmentIndex = null, arrangementId = "", 
         ? `<span class="arrangement-schedule-drag-handle" data-agenda-drag-handle title="Dra för att flytta starttiden" aria-hidden="true"></span><span class="arrangement-schedule-resize-handle" data-agenda-resize-handle title="Dra för att ändra längden" aria-hidden="true"></span>`
         : "";
     const participantSummary = arrangement ? getParticipantDeviationSummary(arrangement, entry.date, entry) : "";
-    const namedAttendees = arrangement && !isSharedArrangementView && !arrangement.local_only
+    const attendanceData = arrangement && !isSharedArrangementView && !arrangement.local_only
         && window.GTScoutArrangementAttendance?.canRead?.() && !window.GTScoutArrangementAttendance?.isLoading?.()
-        ? getEffectiveAgendaAttendees(getAgendaAttendanceData(arrangement.id), entry.id)
+        ? getAgendaAttendanceData(arrangement.id)
+        : null;
+    const namedAttendees = attendanceData ? getEffectiveAgendaAttendees(attendanceData, entry.id) : [];
+    const arrangementAttendees = attendanceData
+        ? attendanceData.attendees.filter(person => person.scope !== "agenda" && person.status !== "declined")
         : [];
+    const arrangementAttendeeStatuses = new Map(arrangementAttendees.map(person => [person.id, person.status]));
+    const attendanceDiffers = namedAttendees.length !== arrangementAttendees.length
+        || namedAttendees.some(person => arrangementAttendeeStatuses.get(person.id) !== person.status);
     const registeredAttendeeCount = namedAttendees.filter(person => person.status === "registered").length;
     const plannedAttendeeCount = namedAttendees.filter(person => person.status === "planned").length;
     const uncertainAttendeeCount = namedAttendees.filter(person => person.status === "uncertain").length;
-    const attendeeSummary = [
+    const attendeeSummary = attendanceDiffers ? [
         registeredAttendeeCount ? `${registeredAttendeeCount} anmälda` : "",
         plannedAttendeeCount ? `${plannedAttendeeCount} planerade` : "",
         uncertainAttendeeCount ? `${uncertainAttendeeCount} vet ej` : ""
-    ].filter(Boolean).join(" · ");
+    ].filter(Boolean).join(" · ") : "";
     const participantCount = [participantSummary, attendeeSummary].filter(Boolean).length
         ? `<small class="arrangement-schedule-participant-count">${escapeArrangementHtml([participantSummary, attendeeSummary].filter(Boolean).join(" · "))}</small>`
         : "";

@@ -541,6 +541,47 @@ test("uncertain attendees retain their status in arrangements and agenda views",
     assert.match(schedule, /class="arrangement-schedule-responsible">Ansvarig: Emma<\/small><small class="arrangement-schedule-participant-count">2 vet ej<\/small>/);
 });
 
+test("schedule hides inherited attendee counts and shows them when an agenda list differs", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const data = {
+        attendees: [
+            { id: "person-1", name: "Ada", status: "registered" },
+            { id: "person-2", name: "Bo", status: "registered" }
+        ],
+        agenda_overrides: {}
+    };
+    const context = vm.createContext({
+        data,
+        departments: ["Spårare"],
+        isSharedArrangementView: false,
+        window: {
+            GTScoutArrangementAttendance: {
+                canRead: () => true, isLoading: () => false,
+                get: () => data
+            }
+        },
+        escapeArrangementHtml: value => String(value ?? ""),
+        parseScheduleTime: () => null,
+        getParticipantDeviationSummary: () => "",
+        getMealRecipeIds: () => [],
+        getMealRecipeName: () => "",
+        getAgendaAttendanceData: () => data
+    });
+    const attendeesStart = source.indexOf("function getEffectiveAgendaAttendees(");
+    const attendeesEnd = source.indexOf("function renderArrangementAttendance(", attendeesStart);
+    vm.runInContext(source.slice(attendeesStart, attendeesEnd), context);
+    vm.runInContext(source.slice(source.indexOf("function renderScheduleEntry("), source.indexOf("function showReadonlyAgendaEntryDetail(")), context);
+
+    const arrangement = { id: "event-1", departments: ["Spårare"] };
+    const entry = { id: "activity-1", title: "Aktivitet", kind: "activity" };
+    const inherited = context.renderScheduleEntry(entry, null, arrangement.id, false, arrangement);
+    assert.doesNotMatch(inherited, /arrangement-schedule-participant-count|anmälda/);
+
+    data.agenda_overrides["activity-1"] = { included_ids: [], excluded_ids: ["person-2"] };
+    const deviating = context.renderScheduleEntry(entry, null, arrangement.id, false, arrangement);
+    assert.match(deviating, /1 anmälda/);
+});
+
 test("agenda attendance lists are collapsed and show names, groups and statuses without inherited comments", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const data = {
