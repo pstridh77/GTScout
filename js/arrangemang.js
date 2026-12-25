@@ -56,6 +56,8 @@ const mealRecipeInertState = new Map();
 let draftParticipants = { departments: {}, officials: null };
 let draftParticipantDays = {};
 let arrangementToastTimer = null;
+let attendanceSearchTimer = null;
+let attendanceSearchRevision = 0;
 let activeScheduleGesture = null;
 let suppressScheduleClickUntil = 0;
 const arrangementDayExpansion = new Map();
@@ -66,6 +68,7 @@ const collapsedArrangementMeals = new Set();
 const collapsedArrangementChecklist = new Set();
 const collapsedArrangementEquipment = new Set();
 const expandedArrangementIds = new Set();
+const expandedAttendanceIds = new Set();
 const collapsedArrangementYears = new Set();
 const arrangementDetailEditModes = new Set();
 const collapseAllArrangementButtons = document.querySelectorAll('[data-collapse-all="arrangements"]');
@@ -618,7 +621,9 @@ function updateParticipantDay(row, item, base) {
 }
 
 function renderArrangementParticipants(item, canEdit) {
-    if (!canEdit && !getParticipantTotals(item.departments, item.participants).hasCounts && !Object.keys(item.participant_days || {}).length) return "";
+    const attendance = window.GTScoutArrangementAttendance;
+    const showAttendance = !isSharedArrangementView && attendance?.canRead?.();
+    if (!canEdit && !getParticipantTotals(item.departments, item.participants).hasCounts && !Object.keys(item.participant_days || {}).length && !showAttendance) return "";
     const editButton = canEdit
         ? `<button class="btn-secondary arrangement-edit-details-icon arrangement-participants-edit" type="button" data-edit-participants="${escapeArrangementHtml(item.id)}" aria-label="Redigera deltagare för ${escapeArrangementHtml(item.title)}" title="Redigera deltagare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>`
         : "";
@@ -628,7 +633,8 @@ function renderArrangementParticipants(item, canEdit) {
         renderParticipantDaysEditor(container, item, item.participants, item.participant_days || {}, false, true);
         daysHtml = container.innerHTML;
     }
-    return `<details class="arrangement-participants-overview"><summary class="arrangement-section-summary"><strong>Deltagare</strong>${editButton}<span>${escapeArrangementHtml(getParticipantSummary(item.departments, item.participants))}</span></summary><div class="arrangement-participants-content">${renderParticipantTable(item.departments, item.participants)}${daysHtml}</div></details>`;
+    const attendanceHtml = showAttendance ? renderArrangementAttendance(item, canEdit) : "";
+    return `<details class="arrangement-participants-overview"><summary class="arrangement-section-summary"><strong>Deltagare</strong>${editButton}<span>${escapeArrangementHtml(getParticipantSummary(item.departments, item.participants))}</span></summary><div class="arrangement-participants-content">${renderParticipantTable(item.departments, item.participants)}${daysHtml}${attendanceHtml}</div></details>`;
 }
 
 function closeMealRecipeDialog() {
@@ -1199,13 +1205,142 @@ function renderScheduleEntry(entry, departmentIndex = null, arrangementId = "", 
         ? `<span class="arrangement-schedule-drag-handle" data-agenda-drag-handle title="Dra för att flytta starttiden" aria-hidden="true"></span><span class="arrangement-schedule-resize-handle" data-agenda-resize-handle title="Dra för att ändra längden" aria-hidden="true"></span>`
         : "";
     const participantSummary = arrangement ? getParticipantDeviationSummary(arrangement, entry.date, entry) : "";
-    const participantCount = participantSummary ? `<small class="arrangement-schedule-participant-count">${escapeArrangementHtml(participantSummary)}</small>` : "";
-    const accessibleParticipantSummary = participantSummary ? ` · ${escapeArrangementHtml(participantSummary)}` : "";
+    const namedAttendees = arrangement && !isSharedArrangementView && !arrangement.local_only
+        && window.GTScoutArrangementAttendance?.canRead?.() && !window.GTScoutArrangementAttendance?.isLoading?.()
+        ? getEffectiveAgendaAttendees(getAgendaAttendanceData(arrangement.id), entry.id)
+        : [];
+    const registeredAttendeeCount = namedAttendees.filter(person => person.status === "registered").length;
+    const plannedAttendeeCount = namedAttendees.filter(person => person.status === "planned").length;
+    const attendeeSummary = [
+        registeredAttendeeCount ? `${registeredAttendeeCount} anmälda` : "",
+        plannedAttendeeCount ? `${plannedAttendeeCount} planerade` : ""
+    ].filter(Boolean).join(" · ");
+    const participantCount = [participantSummary, attendeeSummary].filter(Boolean).length
+        ? `<small class="arrangement-schedule-participant-count">${escapeArrangementHtml([participantSummary, attendeeSummary].filter(Boolean).join(" · "))}</small>`
+        : "";
+    const accessibleParticipantSummary = [participantSummary, attendeeSummary].filter(Boolean).length
+        ? ` · ${escapeArrangementHtml([participantSummary, attendeeSummary].filter(Boolean).join(" · "))}`
+        : "";
     const actionLabel = entry.kind === "activity" ? "Redigera aktivitet" : entry.kind === "meal" ? "Redigera måltid" : "Redigera programpunkt";
     const actionAttributes = canEdit
         ? `data-edit-agenda="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(arrangementId)}" aria-label="${actionLabel}: ${escapeArrangementHtml(entry.title)}${accessibleParticipantSummary}" title="Klicka för att redigera. Dra i greppet för att flytta starttiden och i nederkanten för att ändra längden."`
         : `data-view-agenda="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(arrangementId)}" aria-label="Visa programpunkt: ${escapeArrangementHtml(entry.title)}${accessibleParticipantSummary}" title="Visa programpunktsdetaljer"`;
     return `<button type="button" class="arrangement-schedule-item ${tone}${leadersOnly ? " arrangement-schedule-item--leaders-only" : ""}" ${actionAttributes}><span class="arrangement-schedule-heading"><strong>${title}</strong>${audienceLabel}</span>${participantCount}${responsible}${notes}${gestureHandles}</button>`;
+}
+
+function getAgendaAttendanceData(arrangementId) {
+    return window.GTScoutArrangementAttendance?.get?.(arrangementId) || { attendees: [], agenda_overrides: {} };
+}
+
+function getEffectiveAgendaAttendees(data, entryId) {
+    const override = data.agenda_overrides?.[entryId] || { included_ids: [], excluded_ids: [] };
+    const included = new Set(override.included_ids || []);
+    const excluded = new Set(override.excluded_ids || []);
+    const arrangementAttendees = data.attendees.filter(person => person.scope !== "agenda")
+        .filter(person => included.has(person.id) || (!excluded.has(person.id) && person.status !== "declined"));
+    const agendaAttendees = data.attendees.filter(person => person.scope === "agenda" && person.agenda_id === entryId && person.status !== "declined");
+    return [...arrangementAttendees, ...agendaAttendees];
+}
+
+function renderArrangementAttendance(item, canEditDetails) {
+    const attendance = window.GTScoutArrangementAttendance;
+    if (isSharedArrangementView || !attendance?.canRead?.()) return "";
+    if (item.local_only) {
+        return `<div class="arrangement-attendance-unavailable">Namngivna deltagare blir tillgängliga när arrangemanget är sparat i databasen.</div>`;
+    }
+    if (attendance.isLoading?.()) {
+        return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>Hämtar deltagarlistan...</span></summary></details>`;
+    }
+    if (attendance.getError?.()) {
+        return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>Kunde inte läsa</span></summary><p class="arrangement-attendance-error">Kunde inte läsa deltagarlistan: ${escapeArrangementHtml(attendance.getError())}</p></details>`;
+    }
+    const data = getAgendaAttendanceData(item.id);
+    const attendees = data.attendees.filter(person => person.scope !== "agenda");
+    const plannedCount = attendees.filter(person => person.status === "planned").length;
+    const registeredCount = attendees.filter(person => person.status === "registered").length;
+    const declinedCount = attendees.filter(person => person.status === "declined").length;
+    const summary = attendees.length
+        ? [
+            plannedCount ? `${plannedCount} planerade` : "",
+            registeredCount ? `${registeredCount} anmälda` : "",
+            declinedCount ? `${declinedCount} kan inte` : ""
+        ].filter(Boolean).join(" · ")
+        : "Valfritt · namngivna deltagare";
+    const canEdit = canEditDetails && attendance.canWrite?.();
+    const statusLabels = { planned: "Planerad", registered: "Anmäld", declined: "Kan inte" };
+    const rows = attendees.length ? attendees.map(person => {
+        const status = statusLabels[person.status] || statusLabels.planned;
+        const controls = canEdit
+            ? `<label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`
+            : `${person.comment ? `<p class="arrangement-attendee-comment-text">${escapeArrangementHtml(person.comment)}</p>` : ""}`;
+        return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"><summary><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${status}</span></summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
+    }).join("") : `<p class="arrangement-attendance-empty">Inga namngivna deltagare. Arrangemangets antal kan fortsätta användas som vanligt.</p>`;
+    const defaultDepartment = item.departments?.[0] || "Spårare";
+    const departmentOptions = [...departments, "Förälder", "Gäst"].map(department =>
+        `<option value="${escapeArrangementHtml(department)}"${department === defaultDepartment ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
+    ).join("");
+    const searchField = canEdit && window.GTScoutAuth?.canReadScouts?.()
+        ? `<div class="arrangement-attendance-search"><label><span>Sök i scoutregistret</span><input type="search" maxlength="80" autocomplete="off" data-attendance-scout-search placeholder="Sök på namn"></label><div class="arrangement-attendance-search-results" data-attendance-search-results role="status" aria-live="polite"></div></div>`
+        : "";
+    const editor = canEdit
+        ? `<div class="arrangement-attendance-editor"><div class="arrangement-attendance-list">${rows}</div><div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara namn och kommentarer</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till manuellt</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><button class="btn-secondary" type="submit">Lägg till</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
+        : `<div class="arrangement-attendance-list">${rows}</div>`;
+    return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>${escapeArrangementHtml(summary)}</span></summary><div class="arrangement-attendance-content">${editor}</div></details>`;
+}
+
+function readArrangementAttendanceEditor(card, data, omittedId = "") {
+    const rows = new Map([...card.querySelectorAll("[data-attendance-row]")].map(row => [row.dataset.personId, row]));
+    return {
+        ...data,
+        attendees: data.attendees.filter(person => person.id !== omittedId).map(person => {
+            if (person.scope === "agenda") return person;
+            const row = rows.get(person.id);
+            if (!row) return person;
+            return {
+                ...person,
+                status: row.querySelector("[data-attendance-status]")?.value || person.status,
+                comment: row.querySelector("[data-attendance-comment]")?.value || ""
+            };
+        })
+    };
+}
+
+async function saveArrangementAttendance(card, item, data, message) {
+    const status = card.querySelector("[data-attendance-status-message]");
+    const saveButton = card.querySelector("[data-save-attendance]");
+    if (!window.GTScoutArrangementAttendance?.canWrite?.() || !isArrangementDetailEditable(item)) {
+        if (status) status.textContent = "Aktivera redigering för att ändra deltagarlistan.";
+        return;
+    }
+    if (saveButton) saveButton.disabled = true;
+    if (status) status.textContent = "Sparar deltagarlistan...";
+    try {
+        await window.GTScoutArrangementAttendance.save(item.id, data);
+        expandedAttendanceIds.add(item.id);
+        renderArrangements();
+        const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
+            .find(element => element.dataset.arrangementId === item.id);
+        const updatedStatus = updatedCard?.querySelector("[data-attendance-status-message]");
+        if (updatedStatus) updatedStatus.textContent = message;
+    } catch (error) {
+        if (status) status.textContent = error.message || "Kunde inte spara deltagarlistan.";
+    } finally {
+        if (saveButton?.isConnected) saveButton.disabled = false;
+    }
+}
+
+function renderAgendaAttendanceDetails(item, entry) {
+    const attendance = window.GTScoutArrangementAttendance;
+    if (isSharedArrangementView || item.local_only || !attendance?.canRead?.()) return "";
+    const attendees = getEffectiveAgendaAttendees(getAgendaAttendanceData(item.id), entry.id);
+    if (!attendees.length && !attendance.getError?.()) return "";
+    const rows = attendees.map(person =>
+        `<li><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(person.status === "registered" ? "Anmäld" : "Planerad")}</span>${person.comment ? `<p>${escapeArrangementHtml(person.comment)}</p>` : ""}</li>`
+    ).join("");
+    const error = attendance.getError?.()
+        ? `<p class="arrangement-attendance-error">Kunde inte läsa deltagarlistan: ${escapeArrangementHtml(attendance.getError())}</p>`
+        : "";
+    return `<section class="arrangement-entry-attendance"><h3>Anmälda till programpunkten</h3>${error}${rows ? `<ul>${rows}</ul>` : ""}</section>`;
 }
 
 function showReadonlyAgendaEntryDetail(item, entry, trigger) {
@@ -1250,7 +1385,8 @@ function showReadonlyAgendaEntryDetail(item, entry, trigger) {
         : `<span class="arrangement-entry-detail-department arrangement-entry-detail-department--shared">${entry.shared !== false ? "Gemensamt" : "Ingen avdelning vald"}</span>`;
     const participantSummary = getParticipantDeviationSummary(item, entry.date, entry);
     const additionalDetails = entry.kind === "activity" ? activityDetails : campfireDetails || mealDetails || (!entry.notes ? "<p>Inga ytterligare detaljer angivna.</p>" : "");
-    document.getElementById("agendaEntryDetailBody").innerHTML = `<div class="arrangement-entry-detail"><div class="arrangement-entry-detail-topline"><span class="arrangement-entry-detail-kind arrangement-entry-detail-kind--${kindClass}">${escapeArrangementHtml(kindLabel)}</span><time datetime="${escapeArrangementHtml(entry.date)}">${escapeArrangementHtml(formatArrangementDate(entry.date))}</time></div><h2 id="agendaEntryDetailTitle">${escapeArrangementHtml(title)}</h2><div class="arrangement-entry-detail-meta"><div class="arrangement-entry-detail-meta-item"><span>Tid</span><strong>${escapeArrangementHtml(time)}</strong></div>${participantSummary ? `<div class="arrangement-entry-detail-meta-item"><span>Deltagare</span><strong>${escapeArrangementHtml(participantSummary)}</strong></div>` : ""}${entry.responsible ? `<div class="arrangement-entry-detail-meta-item"><span>Ansvarig</span><strong>${escapeArrangementHtml(entry.responsible)}</strong></div>` : ""}${entry.leaders_only ? '<span class="arrangement-entry-detail-audience">Endast ledare</span>' : ""}</div><div class="arrangement-entry-detail-departments" aria-label="Berörda avdelningar">${departmentTags}</div><div class="arrangement-entry-detail-content">${additionalDetails}${entry.notes ? `<section class="arrangement-entry-detail-notes"><h3>Anteckningar</h3><p class="arrangement-entry-detail-text">${escapeArrangementHtml(entry.notes)}</p></section>` : ""}</div></div>`;
+    const attendanceDetails = renderAgendaAttendanceDetails(item, entry);
+    document.getElementById("agendaEntryDetailBody").innerHTML = `<div class="arrangement-entry-detail"><div class="arrangement-entry-detail-topline"><span class="arrangement-entry-detail-kind arrangement-entry-detail-kind--${kindClass}">${escapeArrangementHtml(kindLabel)}</span><time datetime="${escapeArrangementHtml(entry.date)}">${escapeArrangementHtml(formatArrangementDate(entry.date))}</time></div><h2 id="agendaEntryDetailTitle">${escapeArrangementHtml(title)}</h2><div class="arrangement-entry-detail-meta"><div class="arrangement-entry-detail-meta-item"><span>Tid</span><strong>${escapeArrangementHtml(time)}</strong></div>${participantSummary ? `<div class="arrangement-entry-detail-meta-item"><span>Deltagare</span><strong>${escapeArrangementHtml(participantSummary)}</strong></div>` : ""}${entry.responsible ? `<div class="arrangement-entry-detail-meta-item"><span>Ansvarig</span><strong>${escapeArrangementHtml(entry.responsible)}</strong></div>` : ""}${entry.leaders_only ? '<span class="arrangement-entry-detail-audience">Endast ledare</span>' : ""}</div><div class="arrangement-entry-detail-departments" aria-label="Berörda avdelningar">${departmentTags}</div><div class="arrangement-entry-detail-content">${additionalDetails}${entry.notes ? `<section class="arrangement-entry-detail-notes"><h3>Anteckningar</h3><p class="arrangement-entry-detail-text">${escapeArrangementHtml(entry.notes)}</p></section>` : ""}${attendanceDetails}</div></div>`;
     agendaEntryDetailItem = item;
     agendaEntryDetailEntry = entry;
     agendaEntryDetailTrigger = trigger;
@@ -1707,6 +1843,52 @@ function updateAgendaParticipantEditor(arrangement) {
     agendaEntryDialogFields.querySelector("[data-agenda-participant-summary]").textContent = `${getParticipantSummary(arrangement.departments, effective.participants, true)} · ${own ? "Eget antal" : "Dagens antal"}`;
 }
 
+function renderAgendaAttendanceAddition(person, canEdit) {
+    const attendeeDepartments = ["Gäst", "Förälder", ...departments];
+    const options = [...new Set(attendeeDepartments)].map(department =>
+        `<option value="${escapeArrangementHtml(department)}"${person.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
+    ).join("");
+    const statuses = { planned: "Planerad", registered: "Anmäld", declined: "Kan inte" };
+    const statusOptions = Object.entries(statuses).map(([value, label]) =>
+        `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`
+    ).join("");
+    if (!canEdit) {
+        return `<div class="agenda-attendance-addition"><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(statuses[person.status] || statuses.planned)}</span>${person.comment ? `<p>${escapeArrangementHtml(person.comment)}</p>` : ""}</div>`;
+    }
+    return `<div class="agenda-attendance-addition" data-agenda-attendance-addition data-person-id="${escapeArrangementHtml(person.id)}"><label><span>Namn</span><input type="text" maxlength="120" data-agenda-attendee-name value="${escapeArrangementHtml(person.name)}" required></label><label><span>Grupp</span><select data-agenda-attendee-department>${options}</select></label><label><span>Status</span><select data-agenda-attendee-status>${statusOptions}</select></label><label class="agenda-attendance-addition-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-agenda-attendee-comment>${escapeArrangementHtml(person.comment)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-agenda-attendee aria-label="Ta bort ${escapeArrangementHtml(person.name)}">Ta bort</button></div>`;
+}
+
+function renderAgendaAttendanceEditor(arrangement, entry) {
+    const attendance = window.GTScoutArrangementAttendance;
+    if (isSharedArrangementView || arrangement.local_only || !attendance?.canRead?.()) return "";
+    if (attendance.isLoading?.()) {
+        return `<fieldset class="agenda-attendance-editor"><legend>Namngivna deltagare</legend><p>Hämtar deltagarlistan. Spara programpunkten igen när den har laddats.</p></fieldset>`;
+    }
+    if (attendance.getError?.()) {
+        return `<fieldset class="agenda-attendance-editor"><legend>Namngivna deltagare</legend><p class="arrangement-attendance-error">Kunde inte läsa deltagarlistan: ${escapeArrangementHtml(attendance.getError())}</p></fieldset>`;
+    }
+    const data = getAgendaAttendanceData(arrangement.id);
+    const baseAttendees = data.attendees.filter(person => person.scope !== "agenda");
+    const additions = data.attendees.filter(person => person.scope === "agenda" && person.agenda_id === entry.id);
+    const override = data.agenda_overrides?.[entry.id] || { included_ids: [], excluded_ids: [] };
+    const included = new Set(override.included_ids || []);
+    const excluded = new Set(override.excluded_ids || []);
+    const canEdit = attendance.canWrite?.() && isArrangementDetailEditable(arrangement);
+    if (!canEdit && !baseAttendees.length && !additions.length) return "";
+    const baseRows = baseAttendees.length
+        ? baseAttendees.map(person => {
+            const checked = included.has(person.id) || (!excluded.has(person.id) && person.status !== "declined");
+            const comment = person.comment ? `<small>${escapeArrangementHtml(person.comment)}</small>` : "";
+            return `<label class="agenda-attendance-person"><input type="checkbox" data-agenda-attendance-person="${escapeArrangementHtml(person.id)}"${checked ? " checked" : ""}${canEdit ? "" : " disabled"}><span>${escapeArrangementHtml(person.name)}<small>${escapeArrangementHtml(person.department)} · ${escapeArrangementHtml(person.status === "registered" ? "Anmäld" : person.status === "declined" ? "Kan inte" : "Planerad")}</small>${comment}</span></label>`;
+        }).join("")
+        : `<p class="agenda-attendance-empty">Ingen deltagarlista från arrangemanget ännu.</p>`;
+    const extraRows = additions.map(person => renderAgendaAttendanceAddition(person, canEdit)).join("");
+    const addButton = canEdit
+        ? `<button class="btn-secondary agenda-attendance-add" type="button" data-add-agenda-attendee>Lägg till bara på den här programpunkten</button>`
+        : "";
+    return `<fieldset class="agenda-attendance-editor" data-agenda-attendance-editor><legend>Namngivna deltagare</legend><p>Listan ärvs från arrangemanget. Avmarkera någon som inte deltar här, eller lägg till en person bara för den här programpunkten.</p><div class="agenda-attendance-inherited-list">${baseRows}</div><div class="agenda-attendance-additions">${extraRows}</div>${addButton}</fieldset>`;
+}
+
 function renderAgendaEntryDialog(arrangement, entry, focusField = "title") {
     activeAgendaArrangementId = arrangement.id;
     activeAgendaEntryId = entry.id;
@@ -1729,6 +1911,7 @@ function renderAgendaEntryDialog(arrangement, entry, focusField = "title") {
     agendaEntryDialogFields.append(createAgendaMaterialsField(entry.materials));
     appendAgendaLeadersOnlyField(agendaEntryDialogFields, entry);
     agendaEntryDialogFields.insertAdjacentHTML("beforeend", renderAgendaParticipantEditor(arrangement, entry));
+    agendaEntryDialogFields.insertAdjacentHTML("beforeend", renderAgendaAttendanceEditor(arrangement, entry));
     const startTimeInput = agendaEntryDialogFields.querySelector('[data-agenda-field="time"]');
     if (startTimeInput) startTimeInput.dataset.previousValue = startTimeInput.value;
     const entryLabel = entry.kind === "meal" ? "måltid" : "programpunkt";
@@ -1776,6 +1959,34 @@ function readAgendaEntryDialog() {
         notes: value("notes").trim(),
         materials: parseAgendaMaterials(value("materials"))
     };
+}
+
+function readAgendaAttendance(arrangementId, entryId) {
+    const attendance = window.GTScoutArrangementAttendance;
+    if (!attendance?.canRead?.() || attendance.isLoading?.() || attendance.getError?.()) return null;
+    const editor = agendaEntryDialogFields.querySelector("[data-agenda-attendance-editor]");
+    if (!editor) return null;
+    const data = getAgendaAttendanceData(arrangementId);
+    const selectedIds = [];
+    const excludedIds = [];
+    editor.querySelectorAll("[data-agenda-attendance-person]").forEach(input => {
+        (input.checked ? selectedIds : excludedIds).push(input.dataset.agendaAttendancePerson);
+    });
+    const additions = [...editor.querySelectorAll("[data-agenda-attendance-addition]")].map(row => ({
+        id: row.dataset.personId || crypto.randomUUID(),
+        scout_id: null,
+        name: row.querySelector("[data-agenda-attendee-name]")?.value.trim() || "",
+        department: row.querySelector("[data-agenda-attendee-department]")?.value || "Gäst",
+        status: row.querySelector("[data-agenda-attendee-status]")?.value || "planned",
+        comment: row.querySelector("[data-agenda-attendee-comment]")?.value || "",
+        scope: "agenda",
+        agenda_id: entryId
+    })).filter(person => person.name);
+    data.attendees = data.attendees
+        .filter(person => person.scope !== "agenda" || person.agenda_id !== entryId)
+        .concat(additions);
+    data.agenda_overrides[entryId] = { included_ids: selectedIds, excluded_ids: excludedIds };
+    return data;
 }
 
 function readAgendaFromDom() {
@@ -2703,6 +2914,91 @@ arrangementsGrid.addEventListener("click", event => {
 });
 document.getElementById("arrangementSearch").addEventListener("input", renderArrangements);
 document.getElementById("arrangementStatusFilter").addEventListener("change", renderArrangements);
+arrangementsGrid.addEventListener("input", event => {
+    const input = event.target.closest("[data-attendance-scout-search]");
+    if (!input) return;
+    clearTimeout(attendanceSearchTimer);
+    const revision = ++attendanceSearchRevision;
+    const query = input.value.trim();
+    const results = input.closest(".arrangement-attendance-search")?.querySelector("[data-attendance-search-results]");
+    if (results) results.innerHTML = "";
+    if (query.length < 2) return;
+    attendanceSearchTimer = setTimeout(async () => {
+        try {
+            const scouts = await window.GTScoutArrangementAttendance.searchScouts(query);
+            if (revision !== attendanceSearchRevision || !input.isConnected || !results) return;
+            const data = getAgendaAttendanceData(input.closest(".arrangement-attendance-summary").dataset.arrangementId);
+            const existingScoutIds = new Set(data.attendees.map(person => person.scout_id).filter(Boolean));
+            const available = scouts.filter(scout => !existingScoutIds.has(scout.id));
+            results.innerHTML = available.length
+                ? available.map(scout => `<button type="button" class="arrangement-attendance-search-result" data-add-roster-scout="${escapeArrangementHtml(scout.id)}" data-scout-name="${escapeArrangementHtml(scout.name)}">${escapeArrangementHtml(scout.name)}${scout.birthYear ? ` · ${scout.birthYear}` : ""}</button>`).join("")
+                : `<small>Inga nya träffar.</small>`;
+        } catch (error) {
+            if (revision !== attendanceSearchRevision || !input.isConnected || !results) return;
+            results.textContent = `Kunde inte söka i scoutregistret: ${error.message || "Okänt fel."}`;
+        }
+    }, 250);
+});
+arrangementsGrid.addEventListener("submit", async event => {
+    const form = event.target.closest("[data-attendance-add-form]");
+    if (!form) return;
+    event.preventDefault();
+    const attendanceSection = form.closest(".arrangement-attendance-summary");
+    const card = form.closest(".arrangement-card");
+    const item = arrangements.find(arrangement => arrangement.id === attendanceSection?.dataset.arrangementId);
+    const nameInput = form.querySelector("[data-attendance-manual-name]");
+    if (!item || !nameInput?.value.trim()) return;
+    const data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id));
+    data.attendees.push({
+        id: crypto.randomUUID(),
+        scout_id: null,
+        name: nameInput.value.trim(),
+        department: form.querySelector("[data-attendance-manual-department]")?.value || "Gäst",
+        status: "planned",
+        comment: "",
+        scope: "arrangement",
+        agenda_id: ""
+    });
+    await saveArrangementAttendance(card, item, data, "Deltagaren har lagts till.");
+});
+arrangementsGrid.addEventListener("click", async event => {
+    const saveButton = event.target.closest("[data-save-attendance]");
+    const removeButton = event.target.closest("[data-remove-attendee]");
+    const scoutButton = event.target.closest("[data-add-roster-scout]");
+    if (!saveButton && !removeButton && !scoutButton) return;
+    event.preventDefault();
+    const attendanceSection = event.target.closest(".arrangement-attendance-summary");
+    const card = event.target.closest(".arrangement-card");
+    const item = arrangements.find(arrangement => arrangement.id === attendanceSection?.dataset.arrangementId);
+    if (!item || !card) return;
+    let data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id), removeButton?.dataset.removeAttendee || "");
+    if (scoutButton) {
+        if (data.attendees.some(person => person.scout_id === scoutButton.dataset.addRosterScout)) {
+            const status = card.querySelector("[data-attendance-status-message]");
+            if (status) status.textContent = "Scouten finns redan i listan.";
+            return;
+        }
+        data.attendees.push({
+            id: crypto.randomUUID(),
+            scout_id: scoutButton.dataset.addRosterScout,
+            name: scoutButton.dataset.scoutName || "",
+            department: card.querySelector("[data-attendance-manual-department]")?.value || item.departments[0] || "Spårare",
+            status: "planned",
+            comment: "",
+            scope: "arrangement",
+            agenda_id: ""
+        });
+        await saveArrangementAttendance(card, item, data, "Scouten har lagts till.");
+        return;
+    }
+    await saveArrangementAttendance(card, item, data, removeButton ? "Deltagaren har tagits bort." : "Namn och kommentarer har sparats.");
+});
+document.addEventListener("toggle", event => {
+    if (!event.target.matches?.(".arrangement-attendance-summary")) return;
+    const arrangementId = event.target.dataset.arrangementId;
+    if (event.target.open) expandedAttendanceIds.add(arrangementId);
+    else expandedAttendanceIds.delete(arrangementId);
+}, true);
 arrangementsGrid.addEventListener("click", event => {
     const button = event.target.closest("[data-show-experience]");
     if (!button) return;
@@ -3119,7 +3415,7 @@ arrangementAgendaList.addEventListener("click", event => {
     renderAgendaEditor();
 });
 
-async function saveAgendaEntryChanges(arrangement, agenda, completionMessage) {
+async function saveAgendaEntryChanges(arrangement, agenda, completionMessage, attendanceData = null) {
     const saveButton = document.getElementById("saveAgendaEntryBtn");
     const status = document.getElementById("agendaEntryDialogStatus");
     if (!isArrangementDetailEditable(arrangement)) {
@@ -3130,6 +3426,12 @@ async function saveAgendaEntryChanges(arrangement, agenda, completionMessage) {
     status.textContent = "Sparar...";
     try {
         const result = await window.GTScoutArrangements.save({ ...arrangement, agenda });
+        if (attendanceData) {
+            if (result.localOnly) {
+                throw new Error("Arrangemanget kunde inte synkas. Namngivna deltagare och kommentarer sparas inte lokalt.");
+            }
+            await window.GTScoutArrangementAttendance.save(arrangement.id, attendanceData);
+        }
         closeAgendaEntryDialog();
         const errorDetails = result.error
             ? [result.error.code, result.error.message].filter(Boolean).join(": ") || "Okänt databasfel"
@@ -3347,6 +3649,23 @@ agendaEntryDialogFields.addEventListener("click", event => {
     updateMealRecipePicker(agendaEntryDialogFields.querySelector(".agenda-recipe-picker"));
 });
 
+agendaEntryDialogFields.addEventListener("click", event => {
+    const addButton = event.target.closest("[data-add-agenda-attendee]");
+    if (addButton) {
+        event.preventDefault();
+        const container = agendaEntryDialogFields.querySelector(".agenda-attendance-additions");
+        const person = { id: crypto.randomUUID(), name: "", department: "Gäst", status: "planned", comment: "" };
+        container?.insertAdjacentHTML("beforeend", renderAgendaAttendanceAddition(person, true));
+        container?.lastElementChild?.querySelector("[data-agenda-attendee-name]")?.focus();
+        return;
+    }
+    const removeButton = event.target.closest("[data-remove-agenda-attendee]");
+    if (removeButton) {
+        event.preventDefault();
+        removeButton.closest("[data-agenda-attendance-addition]")?.remove();
+    }
+});
+
 agendaEntryForm.addEventListener("submit", async event => {
     event.preventDefault();
     const arrangement = arrangements.find(item => item.id === activeAgendaArrangementId);
@@ -3371,7 +3690,7 @@ agendaEntryForm.addEventListener("submit", async event => {
         ? [...arrangement.agenda, entry]
         : arrangement.agenda.map(item => item.id === entry.id ? entry : item);
     const completionMessage = activeAgendaEntryIsCopy ? "Kopian är tillagd." : activeAgendaEntryIsNew ? "Programpunkten är tillagd." : "Programpunkten är sparad.";
-    await saveAgendaEntryChanges(arrangement, agenda, completionMessage);
+    await saveAgendaEntryChanges(arrangement, agenda, completionMessage, readAgendaAttendance(arrangement.id, entry.id));
 });
 
 document.getElementById("copyAgendaEntryBtn").addEventListener("click", () => {
@@ -3387,7 +3706,15 @@ document.getElementById("deleteAgendaEntryBtn").addEventListener("click", async 
     const arrangement = arrangements.find(item => item.id === activeAgendaArrangementId);
     const entry = arrangement?.agenda.find(item => item.id === activeAgendaEntryId);
     if (!arrangement || !entry || !isArrangementDetailEditable(arrangement) || !confirm(`Ta bort programpunkten "${entry.title}"?`)) return;
-    await saveAgendaEntryChanges(arrangement, arrangement.agenda.filter(item => item.id !== entry.id), "Programpunkten är borttagen.");
+    const attendance = window.GTScoutArrangementAttendance;
+    const attendanceData = attendance?.canRead?.() && !attendance.isLoading?.() && !attendance.getError?.()
+        ? getAgendaAttendanceData(arrangement.id)
+        : null;
+    if (attendanceData) {
+        attendanceData.attendees = attendanceData.attendees.filter(person => person.scope !== "agenda" || person.agenda_id !== entry.id);
+        delete attendanceData.agenda_overrides[entry.id];
+    }
+    await saveAgendaEntryChanges(arrangement, arrangement.agenda.filter(item => item.id !== entry.id), "Programpunkten är borttagen.", attendanceData);
 });
 
 for (const fieldId of ["arrangementStartDate", "arrangementEndDate"]) {
@@ -3517,9 +3844,29 @@ window.GTScoutCookbook?.init({ onChange(nextRecipes) {
         if (arrangement) renderAgendaEntryDialog(arrangement, readAgendaEntryDialog(), "source");
     }
 } });
+window.GTScoutArrangementAttendance?.init({
+    onChange() {
+        renderArrangements();
+        if (!agendaEntryModal.classList.contains("hidden")) {
+            const arrangement = arrangements.find(item => item.id === activeAgendaArrangementId);
+            if (arrangement) {
+                const focusedField = agendaEntryDialogFields.contains(document.activeElement)
+                    ? document.activeElement.dataset?.agendaField || ""
+                    : "";
+                renderAgendaEntryDialog(arrangement, readAgendaEntryDialog(), focusedField);
+            }
+        }
+        if (!agendaEntryDetailModal.classList.contains("hidden") && agendaEntryDetailItem && agendaEntryDetailEntry) {
+            const focusedId = document.activeElement?.id || "";
+            showReadonlyAgendaEntryDetail(agendaEntryDetailItem, agendaEntryDetailEntry, agendaEntryDetailTrigger);
+            if (focusedId) document.getElementById(focusedId)?.focus();
+        }
+    }
+});
 window.GTScoutArrangements.init({
     onChange(nextArrangements) {
         arrangements = nextArrangements || [];
+        window.GTScoutArrangementAttendance?.setArrangements(arrangements);
         renderArrangements();
         updateSyncStatus();
     }

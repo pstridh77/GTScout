@@ -241,7 +241,9 @@ test("shared arrangements preserve ordered campfire selections", async () => {
         assert.equal(args.requested_token, "example");
         return { data: [{ id: "shared", data: {
             title: "Läger", start_date: "2026-10-09", departments: ["Spårare"],
-            agenda: [{ id: "fire", date: "2026-10-09", kind: "campfire", title: "Lägerbål", campfire_items: items }]
+            participants: { departments: { "Spårare": { scouts: 12, leaders: 2, parents: 0 } } },
+            participant_days: { "2026-10-09": { departments: { "Spårare": { scouts: 8 } } } },
+            agenda: [{ id: "fire", date: "2026-10-09", kind: "campfire", title: "Lägerbål", campfire_items: items, participants_override: { departments: { "Spårare": { scouts: 5 } } } }]
         } }] };
     };
     page.load("arrangemang-sync.js");
@@ -250,6 +252,9 @@ test("shared arrangements preserve ordered campfire selections", async () => {
     const shared = page.window.GTScoutArrangements.getAll()[0];
     assert.equal(shared.agenda[0].kind, "campfire");
     assert.deepEqual(JSON.parse(JSON.stringify(shared.agenda[0].campfire_items)), items);
+    assert.equal(shared.participants.departments["Spårare"].scouts, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(shared.participant_days)), {});
+    assert.equal(shared.agenda[0].participants_override, null);
 });
 
 for (const signedIn of [false, true]) {
@@ -810,7 +815,7 @@ test("arrangement participant section hides unknown counts only in read mode", (
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getParticipantTotals(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
-    const context = vm.createContext({ escapeArrangementHtml: value => String(value ?? "") });
+    const context = vm.createContext({ escapeArrangementHtml: value => String(value ?? ""), isSharedArrangementView: false, window: {} });
     loadParticipantHelpers(context);
     vm.runInContext(source.slice(start, end), context);
     const item = { id: "participants-test", title: "Test", departments: ["Spårare"] };
@@ -865,7 +870,8 @@ test("arrangement meals link each recipe to the combined participant count", () 
     const recipeNames = source.slice(source.indexOf("function getMealRecipeName("), source.indexOf("function renderMealRecipeAliasFields("));
     const render = source.slice(source.indexOf("function getArrangementRecipeUrl("), source.indexOf("function showReadonlyAgendaEntryDetail("));
     const context = vm.createContext({
-        URLSearchParams, window: { location: { search: "" } }, recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
+        URLSearchParams, isSharedArrangementView: false,
+        window: { location: { search: "" }, GTScoutArrangementAttendance: { canRead: () => false } }, recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
         collapsedArrangementMeals: new Set(), getMealRecipeIds: entry => entry.recipe_ids || [],
         formatArrangementDate: date => date, escapeArrangementHtml: value => String(value ?? "")
     });
@@ -1206,6 +1212,8 @@ test("read-only agenda details show only differing participant counts without so
     const context = vm.createContext({
         document: { getElementById: id => id === "agendaEntryDetailBody" ? body : { focus() {} } },
         agendaEntryDetailModal: { classList: { remove() {} } },
+        isSharedArrangementView: false,
+        window: { GTScoutArrangementAttendance: { canRead: () => false } },
         activities: [{ id: "a", namn: "Hajk" }], recipes: [], departments: ["Spårare"],
         formatArrangementDate: value => value,
         escapeArrangementHtml: value => String(value ?? ""),
@@ -1215,7 +1223,7 @@ test("read-only agenda details show only differing participant counts without so
     });
     loadParticipantHelpers(context);
     vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function renderParticipantTable(")), context);
-    vm.runInContext(source.slice(source.indexOf("function showReadonlyAgendaEntryDetail("), source.indexOf("function renderArrangements(")), context);
+    vm.runInContext(source.slice(source.indexOf("function getAgendaAttendanceData("), source.indexOf("function renderArrangements(")), context);
     const arrangement = { departments: ["Spårare"], participants: { departments: { "Spårare": { scouts: 5, leaders: 0, parents: 0 } }, officials: 0 } };
     const entry = { kind: "activity", source_id: "a", title: "Hajk", date: "2026-10-10", participants_override: { departments: { "Spårare": { scouts: 0 } } } };
     context.showReadonlyAgendaEntryDetail(arrangement, entry, null);
@@ -1229,6 +1237,8 @@ test("schedule agenda entries show only differing participant counts", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const context = vm.createContext({
         departments: ["Spårare"],
+        isSharedArrangementView: false,
+        window: { GTScoutArrangementAttendance: { canRead: () => false } },
         escapeArrangementHtml: value => String(value ?? ""),
         parseScheduleTime: () => null,
         getMealRecipeIds: () => [],
@@ -1258,7 +1268,13 @@ test("participant overview days show only differences while the dialog retains a
     const start = source.indexOf("function getParticipantTotals(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
     const dates = ["2026-10-09", "2026-10-10", "2026-10-11"];
-    const context = vm.createContext({ escapeArrangementHtml: value => String(value ?? ""), arrangementDates: () => dates, formatArrangementDate: date => date });
+    const context = vm.createContext({
+        escapeArrangementHtml: value => String(value ?? ""),
+        arrangementDates: () => dates,
+        formatArrangementDate: date => date,
+        isSharedArrangementView: false,
+        window: {}
+    });
     loadParticipantHelpers(context);
     vm.runInContext(source.slice(start, end), context);
     const item = { departments: ["Spårare"], start_date: dates[0], end_date: dates[2],

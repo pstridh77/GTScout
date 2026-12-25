@@ -171,7 +171,7 @@ Under Måltider öppnar Inköpslista en egen flik för arrangemangets alla målt
 
 Visa måltidsfördelning expanderar inköpslistan åt höger med en kolumn per måltid i datum- och tidsordning. Kolumnrubrikerna visar veckodag, måltid och recept, utan datum, år eller tid. Varje ingrediensrad visar totalen och delmängderna från respektive måltid; flera recept inom samma måltid summeras i den kolumnen. Tabellen kan rullas horisontellt utan att hela sidan blir bredare. Avbockningar behålls när fördelningen öppnas och stängs. Utskrift använder den kompakta totalsammanställningen.
 
-Arrangemang sparas alltid lokalt i webbläsaren. För synkning mellan kårens användare kör du `db/arrangemang.sql` i samma Supabase-projekt efter `db/schema.sql`. Läsning av kårens arrangemang kräver inloggning och kårtillhörighet; redigering och delning kräver ledar- eller administratörsroll. Delade arrangemang kan visas av alla med länken utan inloggning. Lokala ändringar synkas när användaren kan skriva och nätverket är tillgängligt.
+Arrangemangens övriga innehåll har en lokal kopia i webbläsaren. För synkning mellan kårens användare kör du `db/arrangemang.sql` i samma Supabase-projekt efter `db/schema.sql`. Läsning av kårens arrangemang kräver inloggning och kårtillhörighet; redigering och delning kräver ledar- eller administratörsroll. Den valfria namngivna deltagarlistan och personkommentarer lagras bara separat i databasen, kan läsas av inloggade användare i kåren och kan bara ändras av ledare eller administratörer. Delade arrangemang visar inte deltagarlistor, kommentarer eller deltagarantal och kan visas av alla med länken utan inloggning. Lokala ändringar i övriga arrangemangsuppgifter synkas när användaren kan skriva och nätverket är tillgängligt.
 
 ## Utvecklingstrappan
 

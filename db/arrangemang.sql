@@ -18,6 +18,14 @@ create table if not exists public.arrangemang (
     constraint arrangemang_status_check check (status in ('planned', 'completed', 'cancelled'))
 );
 
+create table if not exists public.arrangemang_attendance (
+    arrangemang_id uuid primary key references public.arrangemang(id) on delete cascade,
+    kar_id uuid not null references public.kar(id) on delete cascade,
+    data jsonb not null default '{"attendees":[],"agenda_overrides":{}}'::jsonb,
+    updated_at timestamptz not null default now(),
+    constraint arrangemang_attendance_data_object check (jsonb_typeof(data) = 'object')
+);
+
 alter table public.arrangemang
     add column if not exists share_token uuid unique;
 
@@ -28,7 +36,36 @@ stable
 security definer
 set search_path = public
 as $$
-    select a.id, a.data
+    select
+        a.id,
+        case
+            when jsonb_typeof(a.data -> 'agenda') = 'array' then
+                jsonb_set(
+                    a.data - 'participants' - 'participant_days' - 'participants_override'
+                        - 'attendees' - 'attendance' - 'attendee_comments' - 'attendee_ids',
+                    '{agenda}',
+                    (
+                        select coalesce(
+                            jsonb_agg(
+                                case
+                                    when jsonb_typeof(point.value) = 'object' then
+                                        point.value - 'participants_override' - 'participants'
+                                            - 'participant_days' - 'attendees' - 'attendance'
+                                            - 'attendee_comments' - 'attendee_ids'
+                                    else point.value
+                                end
+                                order by point.ordinality
+                            ),
+                            '[]'::jsonb
+                        )
+                        from jsonb_array_elements(a.data -> 'agenda') with ordinality as point(value, ordinality)
+                    ),
+                    false
+                )
+            else
+                a.data - 'participants' - 'participant_days' - 'participants_override'
+                    - 'attendees' - 'attendance' - 'attendee_comments' - 'attendee_ids'
+        end as data
     from public.arrangemang a
     where a.share_token = requested_token;
 $$;
@@ -43,6 +80,53 @@ drop trigger if exists arrangemang_touch_updated_at on public.arrangemang;
 create trigger arrangemang_touch_updated_at
     before update on public.arrangemang
     for each row execute function public.touch_updated_at();
+
+revoke all on public.arrangemang_attendance from public, anon;
+grant select, insert, update, delete on public.arrangemang_attendance to authenticated;
+
+drop trigger if exists arrangemang_attendance_touch_updated_at on public.arrangemang_attendance;
+create trigger arrangemang_attendance_touch_updated_at
+    before update on public.arrangemang_attendance
+    for each row execute function public.touch_updated_at();
+
+alter table public.arrangemang_attendance enable row level security;
+
+drop policy if exists "arrangemang_attendance_select_kar" on public.arrangemang_attendance;
+create policy "arrangemang_attendance_select_kar" on public.arrangemang_attendance
+    for select to authenticated
+    using (
+        kar_id = public.current_user_kar_id()
+        and exists (
+            select 1
+            from public.arrangemang a
+            where a.id = arrangemang_attendance.arrangemang_id
+                and a.kar_id = arrangemang_attendance.kar_id
+        )
+    );
+
+drop policy if exists "arrangemang_attendance_write_leader" on public.arrangemang_attendance;
+create policy "arrangemang_attendance_write_leader" on public.arrangemang_attendance
+    for all to authenticated
+    using (
+        public.current_user_is_leader()
+        and kar_id = public.current_user_kar_id()
+        and exists (
+            select 1
+            from public.arrangemang a
+            where a.id = arrangemang_attendance.arrangemang_id
+                and a.kar_id = arrangemang_attendance.kar_id
+        )
+    )
+    with check (
+        public.current_user_is_leader()
+        and kar_id = public.current_user_kar_id()
+        and exists (
+            select 1
+            from public.arrangemang a
+            where a.id = arrangemang_attendance.arrangemang_id
+                and a.kar_id = arrangemang_attendance.kar_id
+        )
+    );
 
 alter table public.arrangemang enable row level security;
 

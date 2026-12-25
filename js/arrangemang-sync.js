@@ -283,8 +283,9 @@
             const { data, error } = await client().rpc("get_shared_arrangement", { requested_token: sharedToken });
             if (error) throw error;
             const row = Array.isArray(data) ? data[0] : data;
-            const item = row?.data && typeof row.data === "object"
-                ? normalize({ ...row.data, id: row.id, share_token: null, local_only: false, read_only: true })
+            const sharedData = row?.data && typeof row.data === "object" ? sanitizeSharedData(row.data) : null;
+            const item = sharedData
+                ? normalize({ ...sharedData, id: row.id, share_token: null, local_only: false, read_only: true })
                 : null;
             if (!item) throw new Error("Arrangemanget kunde inte hittas.");
             arrangements = [item];
@@ -294,6 +295,21 @@
             console.error("Kunde inte hämta delat arrangemang", error);
             if (status) status.textContent = "Det delade arrangemanget kunde inte hittas eller är inte längre delat.";
         }
+    }
+
+    function sanitizeSharedData(data) {
+        const privateKeys = ["participants", "participant_days", "participants_override", "attendees", "attendance", "attendee_comments", "attendee_ids"];
+        const sanitized = { ...data };
+        privateKeys.forEach(key => { delete sanitized[key]; });
+        if (Array.isArray(data.agenda)) {
+            sanitized.agenda = data.agenda.map(entry => {
+                if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+                const publicEntry = { ...entry };
+                privateKeys.forEach(key => { delete publicEntry[key]; });
+                return publicEntry;
+            });
+        }
+        return sanitized;
     }
 
     async function save(input) {
