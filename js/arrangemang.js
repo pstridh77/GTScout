@@ -1416,7 +1416,7 @@ function parseAttendanceImport(input) {
         && records[0].cells.every((cell, index) => normalize(cell) === header[index])) {
         records.shift();
     }
-    const groups = [...departments, "Förälder", "Gäst"];
+    const groups = [...departments, "Funktionär", "Förälder", "Gäst"];
     const statuses = getAttendanceStatusLabels();
     const rows = records.map(record => {
         const values = record.cells.map(value => value.trim());
@@ -1482,6 +1482,10 @@ function renderArrangementAttendance(item, canEditDetails) {
         : "Valfritt · namngivna deltagare";
     const canEdit = canEditDetails && attendance.canWrite?.();
     const statusLabels = getAttendanceStatusLabels();
+    const attendeeDepartments = [...departments, "Funktionär", "Förälder", "Gäst"];
+    const renderDepartmentOptions = selected => attendeeDepartments.map(department =>
+        `<option value="${escapeArrangementHtml(department)}"${department === selected ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
+    ).join("");
     attendees.sort((left, right) =>
         left.department.localeCompare(right.department, "sv")
         || (statusLabels[left.status] || statusLabels.planned).localeCompare(statusLabels[right.status] || statusLabels.planned, "sv")
@@ -1491,21 +1495,19 @@ function renderArrangementAttendance(item, canEditDetails) {
         const allergySummary = person.has_allergy
             ? `MATALLERGI · ${person.allergy_details || "Ej specificerad"}`
             : "–";
-        const fields = `<span class="arrangement-attendee-fields"><strong>${escapeArrangementHtml(person.name)}</strong><span>${escapeArrangementHtml(person.department)}</span><span${canEdit ? " data-attendance-status-preview" : ""}>${status}</span><span class="arrangement-attendee-comment-text"${canEdit ? " data-attendance-comment-preview" : ""}>${escapeArrangementHtml(person.comment)}</span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>${escapeArrangementHtml(allergySummary)}</span></span>`;
+        const fields = `<span class="arrangement-attendee-fields"><strong>${escapeArrangementHtml(person.name)}</strong><span${canEdit ? " data-attendance-department-preview" : ""}>${escapeArrangementHtml(person.department)}</span><span${canEdit ? " data-attendance-status-preview" : ""}>${status}</span><span class="arrangement-attendee-comment-text"${canEdit ? " data-attendance-comment-preview" : ""}>${escapeArrangementHtml(person.comment)}</span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>${escapeArrangementHtml(allergySummary)}</span></span>`;
         if (!canEdit) {
             return `<li class="arrangement-attendee-readonly">${fields}</li>`;
         }
         const rowKey = `${item.id}:${person.id}`;
-        const controls = `<label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label class="arrangement-attendee-allergy-toggle"><input type="checkbox" data-attendance-has-allergy${person.has_allergy ? " checked" : ""}><span>Matallergi</span></label><label><span>Beskriv matallergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details${person.has_allergy ? "" : " disabled"}>${escapeArrangementHtml(person.allergy_details)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`;
+        const controls = `<label><span>Grupp</span><select data-attendance-department>${renderDepartmentOptions(person.department)}</select></label><label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label class="arrangement-attendee-allergy-toggle"><input type="checkbox" data-attendance-has-allergy${person.has_allergy ? " checked" : ""}><span>Matallergi</span></label><label><span>Beskriv matallergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details${person.has_allergy ? "" : " disabled"}>${escapeArrangementHtml(person.allergy_details)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`;
         return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"${expandedAttendanceRowIds.has(rowKey) ? " open" : ""}><summary>${fields}</summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
     }).join("") : `<p class="arrangement-attendance-empty">Inga namngivna deltagare. Arrangemangets antal kan fortsätta användas som vanligt.</p>`;
     const list = attendees.length
         ? `<div class="arrangement-attendance-list-scroll" role="region" aria-label="Deltagarlista, rulla åt sidan för fler kolumner" tabindex="0"><div class="arrangement-attendance-list-content"><div class="arrangement-attendance-list-heading" aria-hidden="true"><span>Namn</span><span>Grupp</span><span>Status</span><span>Kommentar</span><span>Matallergi</span></div>${canEdit ? `<div class="arrangement-attendance-list">${rows}</div>` : `<ul class="arrangement-attendance-readonly-list" role="list">${rows}</ul>`}</div></div>`
         : rows;
     const defaultDepartment = item.departments?.[0] || "Spårare";
-    const departmentOptions = [...departments, "Förälder", "Gäst"].map(department =>
-        `<option value="${escapeArrangementHtml(department)}"${department === defaultDepartment ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
-    ).join("");
+    const departmentOptions = renderDepartmentOptions(defaultDepartment);
     const statusOptions = Object.entries(statusLabels).map(([value, label]) =>
         `<option value="${value}"${value === "planned" ? " selected" : ""}>${label}</option>`
     ).join("");
@@ -1528,6 +1530,7 @@ function readArrangementAttendanceEditor(card, data, omittedId = "") {
             if (!row) return person;
             return {
                 ...person,
+                department: row.querySelector("[data-attendance-department]")?.value || person.department,
                 status: row.querySelector("[data-attendance-status]")?.value || person.status,
                 comment: row.querySelector("[data-attendance-comment]")?.value || "",
                 has_allergy: row.querySelector("[data-attendance-has-allergy]")?.checked === true,
@@ -1546,6 +1549,8 @@ function updateAttendeeAllergyDetails(container) {
 }
 
 function updateArrangementAttendeePreview(row) {
+    const department = row.querySelector("[data-attendance-department]");
+    const departmentPreview = row.querySelector("[data-attendance-department-preview]");
     const status = row.querySelector("[data-attendance-status]");
     const statusPreview = row.querySelector("[data-attendance-status-preview]");
     const comment = row.querySelector("[data-attendance-comment]");
@@ -1553,6 +1558,7 @@ function updateArrangementAttendeePreview(row) {
     const allergyToggle = row.querySelector("[data-attendance-has-allergy]");
     const allergyDetails = row.querySelector("[data-attendance-allergy-details]");
     const allergyPreview = row.querySelector("[data-attendance-allergy-preview]");
+    if (departmentPreview && department?.selectedOptions[0]) departmentPreview.textContent = department.selectedOptions[0].textContent;
     if (statusPreview && status?.selectedOptions[0]) statusPreview.textContent = status.selectedOptions[0].textContent;
     if (commentPreview && comment) commentPreview.textContent = comment.value;
     if (allergyPreview) allergyPreview.textContent = allergyToggle?.checked
@@ -2313,7 +2319,7 @@ function updateAgendaParticipantEditor(arrangement) {
 }
 
 function renderAgendaAttendanceAddition(person, canEdit) {
-    const attendeeDepartments = ["Gäst", "Förälder", ...departments];
+    const attendeeDepartments = ["Gäst", "Förälder", "Funktionär", ...departments];
     const options = [...new Set(attendeeDepartments)].map(department =>
         `<option value="${escapeArrangementHtml(department)}"${person.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
     ).join("");
@@ -3574,7 +3580,7 @@ arrangementsGrid.addEventListener("change", event => {
         if (container?.matches("[data-attendance-row]")) updateArrangementAttendeePreview(container);
         return;
     }
-    if (event.target.matches?.("[data-attendance-status]")) {
+    if (event.target.matches?.("[data-attendance-status], [data-attendance-department]")) {
         updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
     }
 });

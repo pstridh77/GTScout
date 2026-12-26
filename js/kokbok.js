@@ -787,7 +787,7 @@ if (isKitchenPrintPreview) {
             else renderShoppingList();
         } });
         const attendanceScript = document.createElement("script");
-        attendanceScript.src = "js/arrangemang-attendance-sync.js?v=meal-allergy-1";
+        attendanceScript.src = "js/arrangemang-attendance-sync.js?v=attendance-official-1";
         attendanceScript.onload = () => {
             window.GTScoutArrangementAttendanceLoadError = false;
             window.GTScoutArrangementAttendance.init({

@@ -180,6 +180,27 @@ test("uncertain status survives saving and reloading for arrangement and agenda 
     assert.deepEqual(Array.from(reloaded.api.get("event-1").attendees, person => person.status), ["uncertain", "uncertain"]);
 });
 
+test("Funktionär group survives saving and reloading for arrangement and agenda attendees", async () => {
+    const page = createAttendancePage();
+    page.api.init({ onChange() {} });
+    page.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+    await page.api.save("event-1", {
+        attendees: [
+            { id: "person-1", name: "Ada", department: "Funktionär" },
+            { id: "person-2", name: "Bo", department: "Funktionär", scope: "agenda", agenda_id: "activity-1" }
+        ]
+    });
+    const saved = page.requests.find(request => request.operation === "upsert").row;
+    assert.deepEqual(Array.from(saved.data.attendees, person => person.department), ["Funktionär", "Funktionär"]);
+
+    const reloaded = createAttendancePage({ stored: [saved] });
+    reloaded.api.init({ onChange() {} });
+    reloaded.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(Array.from(reloaded.api.get("event-1").attendees, person => person.department), ["Funktionär", "Funktionär"]);
+});
+
 function createAttendanceImportParser() {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getAttendanceStatusLabels(");
@@ -207,6 +228,9 @@ test("Excel paste accepts optional headers, quoted tabs and multiline comments",
     assert.equal(noHeader.rows[1].statusCode, "declined");
     assert.deepEqual(Array.from(noHeader.errors), []);
     assert.equal(parse("Namn\tGrupp\tStatus\nAda\tLedare\tPlanerad").rows.length, 1);
+    const official = parse("Ada\tfunktionär\tAnmäld");
+    assert.equal(official.rows[0].department, "Funktionär");
+    assert.deepEqual(Array.from(official.rows[0].errors), []);
 });
 
 test("Excel paste reports malformed input and invalid rows without silently changing data", () => {
@@ -481,9 +505,11 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
     assert.match(leaderHtml, /data-attendance-comment/);
     assert.match(leaderHtml, /data-attendance-add-form/);
     assert.match(leaderHtml, /data-attendance-manual-status/);
+    assert.match(leaderHtml, /<option value="Funktionär">Funktionär<\/option>/);
     assert.match(leaderHtml, /data-attendance-manual-comment/);
     assert.match(leaderHtml, /class="arrangement-attendee-row"[^>]* open/);
-    assert.match(leaderHtml, /data-person-id="person-2"><summary><span class="arrangement-attendee-fields"><strong>Bo<\/strong><span>Ledare<\/span><span data-attendance-status-preview>Planerad<\/span><span class="arrangement-attendee-comment-text" data-attendance-comment-preview><\/span>/);
+    assert.match(leaderHtml, /data-person-id="person-2"><summary><span class="arrangement-attendee-fields"><strong>Bo<\/strong><span data-attendance-department-preview>Ledare<\/span><span data-attendance-status-preview>Planerad<\/span><span class="arrangement-attendee-comment-text" data-attendance-comment-preview><\/span>/);
+    assert.match(leaderHtml, /data-person-id="person-1"[\s\S]*?<select data-attendance-department>[\s\S]*?<option value="Spårare" selected>Spårare<\/option>[\s\S]*?<option value="Funktionär">Funktionär<\/option>/);
     assert.match(leaderHtml, /data-attendance-comment-preview>Nötallergi\n&lt;Observera&gt;/);
     assert.match(leaderHtml, /type="button" data-add-manual-attendee/);
     assert.match(leaderHtml, /type="button" data-open-attendance-import/);
@@ -493,7 +519,7 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
         assert.match(memberHtml, /<ul class="arrangement-attendance-readonly-list" role="list">/);
         assert.match(memberHtml, /<li class="arrangement-attendee-readonly"><span class="arrangement-attendee-fields"><strong>Ada &lt;Scout&gt;<\/strong><span>Spårare<\/span><span>Anmäld<\/span><span class="arrangement-attendee-comment-text">Nötallergi\n&lt;Observera&gt;<\/span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>–<\/span><\/span><\/li>/);
         assert.match(memberHtml, /<strong>Bo<\/strong><span>Ledare<\/span><span>Planerad<\/span>/);
-        assert.doesNotMatch(memberHtml, /data-attendance-row|data-attendance-comment|data-attendance-add-form|data-open-attendance-import/);
+        assert.doesNotMatch(memberHtml, /data-attendance-row|data-attendance-department|data-attendance-comment|data-attendance-add-form|data-open-attendance-import/);
     }
     data.attendees = [];
     assert.match(render(false), /Inga namngivna deltagare/);
@@ -661,6 +687,7 @@ test("agenda attendance lists are collapsed and show names, groups and statuses 
     assert.match(editor, /data-agenda-attendance-addition data-person-id="extra"><summary data-agenda-attendee-summary><span class="agenda-attendance-person-info"><button[^>]*data-agenda-attendee-detail="extra"[^>]*>Bo<\/button> <span class="agenda-attendance-person-meta" data-agenda-attendee-summary-meta>Ledare · Planerad<\/span>/);
     assert.match(editor, /data-agenda-attendee-comment>Extra kommentar<\/textarea>/);
     assert.match(context.renderAgendaAttendanceAddition({ id: "new", name: "", department: "Gäst", status: "planned", comment: "" }, true), /data-person-id="new" open>/);
+    assert.match(context.renderAgendaAttendanceAddition({ id: "new", name: "Bo", department: "Funktionär", status: "planned", comment: "" }, true), /<option value="Funktionär" selected>Funktionär<\/option>/);
     assert.match(context.renderAgendaAttendanceAddition(data.attendees[1], false), /Ledare · Planerad/);
     const details = context.renderAgendaAttendanceDetails(item, entry);
     assert.match(details, /<details><summary>Anmälda till programpunkten <span class="agenda-attendance-count">· 2 personer i listan<\/span><\/summary>/);
@@ -771,7 +798,7 @@ test("manual attendee button saves the entered name, group, status and comment",
     const form = {
         querySelector(selector) {
             if (selector === "[data-attendance-manual-name]") return { value: "  Patric  " };
-            if (selector === "[data-attendance-manual-department]") return { value: "Ledare" };
+            if (selector === "[data-attendance-manual-department]") return { value: "Funktionär" };
             if (selector === "[data-attendance-manual-status]") return { value: "registered" };
             if (selector === "[data-attendance-manual-comment]") return { value: "  Kommer efter lunch  " };
             return null;
@@ -789,7 +816,7 @@ test("manual attendee button saves the entered name, group, status and comment",
         id: "person-1",
         scout_id: null,
         name: "Patric",
-        department: "Ledare",
+        department: "Funktionär",
         status: "registered",
         comment: "Kommer efter lunch",
         has_allergy: false,
@@ -802,16 +829,19 @@ test("manual attendee button saves the entered name, group, status and comment",
     assert.equal(message, "Deltagaren har lagts till.");
 });
 
-test("editing a participant updates the collapsed status and comment preview", () => {
+test("editing a participant updates the collapsed group, status and comment preview", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function updateAttendeeAllergyDetails(");
     const end = source.indexOf("async function saveArrangementAttendance(", start);
     const statusPreview = { textContent: "" };
+    const departmentPreview = { textContent: "" };
     const commentPreview = { textContent: "" };
     const allergyToggle = { checked: true };
     const allergyDetails = { value: " Nötter ", disabled: true };
     const allergyPreview = { textContent: "" };
     const controls = {
+        "[data-attendance-department]": { selectedOptions: [{ textContent: "Funktionär" }] },
+        "[data-attendance-department-preview]": departmentPreview,
         "[data-attendance-status]": { selectedOptions: [{ textContent: "Anmäld" }] },
         "[data-attendance-status-preview]": statusPreview,
         "[data-attendance-comment]": { value: "  Ny <kommentar>\nrad två  " },
@@ -827,6 +857,7 @@ test("editing a participant updates the collapsed status and comment preview", (
     const row = { querySelector: selector => controls[selector] };
     context.updateAttendeeAllergyDetails(row);
     context.updateArrangementAttendeePreview(row);
+    assert.equal(departmentPreview.textContent, "Funktionär");
     assert.equal(statusPreview.textContent, "Anmäld");
     assert.equal(commentPreview.textContent, "  Ny <kommentar>\nrad två  ");
     assert.equal(allergyDetails.disabled, false);
@@ -840,6 +871,51 @@ test("editing a participant updates the collapsed status and comment preview", (
     controls["[data-attendance-comment]"].value = "";
     context.updateArrangementAttendeePreview(row);
     assert.equal(commentPreview.textContent, "");
+});
+
+test("editing an attendee group saves and reloads the selection without changing other attendees", async () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("function readArrangementAttendanceEditor(");
+    const end = source.indexOf("function updateAttendeeAllergyDetails(", start);
+    const context = vm.createContext({});
+    vm.runInContext(source.slice(start, end), context);
+    const controls = {
+        "[data-attendance-department]": { value: "Funktionär" },
+        "[data-attendance-status]": { value: "registered" },
+        "[data-attendance-comment]": { value: "Kommentar" },
+        "[data-attendance-has-allergy]": { checked: true },
+        "[data-attendance-allergy-details]": { value: "Nötter" }
+    };
+    const row = { dataset: { personId: "person-1" }, querySelector: selector => controls[selector] };
+    const card = { querySelectorAll: () => [row] };
+    const data = {
+        attendees: [
+            { id: "person-1", scout_id: "scout-1", name: "Ada", department: "Spårare", status: "registered", comment: "Kommentar", has_allergy: true, allergy_details: "Nötter" },
+            { id: "person-2", name: "Bo", department: "Ledare", scope: "agenda", agenda_id: "activity-1" }
+        ],
+        agenda_overrides: { "activity-1": { included_ids: ["person-1"], excluded_ids: [] } }
+    };
+    const edited = context.readArrangementAttendanceEditor(card, data);
+    assert.equal(data.attendees[0].department, "Spårare");
+    assert.equal(edited.attendees[0].department, "Funktionär");
+    assert.deepEqual(edited.attendees[1], data.attendees[1]);
+
+    const page = createAttendancePage();
+    page.api.init({ onChange() {} });
+    page.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+    await page.api.save("event-1", edited);
+    const saved = page.requests.find(request => request.operation === "upsert").row;
+    const reloaded = createAttendancePage({ stored: [saved] });
+    reloaded.api.init({ onChange() {} });
+    reloaded.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+    const result = reloaded.api.get("event-1");
+    assert.equal(result.attendees[0].department, "Funktionär");
+    assert.equal(result.attendees[0].scout_id, "scout-1");
+    assert.equal(result.attendees[0].allergy_details, "Nötter");
+    assert.equal(result.attendees[1].department, "Ledare");
+    assert.deepEqual(Array.from(result.agenda_overrides["activity-1"].included_ids), ["person-1"]);
 });
 
 test("bulk import saves validated rows with current list edits and keeps dialog open on failure", async () => {
