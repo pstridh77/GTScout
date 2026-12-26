@@ -508,17 +508,19 @@ body {
 .arrangement-departments-field { min-width: 0; margin: 0; padding: 12px; border: 1px solid #d1dbdc; border-radius: 5px; }
 .arrangement-departments-field legend { padding: 0 5px; color: #153c4a; font-size: .88rem; font-weight: 700; }
 .arrangement-departments-field p { margin: 0 0 9px; color: #65767b; font-size: .82rem; }
-.arrangement-participants-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: .84rem; }
+.arrangement-participants-table { width: 100%; max-width: 620px; border-collapse: collapse; table-layout: fixed; font-size: .84rem; }
 .arrangement-participants-table th, .arrangement-participants-table td { padding: 8px 6px; border-bottom: 1px solid #e2e8e8; text-align: right; overflow-wrap: anywhere; }
 .arrangement-participants-table th:first-child { width: 32%; text-align: left; }
 .arrangement-participants-table input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px 5px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; text-align: right; }
+.arrangement-participant-cell-edit { width: 100%; min-height: 28px; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font: inherit; text-align: inherit; }
+.arrangement-participant-cell-edit:hover { background: #eaf3f0; text-decoration: underline; }
+.arrangement-participant-cell-edit:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-participants-table tfoot { font-weight: 700; }
 .arrangement-participants-total { margin: 12px 0 0; color: #52636a; font-size: .82rem; overflow-wrap: anywhere; }
 .arrangement-participant-count { flex-basis: 100%; color: #52636a; font-size: .75rem; text-align: right; overflow-wrap: anywhere; }
 .arrangement-participants-content { min-width: 0; padding-top: 8px; }
-.arrangement-participants-content > .arrangement-participants-table, .arrangement-participants-content > .participant-days-group { max-width: 620px; }
-.btn-secondary.arrangement-participants-edit { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: 0; padding: 0; }
-.arrangement-participants-edit svg { width: 20px; height: 20px; }
+.arrangement-participant-information { display: grid; width: 100%; }
+.arrangement-participant-information > .participant-days-group { max-width: 100%; }
 .participant-day { min-width: 0; padding: 12px 0; border-top: 1px solid #d7e1eb; }
 .participant-day > summary { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; cursor: pointer; font-size: .84rem; }
 .participant-day > summary span { color: #65767b; overflow-wrap: anywhere; }
@@ -535,10 +537,26 @@ body {
 .agenda-participants-reset { margin: 8px 0 0; padding: 6px 10px; font-size: .76rem; }
 .arrangement-participants-overview .arrangement-section-summary { flex-wrap: wrap; }
 .arrangement-participants-overview .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
-.arrangement-participants-content > .arrangement-attendance-summary { margin-top: 12px; padding-top: 10px; border-top: 1px solid #d7e1eb; }
+.arrangement-participant-information > .arrangement-attendance-summary { width: 100%; margin-top: 8px; padding-top: 8px; border-top: 1px solid #d7e1eb; }
 .arrangement-attendance-summary .arrangement-section-summary { flex-wrap: wrap; }
-.arrangement-attendance-summary .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
+.arrangement-attendance-summary .arrangement-section-summary > span { min-width: 0; color: #52636a; font-size: .78rem; text-align: right; overflow-wrap: anywhere; }
 .arrangement-attendance-content { display: grid; gap: 12px; padding: 8px 2px 0; }
+.arrangement-attendance-daily { width: 100%; max-width: 100%; padding: 8px 0; border-top: 1px solid #d7e1eb; }
+.arrangement-attendance-daily > h3 { margin: 0 0 4px; color: #153c4a; font-size: .88rem; }
+.arrangement-attendance-daily > p { margin: 0 0 6px; color: #65767b; font-size: .78rem; }
+.arrangement-attendance-day { border-top: 1px solid #d7e1eb; }
+.arrangement-attendance-day > summary { display: flex; align-items: center; gap: 8px; padding: 8px 2px; cursor: pointer; list-style: none; }
+.arrangement-attendance-day > summary::-webkit-details-marker { display: none; }
+.arrangement-attendance-day > summary::before { width: 6px; height: 6px; flex: 0 0 6px; border-right: 2px solid #286d60; border-bottom: 2px solid #286d60; content: ""; transform: rotate(-45deg); }
+.arrangement-attendance-day[open] > summary::before { transform: rotate(45deg); }
+.arrangement-attendance-day > summary > strong { font-size: .82rem; }
+.arrangement-attendance-day > summary > span { margin-left: auto; color: #52636a; font-size: .78rem; text-align: right; }
+.arrangement-attendance-day-groups { display: grid; gap: 8px; padding: 0 8px 8px 16px; }
+.arrangement-attendance-day-group { padding-left: 10px; border-left: 2px solid #d7e1eb; font-size: .8rem; }
+.arrangement-attendance-day-group > p, .arrangement-attendance-day-groups > p { margin: 3px 0 0; color: #52636a; font-size: .78rem; }
+.arrangement-participant-estimates { width: 100%; max-width: 100%; padding: 8px 0; border-top: 1px solid #d7e1eb; }
+.arrangement-participant-estimates > summary { list-style: none; }
+.arrangement-participant-estimates > summary::-webkit-details-marker { display: none; }
 .arrangement-attendance-editor { display: grid; gap: 7px; min-width: 0; }
 .arrangement-attendance-list-scroll { container-type: inline-size; min-width: 0; max-width: 100%; overflow-x: auto; }
 .arrangement-attendance-list-content { min-width: 850px; }
@@ -731,11 +749,22 @@ button.arrangement-overview-slot:focus-visible { z-index: 2; outline: 2px solid 
 .arrangement-day-summary::-webkit-details-marker { display: none; }
 .arrangement-day-summary::before { width: 7px; height: 7px; flex: 0 0 7px; border-right: 2px solid #286d60; border-bottom: 2px solid #286d60; content: ""; transform: rotate(-45deg); transition: transform .15s ease; }
 .arrangement-day[open] > .arrangement-day-summary::before { transform: rotate(45deg); }
+.arrangement-day-heading, .arrangement-day-participant, .arrangement-day-meta { display: contents; }
 .arrangement-day-summary h3 { margin: 0; font-size: .96rem; }
-.arrangement-day-summary > span { margin-left: auto; color: #65767b; font-size: .72rem; }
+.arrangement-day-agenda-count { margin-left: auto; color: #65767b; font-size: .72rem; }
+.arrangement-day-meta-separator { color: #a0adaf; font-size: .72rem; }
 .arrangement-day-participant-count { padding: 3px 6px; border-radius: 4px; background: #e6eeeb; color: #286d60; font-size: .68rem; font-weight: 600; }
 .arrangement-day-summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-day-content { min-width: 0; }
+@media (max-width: 600px) {
+    .arrangement-day-summary { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: start; column-gap: 8px; row-gap: 5px; }
+    .arrangement-day-summary::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 8px; }
+    .arrangement-day-heading { display: block; grid-column: 2; grid-row: 1; min-width: 0; }
+    .arrangement-day-participant { display: block; grid-column: 2; min-width: 0; }
+    .arrangement-day-participant-count { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; }
+    .arrangement-day-meta { display: flex; grid-column: 2; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+    .arrangement-day-agenda-count { margin-left: 0; }
+}
 .arrangement-schedule-header { display: grid; grid-template-columns: 54px minmax(0, 1fr); min-width: max-content; }
 .arrangement-schedule-header { align-items: end; margin-bottom: 4px; }
 .arrangement-schedule-header > span { padding: 5px 4px; color: #65767b; font-size: .68rem; font-weight: 700; text-transform: uppercase; }
@@ -5531,7 +5560,7 @@ select:focus {
     flex: 0 0 auto;
 }
 
-.arrangement-day-summary > span.arrangement-sun-times {
+.arrangement-day-meta > span.arrangement-sun-times {
     margin-left: 0;
 }
 

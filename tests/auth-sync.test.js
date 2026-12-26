@@ -870,12 +870,13 @@ test("arrangement participant section hides unknown counts only in read mode", (
     vm.runInContext(source.slice(start, end), context);
     const item = { id: "participants-test", title: "Test", departments: ["Spårare"] };
     assert.equal(context.renderArrangementParticipants(item, false), "");
-    assert.match(context.renderArrangementParticipants(item, true), /data-edit-participants/);
     const editable = context.renderArrangementParticipants(item, true);
-    assert.ok(editable.indexOf("data-edit-participants") < editable.indexOf("</summary>"));
+    assert.match(editable, /class="arrangement-participant-cell-edit"[^>]*data-edit-participants/);
+    assert.ok(editable.indexOf("</summary>") < editable.indexOf("class=\"arrangement-participant-cell-edit\""));
+    assert.doesNotMatch(editable, /arrangement-participants-edit/);
     item.participants = { departments: { "Spårare": { scouts: null, leaders: null } }, officials: null };
     assert.equal(context.renderArrangementParticipants(item, false), "");
-    assert.match(context.renderArrangementParticipants(item, true), /data-edit-participants/);
+    assert.match(context.renderArrangementParticipants(item, true), /class="arrangement-participant-cell-edit"/);
     item.participants.departments["Spårare"].scouts = 0;
     assert.match(context.renderArrangementParticipants(item, false), /arrangement-participants-overview/);
     item.participants.departments["Spårare"].scouts = null;
@@ -899,7 +900,9 @@ test("arrangement overview hides unknown participant totals when locked", () => 
     const item = { departments: ["Spårare"] };
     const context = vm.createContext({
         item, departments: ["Spårare"], escapeArrangementHtml: value => String(value ?? ""),
-        isArrangementDetailEditable: () => editable, renderArrangementSchedule: () => ""
+        isArrangementDetailEditable: () => editable, renderArrangementSchedule: () => "",
+        isSharedArrangementView: false,
+        window: { GTScoutArrangementAttendance: { canRead: () => false } }
     });
     vm.runInContext(helpers, context);
     const render = () => vm.runInContext(`{${source.slice(start, end)} participantSummary;}`, context);
@@ -908,24 +911,70 @@ test("arrangement overview hides unknown participant totals when locked", () => 
     assert.match(render(), /Antal ej angivet/);
     editable = false;
     item.participants = { departments: { "Spårare": { scouts: 0, leaders: 0, parents: 0 } }, officials: 0 };
-    assert.match(render(), />0 deltagare</);
+    assert.match(render(), /Planerat antal: 0 deltagare/);
     item.participants.departments["Spårare"].scouts = 18;
-    assert.match(render(), />18 deltagare</);
+    assert.match(render(), /Planerat antal: 18 deltagare/);
     assert.doesNotMatch(render(), /scouter|ledare|föräldrar|ej angivet/);
+    context.window.GTScoutArrangementAttendance = {
+        canRead: () => true,
+        get: () => ({ attendees: [] }),
+        isLoading: () => false,
+        getError: () => ""
+    };
+    context.getAgendaAttendanceData = () => ({
+        attendees: [
+            { status: "registered", scope: "arrangement" },
+            { status: "registered" },
+            { status: "planned" },
+            { status: "declined" },
+            { status: "registered", scope: "agenda" }
+        ]
+    });
+    assert.match(render(), /Planerat antal: 18 deltagare · 2 anmälda/);
+    item.participants = undefined;
+    assert.match(render(), /2 anmälda/);
+    assert.doesNotMatch(render(), /Antal ej angivet|Planerat antal/);
+    context.window.GTScoutArrangementAttendance.isLoading = () => true;
+    assert.doesNotMatch(render(), /2 anmälda/);
 });
 
 test("arrangement meals link each recipe to the combined participant count", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const totals = source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function getParticipantSummary("));
     const recipeNames = source.slice(source.indexOf("function getMealRecipeName("), source.indexOf("function renderMealRecipeAliasFields("));
-    const render = source.slice(source.indexOf("function getArrangementRecipeUrl("), source.indexOf("function showReadonlyAgendaEntryDetail("));
+    const render = source.slice(source.indexOf("function getArrangementMealServingInfo("), source.indexOf("function showReadonlyAgendaEntryDetail("));
+    const attendanceHelpers = source.slice(source.indexOf("function getEffectiveAgendaAttendees("), source.indexOf("function renderArrangementAttendance("));
+    const attendanceData = {
+        attendees: [
+            { id: "registered-all", status: "registered" },
+            { id: "registered-other-day", status: "registered", attendance_dates: ["2026-10-10"] },
+            { id: "planned", status: "planned" },
+            { id: "registered-meal", status: "registered", scope: "agenda", agenda_id: "meal" },
+            { id: "registered-other-meal", status: "registered", scope: "agenda", agenda_id: "other-meal" }
+        ],
+        agenda_overrides: {}
+    };
+    let attendanceReadable = false;
+    let attendanceLoading = false;
     const context = vm.createContext({
         URLSearchParams, isSharedArrangementView: false,
-        window: { location: { search: "" }, GTScoutArrangementAttendance: { canRead: () => false } }, recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
+        window: {
+            location: { search: "" },
+            GTScoutArrangementAttendance: {
+                canRead: () => attendanceReadable,
+                get: () => attendanceData,
+                isLoading: () => attendanceLoading,
+                getError: () => ""
+            }
+        },
+        recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
         collapsedArrangementMeals: new Set(), getMealRecipeIds: entry => entry.recipe_ids || [],
-        formatArrangementDate: date => date, escapeArrangementHtml: value => String(value ?? "")
+        formatArrangementDate: date => date, escapeArrangementHtml: value => String(value ?? ""),
+        getAgendaAttendanceData: () => attendanceData,
+        isAttendingOnDate: (person, date) => !Array.isArray(person.attendance_dates) || person.attendance_dates.includes(date)
     });
     loadParticipantHelpers(context);
+    vm.runInContext(attendanceHelpers, context);
     vm.runInContext(totals + recipeNames + render, context);
     const item = { id: "meal-test", departments: ["Spårare", "Ledare"], participants: { departments: {
         "Spårare": { scouts: 41, leaders: 4, parents: 10 }, "Ledare": { leaders: 4 }
@@ -950,6 +999,18 @@ test("arrangement meals link each recipe to the combined participant count", () 
     assert.match(context.renderArrangementMealSummary(item, true), /data-edit-agenda="meal"/);
     item.participants = undefined;
     assert.equal(new URL(context.getArrangementRecipeUrl(item, "bread"), "https://example.test/").searchParams.has("servings"), false);
+    attendanceReadable = true;
+    const fallbackUrl = new URL(context.getArrangementRecipeUrl(item, "bread", item.agenda[0]), "https://example.test/");
+    assert.equal(fallbackUrl.searchParams.get("servings"), "2");
+    const fallbackHtml = context.renderArrangementMealSummary(item);
+    assert.match(fallbackHtml, /2 anmälda/);
+    assert.match(fallbackHtml, /för 2 anmälda/);
+    assert.doesNotMatch(fallbackHtml, /receptets grundantal/);
+    const shoppingFallbackUrl = new URL(context.getArrangementShoppingUrl(item), "https://example.test/");
+    assert.equal(shoppingFallbackUrl.searchParams.get("servings"), "2");
+    attendanceLoading = true;
+    assert.equal(new URL(context.getArrangementRecipeUrl(item, "bread", item.agenda[0]), "https://example.test/").searchParams.has("servings"), false);
+    assert.equal(new URL(context.getArrangementShoppingUrl(item), "https://example.test/").searchParams.has("servings"), false);
     item.agenda[0].recipe_ids = [];
     assert.doesNotMatch(context.renderArrangementMealSummary(item), /class="arrangement-meal-recipe-link"/);
 });
