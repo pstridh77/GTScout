@@ -900,7 +900,9 @@ test("arrangement overview hides unknown participant totals when locked", () => 
     const item = { departments: ["Spårare"] };
     const context = vm.createContext({
         item, departments: ["Spårare"], escapeArrangementHtml: value => String(value ?? ""),
-        isArrangementDetailEditable: () => editable, renderArrangementSchedule: () => ""
+        isArrangementDetailEditable: () => editable, renderArrangementSchedule: () => "",
+        isSharedArrangementView: false,
+        window: { GTScoutArrangementAttendance: { canRead: () => false } }
     });
     vm.runInContext(helpers, context);
     const render = () => vm.runInContext(`{${source.slice(start, end)} participantSummary;}`, context);
@@ -913,6 +915,24 @@ test("arrangement overview hides unknown participant totals when locked", () => 
     item.participants.departments["Spårare"].scouts = 18;
     assert.match(render(), /Planerat antal: 18 deltagare/);
     assert.doesNotMatch(render(), /scouter|ledare|föräldrar|ej angivet/);
+    context.window.GTScoutArrangementAttendance = {
+        canRead: () => true,
+        get: () => ({ attendees: [] }),
+        isLoading: () => false,
+        getError: () => ""
+    };
+    context.getAgendaAttendanceData = () => ({
+        attendees: [
+            { status: "registered", scope: "arrangement" },
+            { status: "registered" },
+            { status: "planned" },
+            { status: "declined" },
+            { status: "registered", scope: "agenda" }
+        ]
+    });
+    assert.match(render(), /Planerat antal: 18 deltagare · 2 anmälda/);
+    context.window.GTScoutArrangementAttendance.isLoading = () => true;
+    assert.doesNotMatch(render(), /2 anmälda/);
 });
 
 test("arrangement meals link each recipe to the combined participant count", () => {

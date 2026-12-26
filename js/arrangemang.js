@@ -655,6 +655,32 @@ function getParticipantDeviationSummary(item, date, entry = null) {
     return getParticipantSummary(selectedDepartments, effective.participants, true);
 }
 
+function getScheduleDayParticipantSummary(item, date) {
+    const selectedDepartments = item.departments || [];
+    const effective = window.GTScoutParticipants.resolve(item, date);
+    const plannedTotals = getParticipantTotals(selectedDepartments, effective.participants);
+    const summaryParts = [];
+    if (plannedTotals.hasCounts) {
+        summaryParts.push(`Planerat: ${getParticipantSummary(selectedDepartments, effective.participants, true)}`);
+    }
+
+    const attendance = window.GTScoutArrangementAttendance;
+    const attendanceIsAvailable = !isSharedArrangementView
+        && !item.local_only
+        && !item.archived_at
+        && attendance?.canRead?.()
+        && typeof attendance.get === "function"
+        && !attendance.isLoading?.()
+        && !attendance.getError?.();
+    if (attendanceIsAvailable) {
+        const registeredCount = getAgendaAttendanceData(item.id).attendees
+            .filter(person => person.scope !== "agenda" && person.status === "registered" && isAttendingOnDate(person, date))
+            .length;
+        if (registeredCount) summaryParts.push(`${registeredCount} anmälda`);
+    }
+    return summaryParts.join(" · ");
+}
+
 function renderParticipantTable(selectedDepartments, participants, editable = false, inherited = null, arrangementId = "") {
     const fieldLabels = { scouts: "Scouter", leaders: "Ledare", parents: "Föräldrar", officials: "Ledare" };
     const editCountButton = (label, value) =>
@@ -1051,7 +1077,7 @@ function renderArrangementScheduleOverview(item, selectedDepartments, canEditAge
         return `<span class="${label ? "arrangement-schedule-time" : "arrangement-schedule-time-marker"}" style="grid-column:1;grid-row:${row}"${label ? "" : " aria-hidden=\"true\""}>${escapeArrangementHtml(label)}</span>`;
     }).join("");
     const dayHeaders = dates.map((date, index) => {
-        const participantSummary = getParticipantDeviationSummary(item, date);
+        const participantSummary = getScheduleDayParticipantSummary(item, date);
         const participantCount = participantSummary ? `<small class="arrangement-overview-participant-count">${escapeArrangementHtml(participantSummary)}</small>` : "";
         return `<strong class="arrangement-overview-day" style="grid-column:${index + 2};grid-row:1"><span>${escapeArrangementHtml(new Intl.DateTimeFormat("sv-SE", { weekday: "short" }).format(new Date(`${date}T12:00:00`)))}</span><time datetime="${escapeArrangementHtml(date)}">${escapeArrangementHtml(new Intl.DateTimeFormat("sv-SE", { day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`)))}</time>${participantCount}${renderSunTimesHtml(date, item)}</strong>`;
     }).join("");
@@ -1278,7 +1304,7 @@ function renderArrangementSchedule(item) {
         const headers = selectedDepartments.map(department => `<span class="arrangement-schedule-department department-tone-${departments.indexOf(department)}">${escapeArrangementHtml(department)}</span>`).join("");
         const showScheduleGrid = scheduleEvents.length > 0 || entries.length === 0;
         const grid = showScheduleGrid ? `<div class="arrangement-schedule-grid" style="--department-count:${departmentCount};--schedule-rows:${timeRowHeights.join(" ")}">${timeLabels}${emptyCells}${eventMarkup}</div>` : `<p class="arrangement-day-empty">Inga programpunkter den här dagen.</p>`;
-        const participantSummary = getParticipantDeviationSummary(item, date);
+        const participantSummary = getScheduleDayParticipantSummary(item, date);
         const participantCount = participantSummary ? `<small class="arrangement-day-participant-count">${escapeArrangementHtml(participantSummary)}</small>` : "";
         return `<details class="arrangement-day" data-arrangement-id="${escapeArrangementHtml(item.id)}" data-arrangement-date="${escapeArrangementHtml(date)}"${dayIsOpen ? " open" : ""}><summary class="arrangement-day-summary"><h3>${escapeArrangementHtml(formatArrangementDate(date))}</h3>${participantCount}${renderSunTimesHtml(date, item)}<span>${countLabel}</span></summary><div class="arrangement-day-content"><div class="arrangement-schedule-header"><span>Tid</span><div class="arrangement-schedule-columns" style="--department-count:${departmentCount}">${headers}</div></div>${grid}</div></details>`;
     }).join("");
@@ -2132,9 +2158,28 @@ function renderArrangements() {
     const renderedCards = orderedVisible.map(item => {
         const participantTags = item.departments.map((department, index) => `<span class="arrangement-department-tag department-tone-${departments.indexOf(department)}">${escapeArrangementHtml(department)}</span>`).join("");
         const canEditDetails = isArrangementDetailEditable(item);
+        const hasParticipantCounts = getParticipantTotals(item.departments, item.participants).hasCounts;
         const plannedParticipantSummary = getParticipantSummary(item.departments, item.participants, true);
-        const participantSummary = canEditDetails || getParticipantTotals(item.departments, item.participants).hasCounts
-            ? `<span class="arrangement-participant-count">${escapeArrangementHtml(plannedParticipantSummary === "Antal ej angivet" ? plannedParticipantSummary : `Planerat antal: ${plannedParticipantSummary}`)}</span>`
+        const attendance = window.GTScoutArrangementAttendance;
+        const attendanceIsAvailable = !isSharedArrangementView
+            && !item.local_only
+            && !item.archived_at
+            && attendance?.canRead?.()
+            && typeof attendance.get === "function"
+            && !attendance.isLoading?.()
+            && !attendance.getError?.();
+        const registeredCount = attendanceIsAvailable
+            ? getAgendaAttendanceData(item.id).attendees.filter(person => person.scope !== "agenda" && person.status === "registered").length
+            : 0;
+        const participantSummaryParts = [];
+        if (canEditDetails || hasParticipantCounts) {
+            participantSummaryParts.push(plannedParticipantSummary === "Antal ej angivet"
+                ? plannedParticipantSummary
+                : `Planerat antal: ${plannedParticipantSummary}`);
+        }
+        if (registeredCount) participantSummaryParts.push(`${registeredCount} anmälda`);
+        const participantSummary = participantSummaryParts.length
+            ? `<span class="arrangement-participant-count">${escapeArrangementHtml(participantSummaryParts.join(" · "))}</span>`
             : "";
         let agendaHtml = renderArrangementSchedule(item);
         const participantsHtml = "";
