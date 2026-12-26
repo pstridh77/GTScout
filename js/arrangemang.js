@@ -655,17 +655,25 @@ function getParticipantDeviationSummary(item, date, entry = null) {
     return getParticipantSummary(selectedDepartments, effective.participants, true);
 }
 
-function renderParticipantTable(selectedDepartments, participants, editable = false, inherited = null) {
+function renderParticipantTable(selectedDepartments, participants, editable = false, inherited = null, arrangementId = "") {
+    const fieldLabels = { scouts: "Scouter", leaders: "Ledare", parents: "Föräldrar", officials: "Ledare" };
+    const editCountButton = (label, value) =>
+        `<button class="arrangement-participant-cell-edit" type="button" data-edit-participants="${escapeArrangementHtml(arrangementId)}" aria-label="Redigera planerat deltagande: ${escapeArrangementHtml(label)}">${escapeArrangementHtml(value)}</button>`;
     const countCell = (department, field, value) => editable
         ? `<input type="number" min="0" max="9007199254740991" step="1" inputmode="numeric" data-participant-department="${escapeArrangementHtml(department)}" data-participant-field="${field}" value="${value ?? ""}" placeholder="${inherited ? (department ? inherited.departments?.[department]?.[field] : inherited.officials) ?? "" : ""}" aria-label="${field === "scouts" ? "Scouter" : field === "parents" ? "Föräldrar" : "Ledare"}, ${escapeArrangementHtml(department || "Övriga funktionärer")}">`
-        : value ?? "Ej angivet";
+        : arrangementId
+            ? editCountButton(`${fieldLabels[field]}, ${department || "Övriga funktionärer"}`, value ?? "Ej angivet")
+            : value ?? "Ej angivet";
+    const totalCell = (field, value) => arrangementId
+        ? editCountButton(`${fieldLabels[field]} totalt`, value)
+        : value;
     const rows = selectedDepartments.map(department => {
         const counts = participants?.departments?.[department];
         return `<tr><th scope="row">${escapeArrangementHtml(department)}</th><td>${department === "Ledare" ? "–" : countCell(department, "scouts", counts?.scouts)}</td><td>${countCell(department, "leaders", counts?.leaders)}</td><td>${department === "Ledare" ? "–" : countCell(department, "parents", counts?.parents === undefined ? inherited ? null : 0 : counts.parents)}</td></tr>`;
     }).join("");
     const effectiveParticipants = inherited ? window.GTScoutParticipants.resolve({ departments: selectedDepartments, participants: inherited }, "", { participants_override: participants }).participants : participants;
     const totals = getParticipantTotals(selectedDepartments, effectiveParticipants);
-    return `<table class="arrangement-participants-table"><thead><tr><th scope="col">Avdelning</th><th scope="col">Scouter</th><th scope="col">Ledare</th><th scope="col">Föräldrar</th></tr></thead><tbody>${rows}<tr><th scope="row">Övriga funktionärer</th><td>–</td><td>${countCell("", "officials", participants?.officials)}</td><td>–</td></tr></tbody><tfoot><tr><th scope="row">Totalt</th><td data-participant-total="scouts">${totals.hasCounts ? totals.scouts : "–"}</td><td data-participant-total="leaders">${totals.hasCounts ? totals.leaders : "–"}</td><td data-participant-total="parents">${totals.hasCounts ? totals.parents : "–"}</td></tr></tfoot></table><p class="arrangement-participants-total" data-participant-summary aria-live="polite">${getParticipantSummary(selectedDepartments, effectiveParticipants)}</p>`;
+    return `<table class="arrangement-participants-table"><thead><tr><th scope="col">Avdelning</th><th scope="col">Scouter</th><th scope="col">Ledare</th><th scope="col">Föräldrar</th></tr></thead><tbody>${rows}<tr><th scope="row">Övriga funktionärer</th><td>–</td><td>${countCell("", "officials", participants?.officials)}</td><td>–</td></tr></tbody><tfoot><tr><th scope="row">Totalt</th><td data-participant-total="scouts">${totalCell("scouts", totals.hasCounts ? totals.scouts : "–")}</td><td data-participant-total="leaders">${totalCell("leaders", totals.hasCounts ? totals.leaders : "–")}</td><td data-participant-total="parents">${totalCell("parents", totals.hasCounts ? totals.parents : "–")}</td></tr></tfoot></table><p class="arrangement-participants-total" data-participant-summary aria-live="polite">${getParticipantSummary(selectedDepartments, effectiveParticipants)}</p>`;
 }
 
 function readParticipantInputs(container) {
@@ -696,7 +704,7 @@ function readParticipantDays(container) {
     return Object.fromEntries([...container.querySelectorAll("[data-participant-date]")].map(row => [row.dataset.participantDate, readParticipantInputs(row)]));
 }
 
-function renderParticipantDaysEditor(container, item, base, values, editable = true, onlyChanges = false) {
+function renderParticipantDaysEditor(container, item, base, values, editable = true, onlyChanges = false, arrangementId = "") {
     if (!item.start_date || !item.end_date) { container.innerHTML = ""; return; }
     const openDates = new Set([...container.querySelectorAll("details[data-participant-date][open]")].map(row => row.dataset.participantDate));
     const previousGroup = container.querySelectorAll(".participant-days-group")[0];
@@ -709,13 +717,46 @@ function renderParticipantDaysEditor(container, item, base, values, editable = t
     const rows = days.map(({ date, effective }) => {
         const counts = editable ? values[date] : effective.participants;
         const participantSummary = getParticipantDeviationSummary(dayItem, date);
-        return `<details class="participant-day" data-participant-date="${date}"${openDates.has(date) ? " open" : ""}><summary><strong>${escapeArrangementHtml(formatArrangementDate(date))}</strong><span>${escapeArrangementHtml(participantSummary)}</span></summary>${renderParticipantTable(item.departments, counts, editable, editable ? base : null)}${editable ? `<button class="btn-secondary" type="button" data-reset-participant-day="${date}">Återställ till arrangemangets antal</button>` : ""}</details>`;
+        return `<details class="participant-day" data-participant-date="${date}"${openDates.has(date) ? " open" : ""}><summary><strong>${escapeArrangementHtml(formatArrangementDate(date))}</strong><span>${escapeArrangementHtml(participantSummary)}</span></summary>${renderParticipantTable(item.departments, counts, editable, editable ? base : null, arrangementId)}${editable ? `<button class="btn-secondary" type="button" data-reset-participant-day="${date}">Återställ till arrangemangets antal</button>` : ""}</details>`;
     }).join("");
     const hasChanges = editable ? days.some(day => day.effective.source === "day")
         : days.some(day => JSON.stringify(day.effective.participants) !== JSON.stringify(reference));
     const groupOpen = previousGroup ? previousGroup.open : hasChanges;
     const dayCount = !editable && onlyChanges ? `<span>${days.length} ${days.length === 1 ? "avvikande dag" : "avvikande dagar"}</span>` : "";
     container.innerHTML = `<details class="participant-days-group"${groupOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Deltagare per dag</strong>${dayCount}</summary>${rows}</details>`;
+}
+
+function renderArrangementAttendanceDailyOverview(item, attendees) {
+    if (!attendees.length) return "";
+    const dates = getAttendanceDates(item);
+    if (dates.length < 2) return "";
+    const statuses = getAttendanceStatusLabels();
+    const dailyRows = dates.map(date => {
+        const groups = new Map();
+        attendees.filter(person => person.status !== "declined" && isAttendingOnDate(person, date))
+            .forEach(person => {
+                const department = person.department || "Övriga";
+                if (!groups.has(department)) groups.set(department, { planned: [], registered: [], uncertain: [] });
+                const group = groups.get(department);
+                const status = Object.prototype.hasOwnProperty.call(group, person.status) ? person.status : "planned";
+                group[status].push(person);
+            });
+        const totals = { planned: 0, registered: 0, uncertain: 0 };
+        const groupRows = [...groups.entries()].map(([department, people]) => {
+            Object.keys(totals).forEach(status => { totals[status] += people[status].length; });
+            const peopleByStatus = Object.keys(totals).filter(status => people[status].length).map(status =>
+                `<p><strong>${statuses[status]} (${people[status].length})</strong>: ${people[status].map(person => escapeArrangementHtml(person.name)).join(", ")}</p>`
+            ).join("");
+            return `<div class="arrangement-attendance-day-group"><strong>${escapeArrangementHtml(department)}</strong>${peopleByStatus}</div>`;
+        }).join("");
+        const summary = [
+            totals.planned ? `${totals.planned} planerade` : "",
+            totals.registered ? `${totals.registered} anmälda` : "",
+            totals.uncertain ? `${totals.uncertain} vet ej` : ""
+        ].filter(Boolean).join(" · ") || "Ingen väntas";
+        return `<details class="arrangement-attendance-day"><summary><strong>${escapeArrangementHtml(formatArrangementDate(date))}</strong><span>${summary}</span></summary><div class="arrangement-attendance-day-groups">${groupRows || "<p>Inga namngivna deltagare den här dagen.</p>"}</div></details>`;
+    }).join("");
+    return `<section class="arrangement-attendance-daily"><h3>Namngivna anmälningar per dag</h3><p>Listan kan vara ofullständig; planerat deltagarantal visas separat.</p>${dailyRows}</section>`;
 }
 
 function updateParticipantDay(row, item, base) {
@@ -730,13 +771,17 @@ function renderArrangementParticipants(item, canEdit) {
     const showAttendance = !isSharedArrangementView && attendance?.canRead?.();
     const hasParticipantCounts = getParticipantTotals(item.departments, item.participants).hasCounts;
     const hasParticipantDays = Object.keys(item.participant_days || {}).length > 0;
+    const attendanceIsAvailable = showAttendance
+        && !item.local_only
+        && typeof attendance.get === "function"
+        && !attendance.isLoading?.()
+        && !attendance.getError?.();
+    const attendees = attendanceIsAvailable
+        ? getAgendaAttendanceData(item.id).attendees.filter(person => person.scope !== "agenda")
+        : [];
     if (!canEdit && !hasParticipantCounts && !hasParticipantDays) {
         if (!showAttendance) return "";
-        const attendanceIsAvailable = !item.local_only
-            && typeof attendance.get === "function"
-            && !attendance.isLoading?.()
-            && !attendance.getError?.();
-        if (attendanceIsAvailable && !getAgendaAttendanceData(item.id).attendees.some(person => person.scope !== "agenda")) return "";
+        if (attendanceIsAvailable && !attendees.length) return "";
     }
     const editButton = canEdit
         ? `<button class="btn-secondary arrangement-edit-details-icon arrangement-participants-edit" type="button" data-edit-participants="${escapeArrangementHtml(item.id)}" aria-label="Redigera deltagare för ${escapeArrangementHtml(item.title)}" title="Redigera deltagare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>`
@@ -744,11 +789,24 @@ function renderArrangementParticipants(item, canEdit) {
     let daysHtml = "";
     if (item.start_date && item.end_date) {
         const container = document.createElement("div");
-        renderParticipantDaysEditor(container, item, item.participants, item.participant_days || {}, false, true);
+        renderParticipantDaysEditor(container, item, item.participants, item.participant_days || {}, false, true, canEdit ? item.id : "");
         daysHtml = container.innerHTML;
     }
     const attendanceHtml = showAttendance ? renderArrangementAttendance(item, canEdit) : "";
-    return `<details class="arrangement-participants-overview" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedParticipantOverviewIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Deltagare</strong>${editButton}<span>${escapeArrangementHtml(getParticipantSummary(item.departments, item.participants))}</span></summary><div class="arrangement-participants-content">${renderParticipantTable(item.departments, item.participants)}${daysHtml}${attendanceHtml}</div></details>`;
+    const dailyAttendanceHtml = attendanceIsAvailable ? renderArrangementAttendanceDailyOverview(item, attendees) : "";
+    const participantTable = hasParticipantCounts || hasParticipantDays || canEdit || !attendees.length
+        ? `${renderParticipantTable(item.departments, item.participants, false, null, canEdit ? item.id : "")}${daysHtml}`
+        : "";
+    const participantCountsHtml = participantTable
+        ? attendees.length
+            ? `<details class="arrangement-participant-estimates"${canEdit ? " open" : ""}><summary class="arrangement-section-summary"><strong>Planerat deltagarantal</strong></summary>${participantTable}</details>`
+            : participantTable
+        : "";
+    const participantSummary = attendees.length
+        ? `${attendees.length} ${attendees.length === 1 ? "person" : "personer"} i anmälningslistan`
+        : getParticipantSummary(item.departments, item.participants);
+    const participantInformationHtml = `<div class="arrangement-participant-information">${participantCountsHtml}${dailyAttendanceHtml}${attendanceHtml}</div>`;
+    return `<details class="arrangement-participants-overview" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedParticipantOverviewIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Deltagare</strong><span>${escapeArrangementHtml(participantSummary)}</span></summary><div class="arrangement-participants-content">${participantInformationHtml}</div></details>`;
 }
 
 function closeMealRecipeDialog() {
@@ -2074,8 +2132,9 @@ function renderArrangements() {
     const renderedCards = orderedVisible.map(item => {
         const participantTags = item.departments.map((department, index) => `<span class="arrangement-department-tag department-tone-${departments.indexOf(department)}">${escapeArrangementHtml(department)}</span>`).join("");
         const canEditDetails = isArrangementDetailEditable(item);
+        const plannedParticipantSummary = getParticipantSummary(item.departments, item.participants, true);
         const participantSummary = canEditDetails || getParticipantTotals(item.departments, item.participants).hasCounts
-            ? `<span class="arrangement-participant-count">${escapeArrangementHtml(getParticipantSummary(item.departments, item.participants, true))}</span>`
+            ? `<span class="arrangement-participant-count">${escapeArrangementHtml(plannedParticipantSummary === "Antal ej angivet" ? plannedParticipantSummary : `Planerat antal: ${plannedParticipantSummary}`)}</span>`
             : "";
         let agendaHtml = renderArrangementSchedule(item);
         const participantsHtml = "";
@@ -4382,6 +4441,8 @@ document.getElementById("participantsForm").addEventListener("submit", async eve
         const card = [...arrangementsGrid.querySelectorAll(".arrangement-card")].find(element => element.dataset.arrangementId === item.id);
         const overview = card?.querySelector(".arrangement-participants-overview");
         if (overview) overview.open = true;
+        const estimates = card?.querySelector(".arrangement-participant-estimates");
+        if (estimates) estimates.open = true;
         card?.querySelector("[data-edit-participants]")?.focus();
         showArrangementToast(result.error ? "Deltagarantalet finns på den här enheten men kunde inte synkas." : "Deltagarantalet är sparat.", result.error ? "error" : "success");
     } catch (error) {

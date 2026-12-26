@@ -870,12 +870,13 @@ test("arrangement participant section hides unknown counts only in read mode", (
     vm.runInContext(source.slice(start, end), context);
     const item = { id: "participants-test", title: "Test", departments: ["Spårare"] };
     assert.equal(context.renderArrangementParticipants(item, false), "");
-    assert.match(context.renderArrangementParticipants(item, true), /data-edit-participants/);
     const editable = context.renderArrangementParticipants(item, true);
-    assert.ok(editable.indexOf("data-edit-participants") < editable.indexOf("</summary>"));
+    assert.match(editable, /class="arrangement-participant-cell-edit"[^>]*data-edit-participants/);
+    assert.ok(editable.indexOf("</summary>") < editable.indexOf("class=\"arrangement-participant-cell-edit\""));
+    assert.doesNotMatch(editable, /arrangement-participants-edit/);
     item.participants = { departments: { "Spårare": { scouts: null, leaders: null } }, officials: null };
     assert.equal(context.renderArrangementParticipants(item, false), "");
-    assert.match(context.renderArrangementParticipants(item, true), /data-edit-participants/);
+    assert.match(context.renderArrangementParticipants(item, true), /class="arrangement-participant-cell-edit"/);
     item.participants.departments["Spårare"].scouts = 0;
     assert.match(context.renderArrangementParticipants(item, false), /arrangement-participants-overview/);
     item.participants.departments["Spårare"].scouts = null;
@@ -908,9 +909,9 @@ test("arrangement overview hides unknown participant totals when locked", () => 
     assert.match(render(), /Antal ej angivet/);
     editable = false;
     item.participants = { departments: { "Spårare": { scouts: 0, leaders: 0, parents: 0 } }, officials: 0 };
-    assert.match(render(), />0 deltagare</);
+    assert.match(render(), /Planerat antal: 0 deltagare/);
     item.participants.departments["Spårare"].scouts = 18;
-    assert.match(render(), />18 deltagare</);
+    assert.match(render(), /Planerat antal: 18 deltagare/);
     assert.doesNotMatch(render(), /scouter|ledare|föräldrar|ej angivet/);
 });
 

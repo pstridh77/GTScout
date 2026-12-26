@@ -1429,7 +1429,7 @@ test("attendee UUID generation works when randomUUID is unavailable", () => {
 
 test("named attendance is nested under participants and hidden from shared views", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
-    const start = source.indexOf("function renderArrangementParticipants(");
+    const start = source.indexOf("function renderArrangementAttendanceDailyOverview(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
     const render = (shared, options = {}, canEdit = false) => {
         const context = vm.createContext({
@@ -1438,9 +1438,13 @@ test("named attendance is nested under participants and hidden from shared views
             escapeArrangementHtml: value => String(value ?? ""),
             getParticipantTotals: () => ({ hasCounts: Boolean(options.hasCounts) }),
             getAgendaAttendanceData: () => ({ attendees: options.attendees || [] }),
+            getAttendanceDates: () => options.dates || [],
+            getAttendanceStatusLabels: () => ({ planned: "Planerad", registered: "Anmäld", declined: "Kan inte", uncertain: "Vet ej" }),
+            isAttendingOnDate: (person, date) => !Array.isArray(person.attendance_dates) || person.attendance_dates.includes(date),
+            formatArrangementDate: date => date,
             renderArrangementAttendance: () => '<details class="arrangement-attendance-summary"><summary>Anmälda</summary></details>',
             renderParticipantDaysEditor() {},
-            renderParticipantTable: () => "",
+            renderParticipantTable: () => options.hasCounts ? "<table>Antal</table>" : "",
             getParticipantSummary: () => "Antal ej angivet",
             window: {
                 GTScoutArrangementAttendance: {
@@ -1465,6 +1469,27 @@ test("named attendance is nested under participants and hidden from shared views
     assert.match(render(false, { hasCounts: true }), /class="arrangement-participants-overview"/);
     assert.match(render(false, { loading: true }), /class="arrangement-participants-overview"/);
     assert.match(render(false, {}, true), /class="arrangement-participants-overview"/);
+    const daily = render(false, {
+        hasCounts: true,
+        dates: ["2026-07-11", "2026-07-12"],
+        attendees: [
+            { id: "ada", name: "Ada", department: "Spårare", status: "registered" },
+            { id: "bo", name: "Bo", department: "Ledare", status: "planned", attendance_dates: ["2026-07-11"] },
+            { id: "ce", name: "Ce", department: "Spårare", status: "uncertain", attendance_dates: ["2026-07-12"] },
+            { id: "de", name: "De", department: "Spårare", status: "declined" }
+        ]
+    });
+    assert.match(daily, /Namngivna anmälningar per dag/);
+    assert.match(daily, /2026-07-11<\/strong><span>1 planerade · 1 anmälda/);
+    assert.match(daily, /2026-07-12<\/strong><span>1 anmälda · 1 vet ej/);
+    const informationStart = daily.indexOf("arrangement-participant-information");
+    const estimatesStart = daily.indexOf("arrangement-participant-estimates");
+    const dailyOverviewStart = daily.indexOf("arrangement-attendance-daily");
+    const attendeeListStart = daily.indexOf("arrangement-attendance-summary");
+    assert.ok(informationStart >= 0);
+    assert.ok(informationStart < estimatesStart && estimatesStart < dailyOverviewStart && dailyOverviewStart < attendeeListStart);
+    assert.match(daily, /Planerat deltagarantal/);
+    assert.doesNotMatch(daily, /De<\/p>/);
     assert.equal(render(true), "");
 });
 
