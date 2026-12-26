@@ -330,7 +330,7 @@ for (const signedIn of [false, true]) {
                 { id: "kitchen-item", name: "Gryta", scope: "kitchen" },
                 { id: "agenda-item", name: "Rep", quantity: 12, unit: "m", scope: "agenda", agenda_id: "program-1" }
             ],
-            tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1 }, Rover: ["Y-Tält"] },
+            tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1, "Hängmatta": 3 }, Rover: ["Y-Tält", "Hängmatta"] },
             excluded_activity_materials: [{ agenda_id: "program-1", index: 1 }]
         };
         await page.window.GTScoutArrangements.save({
@@ -342,7 +342,7 @@ for (const signedIn of [false, true]) {
                 { id: "general-item", name: "Stormkök", scope: "general", department: "", agenda_id: "" },
                 { id: "kitchen-item", name: "Gryta", scope: "kitchen", department: "", agenda_id: "" }
             ],
-            tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1 }, Rover: { "Y-Tält": 1 } },
+            tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1, "Hängmatta": 3 }, Rover: { "Y-Tält": 1, "Hängmatta": 1 } },
             excluded_activity_materials: [{ agenda_id: "program-1", index: 1 }]
         };
         assert.deepEqual(JSON.parse(page.storage.get("gtscout_arrangemang"))[0].equipment, expected);
@@ -372,7 +372,7 @@ test("arrangement materials sort general, department, then program groups", () =
     const context = vm.createContext({
         activities: [{ id: "activity-1", namn: "Baka", material: ["Tändstål"] }],
         departments: ["Spårare", "Upptäckare"],
-        tentTypes: ["3-manna", "4-manna", "Y-Tält", "Militärtält"],
+        tentTypes: ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"],
         collapsedArrangementEquipment: new Set(),
         escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]),
         formatArrangementDate: date => date
@@ -391,7 +391,7 @@ test("arrangement materials sort general, department, then program groups", () =
             { id: "kitchen-pot", name: "Gryta", scope: "kitchen" },
             { id: "department-stove", name: "Stormkök", scope: "department", department: "Spårare" },
             { id: "department-map", name: "Karta", scope: "department", department: "Spårare" },
-        ], tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1 }, "Upptäckare": { "3-manna": 1 } }, excluded_activity_materials: [] }
+        ], tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1, "Hängmatta": 2 }, "Upptäckare": { "3-manna": 1, "Hängmatta": 1 } }, excluded_activity_materials: [] }
     };
     const html = context.renderArrangementEquipment(arrangement, false);
     const groupTitles = [...html.matchAll(/<h5><strong>(.*?)<\/strong><\/h5>/g)].map(match => match[1]);
@@ -404,20 +404,65 @@ test("arrangement materials sort general, department, then program groups", () =
     const generalMarkup = html.slice(generalStart, departmentStart);
     const departmentMarkup = html.slice(departmentStart, html.indexOf("</section>", departmentStart));
     assert.doesNotMatch(html, /<h4>Material<\/h4>/);
-    assert.match(html, /<h4>Tält per avdelning<\/h4>/);
+    assert.match(html, /<h4>Tält och hängmattor per avdelning<\/h4>/);
     assert.match(generalMarkup, /<strong>Ved<\/strong><small>Samling<\/small>/);
     assert.doesNotMatch(generalMarkup, /Rep|Tändstål/);
     assert.match(departmentMarkup, /<strong>Rep<\/strong><small>Lägerbål<\/small>/);
     assert.match(departmentMarkup, /<strong>Tändstål<\/strong><small>Lägerbål<\/small>/);
     assert.match(html, /<strong>Rep<\/strong><small>Lägerbål<\/small>/);
-    assert.match(html, /<strong>Spårare<\/strong><span>2 × 3-manna, 1 × 4-manna<\/span>/);
-    assert.match(html, /<strong>Upptäckare<\/strong><span>1 × 3-manna<\/span>/);
+    assert.match(html, /4 tält · 3 hängmattor/);
+    assert.match(html, /<strong>Spårare<\/strong><span>2 × 3-manna, 1 × 4-manna, 2 × Hängmatta<\/span>/);
+    assert.match(html, /<strong>Upptäckare<\/strong><span>1 × 3-manna, 1 × Hängmatta<\/span>/);
     assert.doesNotMatch(html, /<table class="arrangement-equipment-tent-matrix"|<tfoot>/);
     assert.doesNotMatch(html, /Y-Tält|Militärtält/);
     const editableHtml = context.renderArrangementEquipment(arrangement, true);
+    assert.match(editableHtml, /<th scope="col">Hängmatta<\/th>/);
+    assert.match(editableHtml, /value="2" data-equipment-tent-count data-department="Spårare" data-tent-type="Hängmatta"/);
+    assert.match(editableHtml, /<tfoot><tr><th scope="row">Totalt<\/th><td>3<\/td><td>1<\/td><td>0<\/td><td>0<\/td><td>3<\/td><td>7<\/td>/);
+    const hammockOnly = context.renderArrangementEquipment({
+        ...arrangement, agenda: [], equipment: { items: [], tents_by_department: { "Spårare": { "Hängmatta": 1 } } }
+    }, false);
+    assert.match(hammockOnly, /0 material · 1 hängmatta/);
+    assert.match(hammockOnly, /<strong>Spårare<\/strong><span>1 × Hängmatta<\/span>/);
     assert.match(editableHtml, /data-edit-equipment="kitchen-pot"/);
     assert.match(editableHtml, /aria-label="Redigera Gryta"/);
     assert.doesNotMatch(editableHtml, /data-edit-equipment="bake-point"/);
+});
+
+test("hammock counts can be added and removed without changing other departments or tents", async () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const marker = source.indexOf('const tentInput = event.target.closest("[data-equipment-tent-count]")');
+    const start = source.lastIndexOf('arrangementsGrid.addEventListener("change", async event => {', marker);
+    const end = source.indexOf('arrangementsGrid.addEventListener("submit",', start);
+    const arrangement = { id: "event-1", equipment: { items: [], tents_by_department: {
+        "Spårare": { "3-manna": 2 }, "Rover": { "Hängmatta": 1 }
+    } } };
+    let handler;
+    const context = vm.createContext({
+        arrangements: [arrangement],
+        arrangementsGrid: { addEventListener(type, callback) { handler = callback; } },
+        isArrangementDetailEditable: () => true,
+        saveArrangementEquipment: async (item, equipment) => { item.equipment = equipment; },
+        showArrangementToast: message => { context.error = message; }
+    });
+    vm.runInContext(source.slice(source.indexOf("function cloneArrangementEquipment("), source.indexOf("async function saveArrangementEquipment(")), context);
+    vm.runInContext(source.slice(start, end), context);
+    const input = {
+        value: "3", dataset: { department: "Spårare", tentType: "Hängmatta" },
+        closest: () => ({ dataset: { arrangementId: "event-1" } })
+    };
+    await handler({ target: { closest: () => input } });
+    assert.deepEqual(JSON.parse(JSON.stringify(arrangement.equipment.tents_by_department)), {
+        "Spårare": { "3-manna": 2, "Hängmatta": 3 }, "Rover": { "Hängmatta": 1 }
+    });
+    input.value = "0";
+    await handler({ target: { closest: () => input } });
+    assert.deepEqual(JSON.parse(JSON.stringify(arrangement.equipment.tents_by_department)), {
+        "Spårare": { "3-manna": 2 }, "Rover": { "Hängmatta": 1 }
+    });
+    input.value = "-1";
+    await handler({ target: { closest: () => input } });
+    assert.equal(arrangement.equipment.tents_by_department["Spårare"]["Hängmatta"], undefined);
 });
 
 test("agenda material text parses one trimmed item per line", () => {

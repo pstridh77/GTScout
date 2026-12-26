@@ -46,7 +46,7 @@ function loadArrangementNormalizer() {
     const context = vm.createContext({
         crypto: globalThis.crypto,
         DEPARTMENTS: departments,
-        TENT_TYPES: ["3-manna", "4-manna", "Y-Tält", "Militärtält"],
+        TENT_TYPES: ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"],
         normalizeParticipantCount: () => null,
         window: { GTScoutParticipants: { normalizeOverride: () => null } }
     });

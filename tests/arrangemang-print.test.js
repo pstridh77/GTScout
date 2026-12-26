@@ -34,7 +34,7 @@ test("planning print omits empty sections but retains planned content", () => {
     };
     const empty = context.renderPlanningDocument(arrangement, [], [], []);
     assert.match(empty, /<h1>Läger<\/h1>/);
-    assert.doesNotMatch(empty, /intro-grid|Ansvariga och roller|Anteckningar|<h2>Schema<\/h2>|Packning och förberedelser|<h3>Tält<\/h3>|<h3>Checklista<\/h3>|<h3>Gemensamt<\/h3>|<h3>Spårare<\/h3>|<h3>Rover<\/h3>/);
+    assert.doesNotMatch(empty, /intro-grid|Ansvariga och roller|Anteckningar|<h2>Schema<\/h2>|Packning och förberedelser|<h3>Tält och hängmattor<\/h3>|<h3>Checklista<\/h3>|<h3>Gemensamt<\/h3>|<h3>Spårare<\/h3>|<h3>Rover<\/h3>/);
 
     const filled = context.renderPlanningDocument({
         ...arrangement,
@@ -47,7 +47,7 @@ test("planning print omits empty sections but retains planned content", () => {
     assert.match(filled, /<h2>Schema<\/h2>/);
     assert.match(filled, /<h2>Packning och förberedelser<\/h2>/);
     assert.match(filled, /<h3>Spårare<\/h3>[^]*Kompass/);
-    assert.match(filled, /<h3>Tält<\/h3>[^]*2 × 3-manna/);
+    assert.match(filled, /<h3>Tält och hängmattor<\/h3>[^]*2 × 3-manna/);
     assert.match(filled, /<h3>Checklista<\/h3>[^]*Boka/);
     assert.doesNotMatch(filled, /<h3>Gemensamt<\/h3>|<h3>Rover<\/h3>/);
 
@@ -55,18 +55,23 @@ test("planning print omits empty sections but retains planned content", () => {
         ...arrangement, equipment: { items: [{ scope: "general", name: "Rep" }] }
     }, [], [], []);
     assert.match(generalOnly, /<h3>Gemensamt<\/h3>[^]*Rep/);
-    assert.doesNotMatch(generalOnly, /<h3>Tält<\/h3>|<h3>Checklista<\/h3>|<h3>Spårare<\/h3>|<h3>Rover<\/h3>/);
+    assert.doesNotMatch(generalOnly, /<h3>Tält och hängmattor<\/h3>|<h3>Checklista<\/h3>|<h3>Spårare<\/h3>|<h3>Rover<\/h3>/);
 
     const tentsOnly = context.renderPlanningDocument({
         ...arrangement, equipment: { tents_by_department: { "Spårare": { "4-manna": 1 } } }
     }, [], [], []);
-    assert.match(tentsOnly, /Packning och förberedelser[^]*<h3>Tält<\/h3>[^]*1 × 4-manna/);
+    assert.match(tentsOnly, /Packning och förberedelser[^]*<h3>Tält och hängmattor<\/h3>[^]*1 × 4-manna/);
     assert.doesNotMatch(tentsOnly, /packing-grid|<h3>Checklista<\/h3>/);
+    const hammocksOnly = context.renderPlanningDocument({
+        ...arrangement, equipment: { tents_by_department: { "Spårare": { "Hängmatta": 2 }, "Rover": { "Hängmatta": 1 } } }
+    }, [], [], []);
+    assert.match(hammocksOnly, /<h3>Tält och hängmattor<\/h3>[^]*<strong>Spårare:<\/strong> 2 × Hängmatta/);
+    assert.match(hammocksOnly, /<strong>Rover:<\/strong> 1 × Hängmatta/);
     const checklistOnly = context.renderPlanningDocument({
         ...arrangement, checklist: [{ text: "Boka", done: false }]
     }, [], [], []);
     assert.match(checklistOnly, /Packning och förberedelser[^]*<h3>Checklista<\/h3>[^]*Boka/);
-    assert.doesNotMatch(checklistOnly, /packing-grid|<h3>Tält<\/h3>/);
+    assert.doesNotMatch(checklistOnly, /packing-grid|<h3>Tält och hängmattor<\/h3>/);
 });
 
 test("planning schedule prints effective agenda participant counts including zero", () => {

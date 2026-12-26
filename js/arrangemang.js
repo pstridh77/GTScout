@@ -98,7 +98,7 @@ const collapseAllArrangementButtons = document.querySelectorAll('[data-collapse-
 let draftResponsibilities = [];
 let draftEquipment = { items: [], tents_by_department: {} };
 const departments = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"];
-const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält"];
+const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"];
 const scheduleSnapMinutes = 15;
 const scheduleMaxMinutes = 23 * 60 + 45;
 let defaultRoleDefinitions = [];
@@ -508,10 +508,12 @@ function renderArrangementEquipment(item, editable) {
         : hasTents ? `<div class="arrangement-equipment-tent-list">${tentDepartmentList}</div>` : "";
     const editor = editable ? `<form class="arrangement-equipment-add" data-add-equipment="${escapeArrangementHtml(item.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required placeholder="Till exempel stormkök"></label><label><span>Gäller</span><select name="scope"><option value="general">Allmänt</option><option value="kitchen">Matlag</option><option value="department">Avdelning</option></select></label><label class="hidden" data-equipment-department-field><span>Avdelning</span><select name="department">${item.departments.map(department => `<option value="${escapeArrangementHtml(department)}">${escapeArrangementHtml(department)}</option>`).join("")}</select></label><button class="btn-secondary" type="submit">Lägg till</button><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>` : "";
     const selectedTentCount = tentGrandTotal;
+    const hammockCount = tentTotals["Hängmatta"];
+    const tentCount = selectedTentCount - hammockCount;
     const materialCount = materials.length + programMaterials.length + activityMaterials.length;
-    const countLabel = `${materialCount} material${selectedTentCount ? ` · ${selectedTentCount} tält` : ""}`;
+    const countLabel = `${materialCount} material${tentCount ? ` · ${tentCount} tält` : ""}${hammockCount ? ` · ${hammockCount} ${hammockCount === 1 ? "hängmatta" : "hängmattor"}` : ""}`;
     const isOpen = !collapsedArrangementEquipment.has(item.id);
-    return `<details class="arrangement-equipment" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Utrustning och material</strong><span>${editable && !materialCount && !selectedTentCount ? "Lägg till" : countLabel}</span></summary><div class="arrangement-equipment-content">${materialList}${editor ? `<div class="arrangement-equipment-entry"><h5>Lägg till material</h5>${editor}</div>` : ""}${tentSections ? `<h4>Tält per avdelning</h4>${tentSections}` : ""}</div></details>`;
+    return `<details class="arrangement-equipment" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Utrustning och material</strong><span>${editable && !materialCount && !selectedTentCount ? "Lägg till" : countLabel}</span></summary><div class="arrangement-equipment-content">${materialList}${editor ? `<div class="arrangement-equipment-entry"><h5>Lägg till material</h5>${editor}</div>` : ""}${tentSections ? `<h4>Tält och hängmattor per avdelning</h4>${tentSections}` : ""}</div></details>`;
 }
 
 function cloneArrangementEquipment(equipment = {}) {
@@ -3091,7 +3093,7 @@ arrangementsGrid.addEventListener("change", async event => {
         try {
             await saveArrangementEquipment(arrangement, equipment);
         } catch (error) {
-            showArrangementToast(error.message || "Tältantalet kunde inte sparas.", "error");
+            showArrangementToast(error.message || "Antalet tält eller hängmattor kunde inte sparas.", "error");
         }
         return;
     }

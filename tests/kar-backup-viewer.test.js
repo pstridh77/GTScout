@@ -204,7 +204,7 @@ function normalizeArrangement(item) {
     const context = vm.createContext({
         crypto: webcrypto, window: {},
         DEPARTMENTS: ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"],
-        TENT_TYPES: ["3-manna", "4-manna", "Y-Tält", "Militärtält"]
+        TENT_TYPES: ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"]
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "js", "participants.js"), "utf8"), context);
     vm.runInContext(sync.slice(sync.indexOf("    function normalizeParticipantCount"), sync.indexOf("    function readLocal()")), context);
@@ -867,7 +867,7 @@ test("arrangement preserves long notes and records detached materials and legacy
         data: { id: "original", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned",
             notes, departments: ["Spårare"],
             agenda: [{ id: "a", date: "2026-06-01", title: "Post", kind: "activity", source_type: "activity", source_id: "missing" }],
-            equipment: { items: [], tents_by_department: { "Spårare": ["3-manna", "Y-Tält"] },
+            equipment: { items: [], tents_by_department: { "Spårare": ["3-manna", "Y-Tält", "Hängmatta"] },
                 excluded_activity_materials: [{ agenda_id: "a", index: 2 }] } }
     });
     const app = harness(data);
@@ -881,11 +881,32 @@ test("arrangement preserves long notes and records detached materials and legacy
     assert.match(copy.notes, /aktivitet missing/);
     assert.match(copy.notes, /Materialundantag för programpunkt a: index 2/);
     assert.deepEqual(copy.equipment.excluded_activity_materials, []);
-    assert.deepEqual(copy.equipment.tents_by_department["Spårare"], ["3-manna", "Y-Tält"]);
+    assert.deepEqual(copy.equipment.tents_by_department["Spårare"], ["3-manna", "Y-Tält", "Hängmatta"]);
     const opened = normalizeArrangement(copy);
     assert.equal(opened.notes, copy.notes);
-    assert.deepEqual({ ...opened.equipment.tents_by_department["Spårare"] }, { "3-manna": 1, "Y-Tält": 1 });
+    assert.deepEqual({ ...opened.equipment.tents_by_department["Spårare"] }, { "3-manna": 1, "Y-Tält": 1, "Hängmatta": 1 });
     assert.equal(opened.agenda[0].source_id, "");
+});
+
+test("arrangement backup imports hammock counts alongside tents", async () => {
+    const data = fixture();
+    data.data.tables.arrangemang.push({
+        id: "original", kar_id: "source-kar", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01",
+        status: "planned", share_token: null,
+        data: { id: "original", title: "Läger", start_date: "2026-06-01", end_date: "2026-06-01", status: "planned",
+            departments: ["Spårare"], agenda: [],
+            equipment: { items: [], tents_by_department: { "Spårare": { "3-manna": 2, "Hängmatta": 4 } } } }
+    });
+    const app = harness(data);
+    await app.read();
+    const input = app.checkbox("Arrangemang");
+    input.checked = true;
+    await input.emit("change");
+    await app.elements.Import.emit("click");
+    const copy = app.requests[0].args.items.arrangemang[0].data;
+    assert.deepEqual(copy.equipment.tents_by_department["Spårare"], { "3-manna": 2, "Hängmatta": 4 });
+    const restored = normalizeArrangement(copy);
+    assert.deepEqual({ ...restored.equipment.tents_by_department["Spårare"] }, { "3-manna": 2, "Hängmatta": 4 });
 });
 
 test("arrangement reuses matching existing content only and preserves unresolved identifiers", async () => {

@@ -164,14 +164,14 @@
             })
         ].join("");
         const tents = equipment.tents_by_department || {};
-        const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält"];
+        const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"];
         const tentRows = departments.map(department => {
             const counts = tentTypes.map(type => ({ type, count: Number(tents[department]?.[type] || 0) })).filter(item => item.count > 0);
             return counts.length ? `<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>` : "";
         }).filter(Boolean);
         const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
         if (!materialSections && !tentRows.length && !checklist.length) return "";
-        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält</h3>${renderList(tentRows, "Ingen tältfördelning angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
+        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
     }
 
     function renderPlanningDocument(arrangement, recipes, activities, songs) {

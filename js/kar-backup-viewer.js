@@ -714,14 +714,15 @@
                     || item.agenda_id && !ids.has(item.agenda_id)) fail("en utrustningspost har ett ogiltigt format.");
             });
             if (data.equipment.tents_by_department != null) {
+                const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"];
                 if (!object(data.equipment.tents_by_department)) fail("tältfördelningen har ett ogiltigt format.");
                 for (const [department, tents] of Object.entries(data.equipment.tents_by_department)) {
                     if (!departments.includes(department) || !(data.departments ?? departments).includes(department)) fail("tältfördelningen har ett ogiltigt format.");
                     if (Array.isArray(tents)) {
-                        list(tents, "En tältfördelning", value => ["3-manna", "4-manna", "Y-Tält", "Militärtält"].includes(value));
+                        list(tents, "En tältfördelning", value => tentTypes.includes(value));
                         continue;
                     }
-                    allowed(tents, ["3-manna", "4-manna", "Y-Tält", "Militärtält"], "En tältfördelning");
+                    allowed(tents, tentTypes, "En tältfördelning");
                     if (Object.values(tents).some(value => !Number.isSafeInteger(value) || value <= 0)) fail("en tältfördelning har ett ogiltigt antal.");
                 }
             }

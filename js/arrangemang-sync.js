@@ -9,7 +9,7 @@
     let loadError = false;
     let sharedToken = null;
     const DEPARTMENTS = ["Familjescouter", "Spårare", "Upptäckare", "Äventyrare", "Utmanare", "Rover", "Ledare"];
-    const TENT_TYPES = ["3-manna", "4-manna", "Y-Tält", "Militärtält"];
+    const TENT_TYPES = ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"];
 
     const auth = () => window.GTScoutAuth;
     const client = () => auth()?.getClient?.() || null;
