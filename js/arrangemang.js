@@ -1410,8 +1410,9 @@ function parseAttendanceImport(input) {
     if (quoted) return { rows: [], errors: [`Rad ${rowLine}: ett citerat fält saknar avslutande citattecken.`] };
     finishRow();
     const normalize = value => value.trim().toLocaleLowerCase("sv");
-    const header = ["namn", "grupp", "status", "kommentar"];
-    if (records.length && (records[0].cells.length === 3 || records[0].cells.length === 4)
+    const header = ["namn", "grupp", "status", "kommentar", "allergi"];
+    if (records.length
+        && [3, 4, 5].includes(records[0].cells.length)
         && records[0].cells.every((cell, index) => normalize(cell) === header[index])) {
         records.shift();
     }
@@ -1419,17 +1420,18 @@ function parseAttendanceImport(input) {
     const statuses = getAttendanceStatusLabels();
     const rows = records.map(record => {
         const values = record.cells.map(value => value.trim());
-        const [name = "", group = "", status = "", comment = ""] = values;
+        const [name = "", group = "", status = "", comment = "", allergy = ""] = values;
         const department = groups.find(value => normalize(value) === normalize(group));
         const statusCode = Object.keys(statuses).find(value => normalize(statuses[value]) === normalize(status));
         const errors = [];
-        if (values.length < 3 || values.length > 4) errors.push("Ange tre eller fyra kolumner.");
+        if (values.length < 3 || values.length > 5) errors.push("Ange tre, fyra eller fem kolumner.");
         if (!name) errors.push("Namn saknas.");
         else if (name.length > 120) errors.push("Namnet får vara högst 120 tecken.");
         if (!department) errors.push(group ? `Okänd grupp: ${group}.` : "Grupp saknas.");
         if (!statusCode) errors.push(status ? `Okänd status: ${status}.` : "Status saknas.");
         if (comment.length > 2000) errors.push("Kommentaren får vara högst 2000 tecken.");
-        return { line: record.line, name, group, department, status, statusCode, comment, errors };
+        if (allergy.length > 500) errors.push("Allergin får vara högst 500 tecken.");
+        return { line: record.line, name, group, department, status, statusCode, comment, allergy, errors };
     });
     return { rows, errors: rows.length ? [] : ["Klistra in minst en deltagare."] };
 }
@@ -1621,7 +1623,7 @@ function updateAttendanceImportPreview() {
     status.textContent = errors.length ? errors.join(" ") : `${result.rows.length} deltagare är redo att läggas till.`;
     button.disabled = errors.length > 0;
     preview.innerHTML = result.rows.length
-        ? `<div class="attendance-import-preview"><table><caption>Förhandsgranskning av inklistrade deltagare</caption><thead><tr><th>Rad</th><th>Namn</th><th>Grupp</th><th>Status</th><th>Kommentar</th><th>Fel</th></tr></thead><tbody>${result.rows.map(row => `<tr><td>${row.line}</td><td>${escapeArrangementHtml(row.name)}</td><td>${escapeArrangementHtml(row.department || row.group)}</td><td>${escapeArrangementHtml(getAttendanceStatusLabels()[row.statusCode] || row.status)}</td><td>${escapeArrangementHtml(row.comment)}</td><td class="attendance-import-errors">${escapeArrangementHtml(row.errors.join(" "))}</td></tr>`).join("")}</tbody></table></div>`
+        ? `<div class="attendance-import-preview"><table><caption>Förhandsgranskning av inklistrade deltagare</caption><thead><tr><th>Rad</th><th>Namn</th><th>Grupp</th><th>Status</th><th>Kommentar</th><th>Allergi</th><th>Fel</th></tr></thead><tbody>${result.rows.map(row => `<tr><td>${row.line}</td><td>${escapeArrangementHtml(row.name)}</td><td>${escapeArrangementHtml(row.department || row.group)}</td><td>${escapeArrangementHtml(getAttendanceStatusLabels()[row.statusCode] || row.status)}</td><td>${escapeArrangementHtml(row.comment)}</td><td>${escapeArrangementHtml(row.allergy)}</td><td class="attendance-import-errors">${escapeArrangementHtml(row.errors.join(" "))}</td></tr>`).join("")}</tbody></table></div>`
         : "";
     return result;
 }
@@ -1684,7 +1686,8 @@ async function submitAttendanceImport() {
     try {
         additions = result.rows.map(row => ({
             id: createArrangementUuid(), scout_id: null, name: row.name, department: row.department,
-            status: row.statusCode, comment: row.comment, scope: "arrangement", agenda_id: ""
+            status: row.statusCode, comment: row.comment, has_allergy: Boolean(row.allergy),
+            allergy_details: row.allergy, scope: "arrangement", agenda_id: ""
         }));
     } catch (error) {
         status.textContent = error.message || "Kunde inte skapa ID för deltagarna.";

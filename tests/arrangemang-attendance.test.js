@@ -194,9 +194,13 @@ test("Excel paste accepts optional headers, quoted tabs and multiline comments",
     const result = parse('\uFEFFNamn\tGrupp\tStatus\tKommentar\r\nAda\tledare\tANMÄLD\t"Mat\tallergi\r\nrad ""två"""\r\nBo\tGäst\tVet ej\t\r\n');
     assert.deepEqual(Array.from(result.errors), []);
     assert.deepEqual(JSON.parse(JSON.stringify(result.rows)), [
-        { line: 2, name: "Ada", group: "ledare", department: "Ledare", status: "ANMÄLD", statusCode: "registered", comment: 'Mat\tallergi\nrad "två"', errors: [] },
-        { line: 4, name: "Bo", group: "Gäst", department: "Gäst", status: "Vet ej", statusCode: "uncertain", comment: "", errors: [] }
+        { line: 2, name: "Ada", group: "ledare", department: "Ledare", status: "ANMÄLD", statusCode: "registered", comment: 'Mat\tallergi\nrad "två"', allergy: "", errors: [] },
+        { line: 4, name: "Bo", group: "Gäst", department: "Gäst", status: "Vet ej", statusCode: "uncertain", comment: "", allergy: "", errors: [] }
     ]);
+    const withAllergy = parse("Namn\tGrupp\tStatus\tKommentar\tAllergi\nAda\tLedare\tAnmäld\t\tNötter");
+    assert.deepEqual(Array.from(withAllergy.errors), []);
+    assert.equal(withAllergy.rows[0].allergy, "Nötter");
+    assert.equal(withAllergy.rows[0].comment, "");
     const noHeader = parse("Namnsson\tSpårare\tPlanerad\nBo\tRover\tKan inte");
     assert.equal(noHeader.rows.length, 2);
     assert.equal(noHeader.rows[0].name, "Namnsson");
@@ -210,14 +214,15 @@ test("Excel paste reports malformed input and invalid rows without silently chan
     assert.match(parse('Ada\tLedare\tPlanerad\t"bruten').errors[0], /Rad 1.*saknar avslutande/);
     assert.match(parse('Ada\tLedare\tPlanerad\t"ok"fel').errors[0], /Rad 1.*oväntad text/);
     assert.match(parse("Namn\tGrupp\tStatus\tKommentar").errors[0], /minst en deltagare/);
-    const result = parse(`\tOkänd\tKanske\t${"x".repeat(2001)}\n${"A".repeat(121)}\tLedare\tAnmäld\tKommentar\textra`);
+    const result = parse(`\tOkänd\tKanske\t${"x".repeat(2001)}\n${"A".repeat(121)}\tLedare\tAnmäld\tKommentar\textra\textra`);
     assert.equal(result.rows.length, 2);
     assert.match(result.rows[0].errors.join(" "), /Namn saknas/);
     assert.match(result.rows[0].errors.join(" "), /Okänd grupp/);
     assert.match(result.rows[0].errors.join(" "), /Okänd status/);
     assert.match(result.rows[0].errors.join(" "), /2000 tecken/);
-    assert.match(result.rows[1].errors.join(" "), /tre eller fyra kolumner/);
+    assert.match(result.rows[1].errors.join(" "), /tre, fyra eller fem kolumner/);
     assert.match(result.rows[1].errors.join(" "), /120 tecken/);
+    assert.match(parse(`Ada\tLedare\tAnmäld\t\t${"x".repeat(501)}`).rows[0].errors.join(" "), /Allergin får vara högst 500 tecken/);
 });
 
 test("signed-out and shared views never load or expose attendee data", async () => {
@@ -869,7 +874,7 @@ test("bulk import saves validated rows with current list edits and keeps dialog 
     assert.equal(context.saved, undefined);
     assert.equal(context.closed, undefined);
 
-    context.preview = { rows: [{ name: "Ada", department: "Ledare", statusCode: "uncertain", comment: "Hej", errors: [] }], errors: [] };
+    context.preview = { rows: [{ name: "Ada", department: "Ledare", statusCode: "uncertain", comment: "Hej", allergy: "Nötter", errors: [] }], errors: [] };
     await context.submitAttendanceImport();
     assert.equal(context.closed, undefined);
     assert.equal(status.textContent, "Nätverksfel");
@@ -878,7 +883,7 @@ test("bulk import saves validated rows with current list edits and keeps dialog 
     assert.deepEqual(JSON.parse(JSON.stringify(context.saved[2])), {
         attendees: [
             { id: "existing", status: "registered", comment: "osparad" },
-            { id: "new-id", scout_id: null, name: "Ada", department: "Ledare", status: "uncertain", comment: "Hej", scope: "arrangement", agenda_id: "" }
+            { id: "new-id", scout_id: null, name: "Ada", department: "Ledare", status: "uncertain", comment: "Hej", has_allergy: true, allergy_details: "Nötter", scope: "arrangement", agenda_id: "" }
         ],
         agenda_overrides: { activity: { excluded_ids: ["existing"] } }
     });
