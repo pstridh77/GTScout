@@ -1494,13 +1494,13 @@ function renderArrangementAttendance(item, canEditDetails) {
         const status = statusLabels[person.status] || statusLabels.planned;
         const allergySummary = person.has_allergy
             ? `MATALLERGI · ${person.allergy_details || "Ej specificerad"}`
-            : "–";
+            : "";
         const fields = `<span class="arrangement-attendee-fields"><strong>${escapeArrangementHtml(person.name)}</strong><span${canEdit ? " data-attendance-department-preview" : ""}>${escapeArrangementHtml(person.department)}</span><span${canEdit ? " data-attendance-status-preview" : ""}>${status}</span><span class="arrangement-attendee-comment-text"${canEdit ? " data-attendance-comment-preview" : ""}>${escapeArrangementHtml(person.comment)}</span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>${escapeArrangementHtml(allergySummary)}</span></span>`;
         if (!canEdit) {
-            return `<li class="arrangement-attendee-readonly">${fields}</li>`;
+            return `<li class="arrangement-attendee-readonly"><details class="arrangement-attendee-readonly-detail"><summary>${fields}</summary></details></li>`;
         }
         const rowKey = `${item.id}:${person.id}`;
-        const controls = `<label><span>Grupp</span><select data-attendance-department>${renderDepartmentOptions(person.department)}</select></label><label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label class="arrangement-attendee-allergy-toggle"><input type="checkbox" data-attendance-has-allergy${person.has_allergy ? " checked" : ""}><span>Matallergi</span></label><label><span>Beskriv matallergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details${person.has_allergy ? "" : " disabled"}>${escapeArrangementHtml(person.allergy_details)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`;
+        const controls = `<label><span>Grupp</span><select data-attendance-department>${renderDepartmentOptions(person.department)}</select></label><label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details>${escapeArrangementHtml(person.has_allergy ? person.allergy_details || "Allergi ej specificerad" : "")}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`;
         return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"${expandedAttendanceRowIds.has(rowKey) ? " open" : ""}><summary>${fields}</summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
     }).join("") : `<p class="arrangement-attendance-empty">Inga namngivna deltagare. Arrangemangets antal kan fortsätta användas som vanligt.</p>`;
     const list = attendees.length
@@ -1515,7 +1515,7 @@ function renderArrangementAttendance(item, canEditDetails) {
         ? `<div class="arrangement-attendance-search"><label><span>Sök i scoutregistret</span><input type="search" maxlength="80" autocomplete="off" data-attendance-scout-search placeholder="Sök på namn"></label><div class="arrangement-attendance-search-results" data-attendance-search-results role="status" aria-live="polite"></div></div>`
         : "";
     const editor = canEdit
-        ? `<div class="arrangement-attendance-editor">${list}<div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara ändringar i listan</button><button class="btn-secondary" type="button" data-open-attendance-import>Klistra in flera</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till deltagare</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar (valfritt)</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label><label class="arrangement-attendance-allergy-toggle"><input type="checkbox" data-attendance-has-allergy><span>Matallergi</span></label><label><span>Beskriv matallergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details disabled></textarea></label></div><div class="arrangement-attendance-add-actions"><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till deltagare</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
+        ? `<div class="arrangement-attendance-editor">${list}<div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara ändringar i listan</button><button class="btn-secondary" type="button" data-open-attendance-import>Klistra in flera</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till deltagare</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar (valfritt)</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details></textarea></label></div><div class="arrangement-attendance-add-actions"><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till deltagare</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
         : list;
     return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>${escapeArrangementHtml(summary)}</span></summary><div class="arrangement-attendance-content">${editor}</div></details>`;
 }
@@ -1528,24 +1528,17 @@ function readArrangementAttendanceEditor(card, data, omittedId = "") {
             if (person.scope === "agenda") return person;
             const row = rows.get(person.id);
             if (!row) return person;
+            const allergy = row.querySelector("[data-attendance-allergy-details]")?.value.trim() || "";
             return {
                 ...person,
                 department: row.querySelector("[data-attendance-department]")?.value || person.department,
                 status: row.querySelector("[data-attendance-status]")?.value || person.status,
                 comment: row.querySelector("[data-attendance-comment]")?.value || "",
-                has_allergy: row.querySelector("[data-attendance-has-allergy]")?.checked === true,
-                allergy_details: row.querySelector("[data-attendance-allergy-details]")?.value || ""
+                has_allergy: Boolean(allergy),
+                allergy_details: allergy
             };
         })
     };
-}
-
-function updateAttendeeAllergyDetails(container) {
-    const checkbox = container?.querySelector("[data-attendance-has-allergy], [data-agenda-attendee-has-allergy]");
-    const details = container?.querySelector("[data-attendance-allergy-details], [data-agenda-attendee-allergy-details]");
-    if (!checkbox || !details) return;
-    details.disabled = !checkbox.checked;
-    if (!checkbox.checked) details.value = "";
 }
 
 function updateArrangementAttendeePreview(row) {
@@ -1555,15 +1548,14 @@ function updateArrangementAttendeePreview(row) {
     const statusPreview = row.querySelector("[data-attendance-status-preview]");
     const comment = row.querySelector("[data-attendance-comment]");
     const commentPreview = row.querySelector("[data-attendance-comment-preview]");
-    const allergyToggle = row.querySelector("[data-attendance-has-allergy]");
     const allergyDetails = row.querySelector("[data-attendance-allergy-details]");
     const allergyPreview = row.querySelector("[data-attendance-allergy-preview]");
     if (departmentPreview && department?.selectedOptions[0]) departmentPreview.textContent = department.selectedOptions[0].textContent;
     if (statusPreview && status?.selectedOptions[0]) statusPreview.textContent = status.selectedOptions[0].textContent;
     if (commentPreview && comment) commentPreview.textContent = comment.value;
-    if (allergyPreview) allergyPreview.textContent = allergyToggle?.checked
-        ? `MATALLERGI · ${allergyDetails?.value.trim() || "Ej specificerad"}`
-        : "–";
+    if (allergyPreview) allergyPreview.textContent = allergyDetails?.value.trim()
+        ? `MATALLERGI · ${allergyDetails.value.trim()}`
+        : "";
 }
 
 async function saveArrangementAttendance(card, item, data, message, closeRows = false, errorTarget = null) {
@@ -1740,6 +1732,7 @@ async function addManualArrangementAttendee(form, card, item) {
         return;
     }
     const data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id));
+    const allergy = form.querySelector("[data-attendance-allergy-details]")?.value.trim().slice(0, 500) || "";
     data.attendees.push({
         id,
         scout_id: null,
@@ -1747,8 +1740,8 @@ async function addManualArrangementAttendee(form, card, item) {
         department: form.querySelector("[data-attendance-manual-department]")?.value || "Gäst",
         status: form.querySelector("[data-attendance-manual-status]")?.value || "planned",
         comment: form.querySelector("[data-attendance-manual-comment]")?.value.trim().slice(0, 2000) || "",
-        has_allergy: form.querySelector("[data-attendance-has-allergy]")?.checked === true,
-        allergy_details: form.querySelector("[data-attendance-allergy-details]")?.value.trim().slice(0, 500) || "",
+        has_allergy: Boolean(allergy),
+        allergy_details: allergy,
         scope: "arrangement",
         agenda_id: ""
     });
@@ -2330,7 +2323,7 @@ function renderAgendaAttendanceAddition(person, canEdit) {
     if (!canEdit) {
         return `<div class="agenda-attendance-person">${renderAgendaAttendancePersonInfo(person)}</div>`;
     }
-    return `<details class="agenda-attendance-addition" data-agenda-attendance-addition data-person-id="${escapeArrangementHtml(person.id)}"${person.name ? "" : " open"}><summary data-agenda-attendee-summary>${renderAgendaAttendancePersonInfo(person)}</summary><div class="agenda-attendance-addition-fields"><label><span>Namn</span><input type="text" maxlength="120" data-agenda-attendee-name value="${escapeArrangementHtml(person.name)}" required></label><label><span>Grupp</span><select data-agenda-attendee-department>${options}</select></label><label><span>Status</span><select data-agenda-attendee-status>${statusOptions}</select></label><label class="agenda-attendance-addition-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-agenda-attendee-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label class="agenda-attendance-allergy-toggle"><input type="checkbox" data-agenda-attendee-has-allergy${person.has_allergy ? " checked" : ""}><span>Matallergi</span></label><label><span>Beskriv matallergi</span><textarea rows="2" maxlength="500" data-agenda-attendee-allergy-details${person.has_allergy ? "" : " disabled"}>${escapeArrangementHtml(person.allergy_details)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-agenda-attendee aria-label="Ta bort ${escapeArrangementHtml(person.name)}">Ta bort</button></div></details>`;
+    return `<details class="agenda-attendance-addition" data-agenda-attendance-addition data-person-id="${escapeArrangementHtml(person.id)}"${person.name ? "" : " open"}><summary data-agenda-attendee-summary>${renderAgendaAttendancePersonInfo(person)}</summary><div class="agenda-attendance-addition-fields"><label><span>Namn</span><input type="text" maxlength="120" data-agenda-attendee-name value="${escapeArrangementHtml(person.name)}" required></label><label><span>Grupp</span><select data-agenda-attendee-department>${options}</select></label><label><span>Status</span><select data-agenda-attendee-status>${statusOptions}</select></label><label class="agenda-attendance-addition-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-agenda-attendee-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-agenda-attendee-allergy-details>${escapeArrangementHtml(person.has_allergy ? person.allergy_details || "Allergi ej specificerad" : "")}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-agenda-attendee aria-label="Ta bort ${escapeArrangementHtml(person.name)}">Ta bort</button></div></details>`;
 }
 
 function updateAgendaAttendanceAdditionSummary(row) {
@@ -2339,7 +2332,7 @@ function updateAgendaAttendanceAdditionSummary(row) {
     const department = row.querySelector("[data-agenda-attendee-department]").value;
     const status = row.querySelector("[data-agenda-attendee-status]").value;
     row.querySelector("[data-agenda-attendee-summary-name]").textContent = name || "Ny deltagare";
-    const hasAllergy = row.querySelector("[data-agenda-attendee-has-allergy]")?.checked === true;
+    const hasAllergy = Boolean(row.querySelector("[data-agenda-attendee-allergy-details]")?.value.trim());
     row.querySelector("[data-agenda-attendee-summary-meta]").textContent = `${department} · ${statuses[status] || statuses.planned}${hasAllergy ? " · MATALLERGI" : ""}`;
 }
 
@@ -2361,7 +2354,7 @@ function openAgendaAttendeeDetails(trigger, arrangementId, entryId) {
             department: row.querySelector("[data-agenda-attendee-department]").value,
             status: row.querySelector("[data-agenda-attendee-status]").value,
             comment: row.querySelector("[data-agenda-attendee-comment]").value,
-            has_allergy: row.querySelector("[data-agenda-attendee-has-allergy]")?.checked === true,
+            has_allergy: Boolean(row.querySelector("[data-agenda-attendee-allergy-details]")?.value.trim()),
             allergy_details: row.querySelector("[data-agenda-attendee-allergy-details]")?.value || ""
         }
         : getAgendaAttendanceData(arrangementId).attendees.find(candidate =>
@@ -2519,18 +2512,21 @@ function readAgendaAttendance(arrangementId, entryId) {
     editor.querySelectorAll("[data-agenda-attendance-person]").forEach(input => {
         (input.checked ? selectedIds : excludedIds).push(input.dataset.agendaAttendancePerson);
     });
-    const additions = [...editor.querySelectorAll("[data-agenda-attendance-addition]")].map(row => ({
-        id: row.dataset.personId || crypto.randomUUID(),
-        scout_id: null,
-        name: row.querySelector("[data-agenda-attendee-name]")?.value.trim() || "",
-        department: row.querySelector("[data-agenda-attendee-department]")?.value || "Gäst",
-        status: row.querySelector("[data-agenda-attendee-status]")?.value || "planned",
-        comment: row.querySelector("[data-agenda-attendee-comment]")?.value || "",
-        has_allergy: row.querySelector("[data-agenda-attendee-has-allergy]")?.checked === true,
-        allergy_details: row.querySelector("[data-agenda-attendee-allergy-details]")?.value || "",
-        scope: "agenda",
-        agenda_id: entryId
-    })).filter(person => person.name);
+    const additions = [...editor.querySelectorAll("[data-agenda-attendance-addition]")].map(row => {
+        const allergy = row.querySelector("[data-agenda-attendee-allergy-details]")?.value.trim() || "";
+        return {
+            id: row.dataset.personId || crypto.randomUUID(),
+            scout_id: null,
+            name: row.querySelector("[data-agenda-attendee-name]")?.value.trim() || "",
+            department: row.querySelector("[data-agenda-attendee-department]")?.value || "Gäst",
+            status: row.querySelector("[data-agenda-attendee-status]")?.value || "planned",
+            comment: row.querySelector("[data-agenda-attendee-comment]")?.value || "",
+            has_allergy: Boolean(allergy),
+            allergy_details: allergy,
+            scope: "agenda",
+            agenda_id: entryId
+        };
+    }).filter(person => person.name);
     data.attendees = data.attendees
         .filter(person => person.scope !== "agenda" || person.agenda_id !== entryId)
         .concat(additions);
@@ -3545,7 +3541,8 @@ arrangementsGrid.addEventListener("input", event => {
         return;
     }
     if (event.target.matches?.("[data-attendance-allergy-details]")) {
-        updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
+        const row = event.target.closest("[data-attendance-row]");
+        if (row) updateArrangementAttendeePreview(row);
         return;
     }
     const input = event.target.closest("[data-attendance-scout-search]");
@@ -3573,13 +3570,6 @@ arrangementsGrid.addEventListener("input", event => {
     }, 250);
 });
 arrangementsGrid.addEventListener("change", event => {
-    const allergyToggle = event.target.closest("[data-attendance-has-allergy]");
-    if (allergyToggle) {
-        const container = allergyToggle.closest("[data-attendance-row], [data-attendance-add-form]");
-        updateAttendeeAllergyDetails(container);
-        if (container?.matches("[data-attendance-row]")) updateArrangementAttendeePreview(container);
-        return;
-    }
     if (event.target.matches?.("[data-attendance-status], [data-attendance-department]")) {
         updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
     }
@@ -4314,13 +4304,6 @@ responsibilityForm.addEventListener("submit", async event => {
 });
 
 agendaEntryDialogFields.addEventListener("change", event => {
-    const allergyToggle = event.target.closest("[data-agenda-attendee-has-allergy]");
-    if (allergyToggle) {
-        const row = allergyToggle.closest("[data-agenda-attendance-addition]");
-        updateAttendeeAllergyDetails(row);
-        updateAgendaAttendanceAdditionSummary(row);
-        return;
-    }
     if (event.target.matches("[data-agenda-attendee-department], [data-agenda-attendee-status]")) {
         updateAgendaAttendanceAdditionSummary(event.target.closest("[data-agenda-attendance-addition]"));
     }
@@ -4357,6 +4340,9 @@ agendaEntryDialogFields.addEventListener("change", event => {
 
 agendaEntryDialogFields.addEventListener("input", event => {
     if (!campfirePicker.input(event) && event.target.matches(".agenda-recipe-search")) updateMealRecipePicker(event.target.closest(".agenda-recipe-picker"));
+    if (event.target.matches("[data-agenda-attendee-allergy-details]")) {
+        updateAgendaAttendanceAdditionSummary(event.target.closest("[data-agenda-attendance-addition]"));
+    }
     if (event.target.matches("[data-agenda-attendee-name]")) {
         updateAgendaAttendanceAdditionSummary(event.target.closest("[data-agenda-attendance-addition]"));
         updateAgendaAttendanceCount(event.target.closest("[data-agenda-attendance-editor]"));

@@ -515,7 +515,8 @@ body {
 .arrangement-participants-table tfoot { font-weight: 700; }
 .arrangement-participants-total { margin: 12px 0 0; color: #52636a; font-size: .82rem; overflow-wrap: anywhere; }
 .arrangement-participant-count { flex-basis: 100%; color: #52636a; font-size: .75rem; text-align: right; overflow-wrap: anywhere; }
-.arrangement-participants-content { max-width: 620px; padding-top: 8px; }
+.arrangement-participants-content { min-width: 0; padding-top: 8px; }
+.arrangement-participants-content > .arrangement-participants-table, .arrangement-participants-content > .participant-days-group { max-width: 620px; }
 .btn-secondary.arrangement-participants-edit { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin: 0; padding: 0; }
 .arrangement-participants-edit svg { width: 20px; height: 20px; }
 .participant-day { min-width: 0; padding: 12px 0; border-top: 1px solid #d7e1eb; }
@@ -547,26 +548,32 @@ body {
 .arrangement-attendance-readonly-list { margin: 0; padding: 0; list-style: none; }
 .arrangement-attendee-readonly { min-width: 0; padding: 8px 2px; }
 .arrangement-attendee-readonly + .arrangement-attendee-readonly, .arrangement-attendee-row + .arrangement-attendee-row { border-top: 1px solid #e2e8e8; }
-.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
-.arrangement-attendance-list-heading { padding: 0 2px 4px; color: #52636a; font-size: .75rem; font-weight: 650; }
-.arrangement-attendee-fields > span { color: #65767b; font-size: .78rem; }
+.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: minmax(125px, 1.1fr) minmax(100px, .7fr) minmax(90px, .7fr) minmax(180px, 2fr) minmax(170px, 1.5fr); gap: 12px; font-size: .84rem; line-height: 1.4; overflow-wrap: anywhere; }
+.arrangement-attendance-list-heading { padding: 0 2px 4px; color: #52636a; font-weight: 650; }
+.arrangement-attendee-fields > * { min-width: 0; overflow: hidden; font-size: inherit; white-space: nowrap; text-overflow: ellipsis; }
+.arrangement-attendee-fields > span { color: #52636a; }
 .arrangement-attendee-fields .arrangement-attendee-allergy { color: #8e2020; font-weight: 650; }
 .arrangement-attendee-allergy strong { display: block; }
 .arrangement-attendee-row { min-width: 0; }
-.arrangement-attendee-row > summary { display: block; padding: 8px 2px; cursor: pointer; list-style: none; }
-.arrangement-attendee-row > summary::-webkit-details-marker { display: none; }
-.arrangement-attendee-row > summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
-.arrangement-attendee-row > summary strong::after { margin-left: 6px; color: #65767b; content: "\270E"; font-size: .75rem; }
-.arrangement-attendee-row[open] .arrangement-attendee-fields > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(110px, .4fr) minmax(0, 1fr) minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
+.arrangement-attendee-row > summary, .arrangement-attendee-readonly-detail > summary { display: block; padding: 8px 2px; cursor: pointer; list-style: none; }
+.arrangement-attendee-readonly-detail > summary { padding: 0; }
+.arrangement-attendee-row > summary::-webkit-details-marker, .arrangement-attendee-readonly-detail > summary::-webkit-details-marker { display: none; }
+.arrangement-attendee-row > summary:focus-visible, .arrangement-attendee-readonly-detail > summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
+.arrangement-attendee-row > summary strong::after, .arrangement-attendee-readonly-detail > summary strong::after { margin-left: 6px; color: #65767b; content: "\25BE"; }
+.arrangement-attendee-row[open] > summary .arrangement-attendee-fields > *, .arrangement-attendee-readonly-detail[open] > summary .arrangement-attendee-fields > * { overflow: visible; white-space: pre-wrap; text-overflow: clip; }
+.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(110px, .4fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
 @container (max-width: 650px) { .arrangement-attendee-row-details { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .arrangement-attendee-row-details label, .arrangement-attendance-add-fields label, .arrangement-attendance-search label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .75rem; font-weight: 650; }
 .arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-add-fields textarea, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
-.arrangement-attendee-row-details .arrangement-attendee-allergy-toggle, .arrangement-attendance-add-fields .arrangement-attendance-allergy-toggle, .agenda-attendance-addition .agenda-attendance-allergy-toggle { display: flex; align-items: center; gap: 6px; }
-.arrangement-attendee-allergy-toggle input, .arrangement-attendance-allergy-toggle input, .agenda-attendance-allergy-toggle input { width: auto; }
 .arrangement-meal-allergy { display: block; margin-top: 4px; color: #8e2020; font-weight: 650; overflow-wrap: anywhere; }
 .arrangement-meal-allergy strong { font-weight: 800; }
-.arrangement-attendee-comment-text { white-space: pre-wrap; }
+@container (max-width: 740px) {
+    .arrangement-attendee-row[open] > summary, .arrangement-attendee-readonly-detail[open] > summary { position: sticky; left: 0; box-sizing: border-box; width: 100cqi; }
+    .arrangement-attendee-row[open] .arrangement-attendee-fields, .arrangement-attendee-readonly-detail[open] .arrangement-attendee-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; }
+    .arrangement-attendee-row[open] .arrangement-attendee-fields > strong, .arrangement-attendee-readonly-detail[open] .arrangement-attendee-fields > strong,
+    .arrangement-attendee-row[open] .arrangement-attendee-comment-text, .arrangement-attendee-readonly-detail[open] .arrangement-attendee-comment-text,
+    .arrangement-attendee-row[open] .arrangement-attendee-allergy, .arrangement-attendee-readonly-detail[open] .arrangement-attendee-allergy { grid-column: 1 / -1; }
+}
 .arrangement-attendee-remove { padding: 6px 9px; border: 1px solid #d8b7b3; border-radius: 4px; background: #fff; color: #8e2020; cursor: pointer; font: inherit; font-size: .76rem; }
 .arrangement-attendance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .arrangement-attendance-add-form { padding-top: 10px; border-top: 1px solid #e2e8e8; }
