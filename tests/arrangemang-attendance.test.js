@@ -359,6 +359,7 @@ test("agenda attendance survives a pending arrangement save and a failed retry",
     const auth = { getUser: () => ({ id: "leader-1" }), getState: () => ({ karId: "kar-1" }) };
     const context = vm.createContext({
         agendaEntrySaveInFlight: false,
+        attendanceSaveInFlight: false,
         agendaAttendanceSaveHold: null,
         activeAgendaEntryId: "activity-1",
         activeAgendaEntryIsNew: true,
@@ -378,6 +379,7 @@ test("agenda attendance survives a pending arrangement save and a failed retry",
     vm.runInContext(source.slice(saveStart, source.indexOf('document.getElementById("responsibilityDialogRole")', saveStart)), context);
     let fail = true;
     context.window.GTScoutArrangements.save = async item => {
+        assert.equal(context.attendanceSaveInFlight, true);
         context.arrangements = [{ ...item, local_only: true }];
         context.syncAttendanceArrangements(context.arrangements);
         if (fail) return { localOnly: true, error: new Error("offline") };
@@ -387,10 +389,16 @@ test("agenda attendance survives a pending arrangement save and a failed retry",
     };
     const agenda = [{ id: "activity-1" }];
     const draft = context.readAgendaAttendance("event-1", "activity-1");
+    context.attendanceSaveInFlight = true;
+    await context.saveAgendaEntryChanges(context.arrangements[0], agenda, "Sparat", draft);
+    assert.match(status.textContent, /sparas redan/);
+    assert.equal(page.requests.filter(request => request.operation === "upsert").length, 0);
+    context.attendanceSaveInFlight = false;
     await context.saveAgendaEntryChanges(context.arrangements[0], agenda, "Sparat", draft);
     assert.match(status.textContent, /Namngivna deltagare och kommentarer sparas inte lokalt/);
     assert.equal(context.activeAgendaEntryIsNew, false);
     assert.equal(context.closed, undefined);
+    assert.equal(context.attendanceSaveInFlight, false);
     assert.equal(page.api.isLoading(), false);
     assert.equal(page.api.get("event-1").attendees[0].name, "Ada");
     assert.equal(page.requests.filter(request => request.operation === "select").length, 1);
@@ -476,9 +484,10 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
         ],
         agenda_overrides: {}
     };
-    const render = (canWrite, editing = canWrite) => {
+    const render = (canWrite, editing = canWrite, drafts = new Map()) => {
         const context = vm.createContext({
             isSharedArrangementView: false,
+            attendanceDrafts: drafts,
             expandedAttendanceIds: new Set(),
             expandedAttendanceRowIds: new Set(["event-1:person-1"]),
             departments: ["Spårare"],
@@ -493,7 +502,7 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
                     getError: () => "",
                     isLoading: () => false
                 },
-                GTScoutAuth: { canReadScouts: () => false }
+                GTScoutAuth: { canReadScouts: () => false, getUser: () => ({ id: "user-1" }), getState: () => ({ karId: "kar-1" }) }
             }
         });
         vm.runInContext(source.slice(start, end), context);
@@ -510,14 +519,24 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
     assert.match(leaderHtml, /<span>Eventuell Allergi<\/span><textarea rows="2" maxlength="500" data-attendance-allergy-details>/);
     assert.doesNotMatch(leaderHtml, /data-attendance-has-allergy/);
     assert.match(leaderHtml, /class="arrangement-attendee-row"[^>]* open/);
-    assert.match(leaderHtml, /data-person-id="person-2"><summary><span class="arrangement-attendee-fields"><strong>Bo<\/strong>[\s\S]*?data-attendance-department-preview>Ledare<\/span>[\s\S]*?data-attendance-status-preview>Planerad<\/span>/);
+    assert.match(leaderHtml, /data-person-id="person-2"><summary><span class="arrangement-attendee-fields"><strong>Bo[\s\S]*?data-attendance-department-preview>Ledare<\/span>[\s\S]*?data-attendance-status-preview>Planerad<\/span>/);
     assert.match(leaderHtml, /data-person-id="person-1"[\s\S]*?<select data-attendance-department>[\s\S]*?<option value="Spårare" selected>Spårare<\/option>[\s\S]*?<option value="Funktionär">Funktionär<\/option>/);
     assert.match(leaderHtml, /data-attendance-comment-preview>Nötallergi\n&lt;Observera&gt;/);
     assert.match(leaderHtml, /data-attendance-allergy-preview><\/span>/);
     assert.match(leaderHtml, /type="button" data-add-manual-attendee/);
     assert.match(leaderHtml, /type="button" data-open-attendance-import/);
-    assert.match(leaderHtml, /data-save-attendance>Spara ändringar i listan/);
+    assert.match(leaderHtml, /data-save-attendee>Spara/);
+    assert.match(leaderHtml, /data-undo-attendee>Ångra/);
+    assert.doesNotMatch(leaderHtml, /data-save-attendance/);
     assert.match(leaderHtml, /data-attendance-manual-name[\s\S]*data-attendance-manual-department[\s\S]*data-attendance-manual-status[\s\S]*data-attendance-manual-comment[\s\S]*data-add-manual-attendee>Lägg till deltagare/);
+    const drafts = new Map([["event-1:person-1", {
+        userId: "user-1", karId: "kar-1",
+        values: { department: "Funktionär", status: "uncertain", comment: "Utkast", allergy: "Mjölk" }
+    }]]);
+    assert.match(render(true, true, drafts), /data-attendance-dirty> · Osparad/);
+    assert.match(render(true, true, drafts), /data-attendance-comment-preview>Utkast/);
+    drafts.get("event-1:person-1").userId = "other-user";
+    assert.doesNotMatch(render(true, true, drafts), /data-attendance-comment-preview>Utkast/);
     for (const memberHtml of [render(false), render(true, false)]) {
         assert.match(memberHtml, /<ul class="arrangement-attendance-readonly-list" role="list">/);
         assert.match(memberHtml, /<li class="arrangement-attendee-readonly"><details class="arrangement-attendee-readonly-detail"><summary>[\s\S]*?<strong>Ada &lt;Scout&gt;<\/strong>[\s\S]*?Nötallergi\n&lt;Observera&gt;[\s\S]*?<\/summary><\/details><\/li>/);
@@ -553,6 +572,7 @@ test("arrangement attendees are sorted by group and displayed status without cha
     const originalOrder = data.attendees.map(person => person.id);
     const context = vm.createContext({
         isSharedArrangementView: false,
+        attendanceDrafts: new Map(),
         expandedAttendanceIds: new Set(),
         expandedAttendanceRowIds: new Set(),
         departments: ["Spårare"],
@@ -569,7 +589,7 @@ test("arrangement attendees are sorted by group and displayed status without cha
     const expected = ["Ledare", "Anmäld", "Avböjd", "Planerad först", "Planerad sist", "Osäker", "Äventyr"];
     for (const canEdit of [false, true]) {
         const html = context.renderArrangementAttendance({ id: "event-1" }, canEdit);
-        const positions = expected.map(name => html.indexOf(`<strong>${name}</strong>`));
+        const positions = expected.map(name => html.indexOf(`<strong>${name}${canEdit ? "<span " : "</strong>"}`));
         assert.ok(positions.every((position, index) => position >= 0 && (index === 0 || position > positions[index - 1])));
         assert.doesNotMatch(html, /Endast programpunkt/);
     }
@@ -588,6 +608,7 @@ test("uncertain attendees retain their status in arrangements and agenda views",
     };
     const context = vm.createContext({
         isSharedArrangementView: false,
+        attendanceDrafts: new Map(),
         expandedAttendanceIds: new Set(),
         expandedAttendanceRowIds: new Set(),
         departments: ["Spårare"],
@@ -798,13 +819,12 @@ test("manual attendee button saves the entered name, group, status and comment",
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function createArrangementUuid(");
     const end = source.indexOf("function renderAgendaAttendanceDetails(", start);
-    const existingData = { attendees: [], agenda_overrides: {} };
+    const existingData = { attendees: [{ id: "existing", comment: "Sparad" }], agenda_overrides: {} };
     const cryptoApi = { randomUUID: () => "person-1" };
     const context = vm.createContext({
         window: { crypto: cryptoApi },
         expandedAttendanceRowIds: new Set(["event-1:existing"]),
-        getAgendaAttendanceData: () => existingData,
-        readArrangementAttendanceEditor: () => ({ ...existingData, attendees: [] }),
+        getAgendaAttendanceData: () => JSON.parse(JSON.stringify(existingData)),
         saveArrangementAttendance: async (...args) => { context.saved = args; }
     });
     vm.runInContext(source.slice(start, end), context);
@@ -826,7 +846,7 @@ test("manual attendee button saves the entered name, group, status and comment",
     const [savedCard, savedItem, data, message] = context.saved;
     assert.equal(savedCard, card);
     assert.equal(savedItem, item);
-    assert.deepEqual(JSON.parse(JSON.stringify(data.attendees)), [{
+    assert.deepEqual(JSON.parse(JSON.stringify(data.attendees)), [{ id: "existing", comment: "Sparad" }, {
         id: "person-1",
         scout_id: null,
         name: "Patric",
@@ -884,14 +904,17 @@ test("typing allergy text in the add form does not update a missing attendee row
     const end = source.indexOf('arrangementsGrid.addEventListener("change",', start);
     const context = vm.createContext({
         arrangementsGrid: { addEventListener: (type, handler) => { context.handler = handler; } },
-        updateArrangementAttendeePreview: row => { context.updatedRow = row; }
+        arrangements: [{ id: "event-1" }],
+        captureAttendanceRowDraft: (item, row) => { context.updatedRow = row; },
+        clearTimeout() {},
+        attendanceSearchTimer: null
     });
     vm.runInContext(source.slice(start, end), context);
-    const row = {};
+    const row = { closest: () => ({ dataset: { arrangementId: "event-1" } }) };
     const event = containingRow => ({
         target: {
-            matches: selector => selector === "[data-attendance-allergy-details]",
-            closest: () => containingRow
+            matches: selector => selector.includes("[data-attendance-allergy-details]"),
+            closest: selector => selector === "[data-attendance-row]" ? containingRow : null
         }
     });
     context.handler(event(null));
@@ -900,81 +923,232 @@ test("typing allergy text in the add form does not update a missing attendee row
     assert.equal(context.updatedRow, row);
 });
 
-test("editing an attendee group saves and reloads the selection without changing other attendees", async () => {
+function createAttendanceDraftHarness() {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
-    const start = source.indexOf("function readArrangementAttendanceEditor(");
-    const end = source.indexOf("function updateArrangementAttendeePreview(", start);
-    const context = vm.createContext({});
-    vm.runInContext(source.slice(start, end), context);
-    const controls = {
-        "[data-attendance-department]": { value: "Funktionär" },
-        "[data-attendance-status]": { value: "registered" },
-        "[data-attendance-comment]": { value: "Kommentar" },
-        "[data-attendance-allergy-details]": { value: "Nötter" }
-    };
-    const row = { dataset: { personId: "person-1" }, querySelector: selector => controls[selector] };
-    const card = { querySelectorAll: () => [row] };
-    const data = {
+    let data = {
         attendees: [
-            { id: "person-1", scout_id: "scout-1", name: "Ada", department: "Spårare", status: "registered", comment: "Kommentar", has_allergy: true, allergy_details: "Nötter" },
-            { id: "person-2", name: "Bo", department: "Ledare", scope: "agenda", agenda_id: "activity-1" }
+            { id: "person-1", scout_id: "scout-1", name: "Ada", department: "Spårare", status: "registered", comment: "", has_allergy: true, allergy_details: "" },
+            { id: "person-2", name: "Bo", department: "Ledare", status: "planned", comment: "", has_allergy: false, allergy_details: "" }
         ],
         agenda_overrides: { "activity-1": { included_ids: ["person-1"], excluded_ids: [] } }
     };
-    const edited = context.readArrangementAttendanceEditor(card, data);
-    assert.equal(data.attendees[0].department, "Spårare");
-    assert.equal(edited.attendees[0].department, "Funktionär");
-    assert.deepEqual(edited.attendees[1], data.attendees[1]);
+    const clone = value => JSON.parse(JSON.stringify(value));
+    const rows = data.attendees.map(person => {
+        const fields = {
+            "[data-attendance-department]": { value: person.department },
+            "[data-attendance-status]": { value: person.status, selectedOptions: [{ textContent: person.status }] },
+            "[data-attendance-comment]": { value: person.comment },
+            "[data-attendance-allergy-details]": { value: person.has_allergy ? person.allergy_details || "Allergi ej specificerad" : "" },
+            "[data-attendance-row-status]": { textContent: "" },
+            "[data-attendance-row-actions]": { classList: { toggle() {}, add() {} } },
+            "[data-attendance-dirty]": { hidden: true }
+        };
+        return {
+            dataset: { personId: person.id }, fields,
+            querySelector: selector => fields[selector] || null,
+            querySelectorAll: () => []
+        };
+    });
+    const card = {
+        dataset: { arrangementId: "event-1" },
+        querySelector: () => ({ textContent: "" }),
+        querySelectorAll: () => rows
+    };
+    const context = vm.createContext({
+        attendanceDrafts: new Map(), attendanceSaveInFlight: false, attendanceSavingRowKey: null,
+        expandedParticipantOverviewIds: new Set(), expandedAttendanceIds: new Set(),
+        expandedAttendanceRowIds: new Set(["event-1:person-1", "event-1:person-2"]),
+        window: {
+            GTScoutAuth: { getUser: () => ({ id: "user-1" }), getState: () => ({ karId: "kar-1" }) },
+            GTScoutArrangementAttendance: {
+                canWrite: () => true,
+                save: async (id, value) => { data = clone(value); }
+            }
+        },
+        getAgendaAttendanceData: () => clone(data),
+        isArrangementDetailEditable: () => true,
+        arrangementsGrid: { querySelectorAll: () => [card] },
+        renderArrangements() {}, showArrangementToast() {}
+    });
+    vm.runInContext(source.slice(source.indexOf("function getAttendancePersonValues("), source.indexOf("function createArrangementUuid(")), context);
+    return { context, rows, card, item: { id: "event-1" }, getData: () => clone(data), setData: value => { data = clone(value); } };
+}
 
-    const page = createAttendancePage();
-    page.api.init({ onChange() {} });
-    page.api.setArrangements([{ id: "event-1", local_only: false }]);
-    await new Promise(resolve => setImmediate(resolve));
-    await page.api.save("event-1", edited);
-    const saved = page.requests.find(request => request.operation === "upsert").row;
-    const reloaded = createAttendancePage({ stored: [saved] });
-    reloaded.api.init({ onChange() {} });
-    reloaded.api.setArrangements([{ id: "event-1", local_only: false }]);
-    await new Promise(resolve => setImmediate(resolve));
-    const result = reloaded.api.get("event-1");
-    assert.equal(result.attendees[0].department, "Funktionär");
-    assert.equal(result.attendees[0].scout_id, "scout-1");
-    assert.equal(result.attendees[0].allergy_details, "Nötter");
-    assert.equal(result.attendees[1].department, "Ledare");
-    assert.deepEqual(Array.from(result.agenda_overrides["activity-1"].included_ids), ["person-1"]);
+test("saving one attendee preserves other drafts and the legacy allergy", async () => {
+    const { context, rows, card, item, getData } = createAttendanceDraftHarness();
+    rows[0].fields["[data-attendance-department]"].value = "Funktionär";
+    rows[1].fields["[data-attendance-comment]"].value = "Osparad";
+    rows.forEach(row => context.captureAttendanceRowDraft(item, row));
+    assert.equal(await context.saveAttendanceRow(card, item, rows[0]), true);
+    const data = getData();
+    assert.equal(data.attendees[0].department, "Funktionär");
+    assert.equal(data.attendees[0].allergy_details, "Allergi ej specificerad");
+    assert.equal(data.attendees[0].has_allergy, true);
+    assert.equal(data.attendees[1].comment, "");
+    assert.equal(context.attendanceDrafts.get("event-1:person-2").values.comment, "Osparad");
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), false);
+    assert.deepEqual(data.agenda_overrides["activity-1"].included_ids, ["person-1"]);
+    rows[1].fields["[data-attendance-allergy-details]"].value = "  Nötter  ";
+    context.captureAttendanceRowDraft(item, rows[1]);
+    await context.saveAttendanceRow(card, item, rows[1]);
+    assert.equal(getData().attendees[1].allergy_details, "Nötter");
+    assert.equal(getData().attendees[1].has_allergy, true);
 });
 
-test("allergy text controls the saved warning while preserving unspecified legacy allergies", async () => {
+test("drafts can be reverted or undone without affecting other participants", () => {
+    const { context, rows, item } = createAttendanceDraftHarness();
+    rows[0].fields["[data-attendance-comment]"].value = "Ändrad";
+    rows[1].fields["[data-attendance-comment]"].value = "Annat utkast";
+    rows.forEach(row => context.captureAttendanceRowDraft(item, row));
+    rows[0].fields["[data-attendance-comment]"].value = "";
+    context.captureAttendanceRowDraft(item, rows[0]);
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), false);
+    context.undoAttendanceRow(item, rows[1]);
+    assert.equal(rows[1].fields["[data-attendance-comment]"].value, "");
+    assert.equal(context.attendanceDrafts.size, 0);
+});
+
+test("failed saves retain drafts, and editing while saving retains the newer value", async () => {
+    const { context, rows, card, item, getData, setData } = createAttendanceDraftHarness();
+    const row = rows[0];
+    row.fields["[data-attendance-comment]"].value = "Första";
+    context.captureAttendanceRowDraft(item, row);
+    context.window.GTScoutArrangementAttendance.save = async () => { throw new Error("Nätverksfel"); };
+    assert.equal(await context.saveAttendanceRow(card, item, row), false);
+    assert.equal(context.attendanceDrafts.get("event-1:person-1").values.comment, "Första");
+    assert.equal(row.fields["[data-attendance-row-status]"].textContent, "Nätverksfel");
+    let finish;
+    context.window.GTScoutArrangementAttendance.save = (id, value) => new Promise(resolve => {
+        finish = () => { setData(value); resolve(); };
+    });
+    const pending = context.saveAttendanceRow(card, item, row);
+    row.fields["[data-attendance-comment]"].value = "";
+    context.captureAttendanceRowDraft(item, row);
+    finish();
+    assert.equal(await pending, true);
+    assert.equal(getData().attendees[0].comment, "Första");
+    assert.equal(context.attendanceDrafts.get("event-1:person-1").values.comment, "");
+    assert.equal(context.attendanceDrafts.get("event-1:person-1").original.comment, "Första");
+});
+
+test("changed saved data is not overwritten by an older local draft", async () => {
+    const { context, rows, card, item, getData, setData } = createAttendanceDraftHarness();
+    rows[0].fields["[data-attendance-comment]"].value = "Utkast";
+    context.captureAttendanceRowDraft(item, rows[0]);
+    const newer = getData();
+    newer.attendees[0].comment = "Annan ändring";
+    setData(newer);
+    assert.equal(await context.saveAttendanceRow(card, item, rows[0]), false);
+    assert.equal(getData().attendees[0].comment, "Annan ändring");
+    assert.match(rows[0].fields["[data-attendance-row-status]"].textContent, /ändrats sedan redigeringen/);
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), true);
+});
+
+test("a save error remains visible if the original row was re-rendered", async () => {
+    const { context, rows, card, item } = createAttendanceDraftHarness();
+    const row = rows[0];
+    row.fields["[data-attendance-comment]"].value = "Utkast";
+    context.captureAttendanceRowDraft(item, row);
+    const originalStatus = row.fields["[data-attendance-row-status]"];
+    originalStatus.isConnected = false;
+    originalStatus.closest = () => row;
+    const newStatus = { textContent: "" };
+    row.fields["[data-attendance-row-status]"] = newStatus;
+    row.querySelector = selector => selector === "[data-attendance-row-status]" ? originalStatus : row.fields[selector] || null;
+    const updatedRow = { dataset: row.dataset, querySelector: () => newStatus };
+    card.querySelectorAll = () => [updatedRow];
+    context.window.GTScoutArrangementAttendance.save = async () => { throw new Error("Nätverksfel"); };
+    assert.equal(await context.saveAttendanceRow(card, item, row), false);
+    assert.equal(newStatus.textContent, "Nätverksfel");
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), true);
+});
+
+test("closing a changed row offers save, discard and continued editing", async () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
-    const start = source.indexOf("function readArrangementAttendanceEditor(");
-    const end = source.indexOf("function updateArrangementAttendeePreview(", start);
-    const context = vm.createContext({});
+    const marker = source.indexOf('const summary = event.target.closest("details.arrangement-attendee-row > summary")');
+    const start = source.lastIndexOf('arrangementsGrid.addEventListener("click", async event => {', marker);
+    const end = source.indexOf('arrangementsGrid.addEventListener("submit",', start);
+    let handler;
+    const card = {};
+    const status = { textContent: "" };
+    const row = {
+        open: true, isConnected: true, dataset: { personId: "person-1" },
+        closest: selector => selector === ".arrangement-card" ? card : { dataset: { arrangementId: "event-1" } },
+        querySelector: () => status
+    };
+    const summary = { parentElement: row };
+    const context = vm.createContext({
+        arrangementsGrid: { addEventListener(type, callback, capture) { assert.equal(capture, true); handler = callback; } },
+        arrangements: [{ id: "event-1" }],
+        attendanceDrafts: new Map([["event-1:person-1", {}]]),
+        attendanceSaveInFlight: false,
+        askForArrangementConfirmation: async options => { context.options = options; return context.choice; },
+        saveAttendanceRow: async () => { context.saved = true; row.open = false; },
+        undoAttendanceRow: () => { context.undone = true; }
+    });
     vm.runInContext(source.slice(start, end), context);
-    const values = { new: "  Nötter  ", cleared: "   ", legacy: "Allergi ej specificerad" };
-    const rows = Object.entries(values).map(([id, value]) => ({
-        dataset: { personId: id },
-        querySelector: selector => selector === "[data-attendance-allergy-details]" ? { value } : null
-    }));
-    const data = { attendees: [
-        { id: "new", name: "Ada" },
-        { id: "cleared", name: "Bo", has_allergy: true, allergy_details: "Mjölk" },
-        { id: "legacy", name: "Ce", has_allergy: true, allergy_details: "" }
-    ] };
-    const edited = context.readArrangementAttendanceEditor({ querySelectorAll: () => rows }, data);
-    const page = createAttendancePage();
-    page.api.init({ onChange() {} });
-    page.api.setArrangements([{ id: "event-1", local_only: false }]);
-    await new Promise(resolve => setImmediate(resolve));
-    await page.api.save("event-1", edited);
-    const saved = page.requests.find(request => request.operation === "upsert").row;
-    const reloaded = createAttendancePage({ stored: [saved] });
-    reloaded.api.init({ onChange() {} });
-    reloaded.api.setArrangements([{ id: "event-1", local_only: false }]);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.deepEqual(
-        Array.from(reloaded.api.get("event-1").attendees, person => [person.has_allergy, person.allergy_details]),
-        [[true, "Nötter"], [false, ""], [true, "Allergi ej specificerad"]]
-    );
+    const click = async () => {
+        const event = { target: { closest: () => summary }, preventDefault() { this.prevented = true; }, stopPropagation() {} };
+        await handler(event);
+        assert.equal(event.prevented, true);
+    };
+    context.choice = false;
+    await click();
+    assert.equal(row.open, true);
+    assert.equal(context.saved, undefined);
+    assert.equal(context.options.confirmLabel, "Spara");
+    assert.equal(context.options.alternateLabel, "Kasta ändringar");
+    assert.equal(context.options.cancelLabel, "Fortsätt redigera");
+    context.choice = "alternate";
+    await click();
+    assert.equal(context.undone, true);
+    assert.equal(row.open, false);
+    row.open = true;
+    context.choice = true;
+    await click();
+    assert.equal(context.saved, true);
+    assert.equal(row.open, false);
+    row.open = true;
+    context.attendanceSaveInFlight = true;
+    await click();
+    assert.equal(row.open, true);
+    assert.match(status.textContent, /sparas redan/);
+});
+
+test("auth changes clear unauthorized drafts and navigation warns about remaining drafts", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.lastIndexOf("window.GTScoutAuth?.onChange(() => {");
+    let userId = "user-1", karId = "kar-1", canWrite = true, authCallback, unloadCallback;
+    const drafts = new Map([["event-1:person-1", { userId, karId }]]);
+    const context = vm.createContext({
+        attendanceDrafts: drafts, agendaAttendanceSaveHold: null, agendaAttendeeContext: null,
+        attendanceImportContext: null, updateSyncStatus() {},
+        window: {
+            GTScoutAuth: { getUser: () => ({ id: userId }), getState: () => ({ karId }), onChange: callback => { authCallback = callback; } },
+            GTScoutArrangementAttendance: { canWrite: () => canWrite },
+            addEventListener: (type, callback) => { if (type === "beforeunload") unloadCallback = callback; }
+        }
+    });
+    vm.runInContext(source.slice(start), context);
+    const event = { preventDefault() { this.prevented = true; }, returnValue: undefined };
+    unloadCallback(event);
+    assert.equal(event.prevented, true);
+    authCallback();
+    assert.equal(drafts.size, 1);
+    karId = "kar-2";
+    authCallback();
+    assert.equal(drafts.size, 0);
+    drafts.set("event-1:person-1", { userId, karId });
+    userId = "user-2";
+    authCallback();
+    assert.equal(drafts.size, 0);
+    drafts.set("event-1:person-1", { userId, karId });
+    canWrite = false;
+    authCallback();
+    assert.equal(drafts.size, 0);
+    const cleanEvent = { preventDefault() { this.prevented = true; } };
+    unloadCallback(cleanEvent);
+    assert.equal(cleanEvent.prevented, undefined);
 });
 
 test("agenda attendance derives allergy warnings from the optional text", () => {
@@ -1006,7 +1180,7 @@ test("agenda attendance derives allergy warnings from the optional text", () => 
     assert.deepEqual(Array.from(result.attendees, person => [person.has_allergy, person.allergy_details]), [[true, "Mjölk"], [false, ""]]);
 });
 
-test("bulk import saves validated rows with current list edits and keeps dialog open on failure", async () => {
+test("bulk import uses saved data and keeps the dialog open on failure", async () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("async function submitAttendanceImport(");
     const end = source.indexOf("async function addManualArrangementAttendee(", start);
@@ -1016,7 +1190,7 @@ test("bulk import saves validated rows with current list edits and keeps dialog 
     const card = { isConnected: true };
     const trigger = { focus() { context.focused = true; } };
     const importContext = { arrangementId: "event-1", card, userId: "user-1", karId: "kar-1" };
-    const existing = { attendees: [{ id: "existing", status: "registered", comment: "osparad" }], agenda_overrides: { activity: { excluded_ids: ["existing"] } } };
+    const existing = { attendees: [{ id: "existing", status: "registered", comment: "sparad" }], agenda_overrides: { activity: { excluded_ids: ["existing"] } } };
     const context = vm.createContext({
         attendanceImportContext: importContext,
         attendanceImportSaving: false,
@@ -1027,8 +1201,7 @@ test("bulk import saves validated rows with current list edits and keeps dialog 
         window: { GTScoutAuth: { getUser: () => ({ id: "user-1" }), getState: () => ({ karId: "kar-1" }) } },
         updateAttendanceImportPreview: () => context.preview,
         createArrangementUuid: () => "new-id",
-        getAgendaAttendanceData: () => existing,
-        readArrangementAttendanceEditor: () => ({ ...existing, attendees: [...existing.attendees] }),
+        getAgendaAttendanceData: () => JSON.parse(JSON.stringify(existing)),
         closeAttendanceImport() { context.closed = true; context.attendanceImportContext = null; },
         saveArrangementAttendance: async (...args) => { context.saved = args; status.textContent = "Nätverksfel"; return false; }
     });
@@ -1046,7 +1219,7 @@ test("bulk import saves validated rows with current list edits and keeps dialog 
     assert.equal(saveButton.focused, true);
     assert.deepEqual(JSON.parse(JSON.stringify(context.saved[2])), {
         attendees: [
-            { id: "existing", status: "registered", comment: "osparad" },
+            { id: "existing", status: "registered", comment: "sparad" },
             { id: "new-id", scout_id: null, name: "Ada", department: "Ledare", status: "uncertain", comment: "Hej", has_allergy: true, allergy_details: "Nötter", scope: "arrangement", agenda_id: "" }
         ],
         agenda_overrides: { activity: { excluded_ids: ["existing"] } }
@@ -1059,16 +1232,14 @@ test("bulk import saves validated rows with current list edits and keeps dialog 
     assert.equal(context.saved, null);
 });
 
-test("saving the list closes its rows only after a successful save", async () => {
+test("attendance snapshot saving reports failures and leaves other rows open", async () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("async function saveArrangementAttendance(");
     const end = source.indexOf("function createArrangementUuid(", start);
     const status = { textContent: "" };
-    const saveButton = { disabled: false, isConnected: true };
     const card = {
         querySelector(selector) {
             if (selector === "[data-attendance-status-message]") return status;
-            if (selector === "[data-save-attendance]") return saveButton;
             return null;
         }
     };
@@ -1082,6 +1253,7 @@ test("saving the list closes its rows only after a successful save", async () =>
         expandedParticipantOverviewIds: new Set(),
         expandedAttendanceIds: new Set(),
         expandedAttendanceRowIds: new Set(["event-1:a", "event-1:b", "event-2:a"]),
+        attendanceSaveInFlight: false,
         renderArrangements() { context.rowsAtRender = [...context.expandedAttendanceRowIds]; },
         arrangementsGrid: { querySelectorAll: () => [updatedCard] }
     });
@@ -1095,26 +1267,25 @@ test("saving the list closes its rows only after a successful save", async () =>
     assert.equal(status.textContent, "Sparat.");
 
     context.window.GTScoutArrangementAttendance.save = async () => { throw new Error("Nätverksfel"); };
-    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.", true);
+    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.");
     assert.deepEqual([...context.expandedAttendanceRowIds], ["event-1:a", "event-1:b", "event-2:a"]);
     assert.equal(status.textContent, "Nätverksfel");
-    assert.equal(saveButton.disabled, false);
 
     const importStatus = { textContent: "" };
     status.textContent = "Tidigare status";
-    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.", false, importStatus);
+    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.", importStatus);
     assert.equal(status.textContent, "Tidigare status");
     assert.equal(importStatus.textContent, "Nätverksfel");
 
     context.window.GTScoutArrangementAttendance.save = async () => {};
-    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.", true);
-    assert.deepEqual(context.rowsAtRender, ["event-2:a"]);
+    await context.saveArrangementAttendance(card, { id: "event-1" }, { attendees: [] }, "Sparat.");
+    assert.deepEqual(context.rowsAtRender, ["event-1:a", "event-1:b", "event-2:a"]);
     assert.equal(status.textContent, "Sparat.");
 });
 
-test("the list save button requests row closing but removing a participant does not", async () => {
+test("removing a participant preserves other drafts and clears only the removed draft after saving", async () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
-    const marker = source.indexOf('const saveButton = event.target.closest("[data-save-attendance]")');
+    const marker = source.indexOf('const saveButton = event.target.closest("[data-save-attendee]")');
     const start = source.lastIndexOf('arrangementsGrid.addEventListener("click", async event => {', marker);
     const end = source.indexOf('document.getElementById("attendanceImportText").addEventListener(', start);
     let clickHandler;
@@ -1123,9 +1294,11 @@ test("the list save button requests row closing but removing a participant does 
     const context = vm.createContext({
         arrangementsGrid: { addEventListener(type, handler) { clickHandler = handler; } },
         arrangements: [item],
-        getAgendaAttendanceData: () => ({ attendees: [] }),
-        readArrangementAttendanceEditor: () => ({ attendees: [] }),
-        saveArrangementAttendance: async (...args) => { context.saved = args; }
+        attendanceDrafts: new Map([["event-1:person-1", {}], ["event-1:person-2", {}]]),
+        expandedAttendanceRowIds: new Set(["event-1:person-1", "event-1:person-2"]),
+        getAgendaAttendanceData: () => ({ attendees: [{ id: "person-1" }, { id: "person-2" }] }),
+        askForArrangementConfirmation: async () => true,
+        saveArrangementAttendance: async (...args) => { context.saved = args; args[5](); return true; }
     });
     vm.runInContext(source.slice(start, end), context);
     const click = async (selector, button) => clickHandler({
@@ -1139,10 +1312,20 @@ test("the list save button requests row closing but removing a participant does 
             }
         }
     });
-    await click("[data-save-attendance]", {});
-    assert.equal(context.saved[4], true);
+    context.askForArrangementConfirmation = async () => false;
     await click("[data-remove-attendee]", { dataset: { removeAttendee: "person-1" } });
-    assert.equal(context.saved[4], false);
+    assert.equal(context.saved, undefined);
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), true);
+    context.askForArrangementConfirmation = async () => true;
+    context.saveArrangementAttendance = async () => false;
+    await click("[data-remove-attendee]", { dataset: { removeAttendee: "person-1" } });
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), true);
+    context.saveArrangementAttendance = async (...args) => { context.saved = args; args[5](); return true; };
+    await click("[data-remove-attendee]", { dataset: { removeAttendee: "person-1" } });
+    assert.equal(context.saved[2].attendees.length, 1);
+    assert.equal(context.saved[2].attendees[0].id, "person-2");
+    assert.equal(context.attendanceDrafts.has("event-1:person-1"), false);
+    assert.equal(context.attendanceDrafts.has("event-1:person-2"), true);
 });
 
 test("attendee UUID generation works when randomUUID is unavailable", () => {

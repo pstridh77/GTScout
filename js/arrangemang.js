@@ -22,6 +22,7 @@ const arrangementConfirmTitle = document.getElementById("arrangementConfirmTitle
 const arrangementConfirmMessage = document.getElementById("arrangementConfirmMessage");
 const cancelArrangementConfirmBtn = document.getElementById("cancelArrangementConfirmBtn");
 const confirmArrangementBtn = document.getElementById("confirmArrangementBtn");
+const alternateArrangementConfirmBtn = document.getElementById("alternateArrangementConfirmBtn");
 const scheduleGesturePreview = document.createElement("div");
 scheduleGesturePreview.className = "schedule-gesture-preview hidden";
 scheduleGesturePreview.setAttribute("aria-hidden", "true");
@@ -72,6 +73,9 @@ let attendanceSearchTimer = null;
 let attendanceSearchRevision = 0;
 let attendanceImportContext = null;
 let attendanceImportSaving = false;
+let attendanceSaveInFlight = false;
+let attendanceSavingRowKey = null;
+const attendanceDrafts = new Map();
 const attendanceImportInertState = new Map();
 const agendaAttendeeInertState = new Map();
 let agendaAttendeeContext = null;
@@ -275,7 +279,7 @@ function handleArrangementConfirmationKeydown(event) {
         event.stopImmediatePropagation();
         closeArrangementConfirmation(false);
     } else if (event.key === "Tab") {
-        const focusable = [cancelArrangementConfirmBtn, confirmArrangementBtn];
+        const focusable = [cancelArrangementConfirmBtn, ...(alternateArrangementConfirmBtn.hidden ? [] : [alternateArrangementConfirmBtn]), confirmArrangementBtn];
         const index = focusable.indexOf(document.activeElement);
         if (event.shiftKey && index <= 0) {
             event.preventDefault();
@@ -287,11 +291,14 @@ function handleArrangementConfirmationKeydown(event) {
     }
 }
 
-function askForArrangementConfirmation({ title, message, confirmLabel, trigger, destructive = false }) {
+function askForArrangementConfirmation({ title, message, confirmLabel, trigger, destructive = false, alternateLabel = "", cancelLabel = "Avbryt" }) {
     arrangementConfirmTitle.textContent = title;
     arrangementConfirmMessage.style.whiteSpace = "pre-line";
     arrangementConfirmMessage.textContent = message;
     confirmArrangementBtn.textContent = confirmLabel;
+    cancelArrangementConfirmBtn.textContent = cancelLabel;
+    alternateArrangementConfirmBtn.textContent = alternateLabel;
+    alternateArrangementConfirmBtn.hidden = !alternateLabel;
     confirmArrangementBtn.classList.toggle("btn-primary", !destructive);
     confirmArrangementBtn.classList.toggle("btn-danger", destructive);
     arrangementConfirmationTrigger = trigger;
@@ -324,6 +331,7 @@ function askToDeleteArchivedArrangement(item, trigger) {
 
 cancelArrangementConfirmBtn.addEventListener("click", () => closeArrangementConfirmation(false));
 confirmArrangementBtn.addEventListener("click", () => closeArrangementConfirmation(true));
+alternateArrangementConfirmBtn.addEventListener("click", () => closeArrangementConfirmation("alternate"));
 arrangementConfirmModal.addEventListener("click", event => {
     if (event.target === arrangementConfirmModal) closeArrangementConfirmation(false);
 });
@@ -1491,16 +1499,21 @@ function renderArrangementAttendance(item, canEditDetails) {
         || (statusLabels[left.status] || statusLabels.planned).localeCompare(statusLabels[right.status] || statusLabels.planned, "sv")
     );
     const rows = attendees.length ? attendees.map(person => {
-        const status = statusLabels[person.status] || statusLabels.planned;
-        const allergySummary = person.has_allergy
-            ? `MATALLERGI · ${person.allergy_details || "Ej specificerad"}`
+        const rowKey = `${item.id}:${person.id}`;
+        const candidate = attendanceDrafts.get(rowKey);
+        const draft = canEdit && candidate
+            && candidate.userId === window.GTScoutAuth?.getUser?.()?.id
+            && candidate.karId === window.GTScoutAuth?.getState?.()?.karId ? candidate : null;
+        const values = draft?.values || getAttendancePersonValues(person);
+        const status = statusLabels[values.status] || statusLabels.planned;
+        const allergySummary = values.allergy.trim()
+            ? `MATALLERGI · ${!draft && person.has_allergy && !person.allergy_details ? "Ej specificerad" : values.allergy.trim()}`
             : "";
-        const fields = `<span class="arrangement-attendee-fields"><strong>${escapeArrangementHtml(person.name)}</strong><span${canEdit ? " data-attendance-department-preview" : ""}>${escapeArrangementHtml(person.department)}</span><span${canEdit ? " data-attendance-status-preview" : ""}>${status}</span><span class="arrangement-attendee-comment-text"${canEdit ? " data-attendance-comment-preview" : ""}>${escapeArrangementHtml(person.comment)}</span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>${escapeArrangementHtml(allergySummary)}</span></span>`;
+        const fields = `<span class="arrangement-attendee-fields"><strong>${escapeArrangementHtml(person.name)}${canEdit ? `<span class="arrangement-attendee-dirty" data-attendance-dirty${draft ? "" : " hidden"}> · Osparad</span>` : ""}</strong><span${canEdit ? " data-attendance-department-preview" : ""}>${escapeArrangementHtml(values.department)}</span><span${canEdit ? " data-attendance-status-preview" : ""}>${status}</span><span class="arrangement-attendee-comment-text"${canEdit ? " data-attendance-comment-preview" : ""}>${escapeArrangementHtml(values.comment)}</span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>${escapeArrangementHtml(allergySummary)}</span></span>`;
         if (!canEdit) {
             return `<li class="arrangement-attendee-readonly"><details class="arrangement-attendee-readonly-detail"><summary>${fields}</summary></details></li>`;
         }
-        const rowKey = `${item.id}:${person.id}`;
-        const controls = `<label><span>Grupp</span><select data-attendance-department>${renderDepartmentOptions(person.department)}</select></label><label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${person.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(person.comment)}</textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details>${escapeArrangementHtml(person.has_allergy ? person.allergy_details || "Allergi ej specificerad" : "")}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button>`;
+        const controls = `<label><span>Grupp</span><select data-attendance-department>${renderDepartmentOptions(values.department)}</select></label><label class="arrangement-attendee-status"><span>Status</span><select data-attendance-status>${Object.entries(statusLabels).map(([value, label]) => `<option value="${value}"${values.status === value ? " selected" : ""}>${label}</option>`).join("")}</select></label><label class="arrangement-attendee-comment"><span>Kommentar</span><textarea rows="2" maxlength="2000" data-attendance-comment>${escapeArrangementHtml(values.comment)}</textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details>${escapeArrangementHtml(values.allergy)}</textarea></label><button class="arrangement-attendee-remove" type="button" data-remove-attendee="${escapeArrangementHtml(person.id)}">Ta bort</button><div class="arrangement-attendee-save-actions${draft ? "" : " hidden"}" data-attendance-row-actions><button class="btn-primary" type="button" data-save-attendee>Spara</button><button class="btn-secondary" type="button" data-undo-attendee>Ångra</button></div><p class="arrangement-attendance-status arrangement-attendee-row-status" data-attendance-row-status role="status" aria-live="polite"></p>`;
         return `<details class="arrangement-attendee-row" data-attendance-row data-person-id="${escapeArrangementHtml(person.id)}"${expandedAttendanceRowIds.has(rowKey) ? " open" : ""}><summary>${fields}</summary><div class="arrangement-attendee-row-details">${controls}</div></details>`;
     }).join("") : `<p class="arrangement-attendance-empty">Inga namngivna deltagare. Arrangemangets antal kan fortsätta användas som vanligt.</p>`;
     const list = attendees.length
@@ -1515,30 +1528,81 @@ function renderArrangementAttendance(item, canEditDetails) {
         ? `<div class="arrangement-attendance-search"><label><span>Sök i scoutregistret</span><input type="search" maxlength="80" autocomplete="off" data-attendance-scout-search placeholder="Sök på namn"></label><div class="arrangement-attendance-search-results" data-attendance-search-results role="status" aria-live="polite"></div></div>`
         : "";
     const editor = canEdit
-        ? `<div class="arrangement-attendance-editor">${list}<div class="arrangement-attendance-actions"><button class="btn-primary" type="button" data-save-attendance>Spara ändringar i listan</button><button class="btn-secondary" type="button" data-open-attendance-import>Klistra in flera</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till deltagare</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar (valfritt)</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details></textarea></label></div><div class="arrangement-attendance-add-actions"><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till deltagare</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
+        ? `<div class="arrangement-attendance-editor">${list}<div class="arrangement-attendance-actions"><button class="btn-secondary" type="button" data-open-attendance-import>Klistra in flera</button></div>${searchField}<form class="arrangement-attendance-add-form" data-attendance-add-form><h4>Lägg till deltagare</h4><div class="arrangement-attendance-add-fields"><label><span>Namn</span><input type="text" maxlength="120" data-attendance-manual-name required></label><label><span>Grupp</span><select data-attendance-manual-department>${departmentOptions}</select></label><label><span>Status</span><select data-attendance-manual-status>${statusOptions}</select></label><label><span>Kommentar (valfritt)</span><textarea rows="2" maxlength="2000" data-attendance-manual-comment></textarea></label><label><span>Eventuell Allergi</span><textarea rows="2" maxlength="500" data-attendance-allergy-details></textarea></label></div><div class="arrangement-attendance-add-actions"><button class="btn-secondary" type="button" data-add-manual-attendee>Lägg till deltagare</button></div></form><p class="arrangement-attendance-status" data-attendance-status-message role="status" aria-live="polite"></p></div>`
         : list;
     return `<details class="arrangement-attendance-summary" data-arrangement-id="${escapeArrangementHtml(item.id)}"${expandedAttendanceIds.has(item.id) ? " open" : ""}><summary class="arrangement-section-summary"><strong>Anmälda</strong><span>${escapeArrangementHtml(summary)}</span></summary><div class="arrangement-attendance-content">${editor}</div></details>`;
 }
 
-function readArrangementAttendanceEditor(card, data, omittedId = "") {
-    const rows = new Map([...card.querySelectorAll("[data-attendance-row]")].map(row => [row.dataset.personId, row]));
+function getAttendancePersonValues(person) {
     return {
-        ...data,
-        attendees: data.attendees.filter(person => person.id !== omittedId).map(person => {
-            if (person.scope === "agenda") return person;
-            const row = rows.get(person.id);
-            if (!row) return person;
-            const allergy = row.querySelector("[data-attendance-allergy-details]")?.value.trim() || "";
-            return {
-                ...person,
-                department: row.querySelector("[data-attendance-department]")?.value || person.department,
-                status: row.querySelector("[data-attendance-status]")?.value || person.status,
-                comment: row.querySelector("[data-attendance-comment]")?.value || "",
-                has_allergy: Boolean(allergy),
-                allergy_details: allergy
-            };
-        })
+        department: person.department,
+        status: person.status,
+        comment: person.comment || "",
+        allergy: person.has_allergy ? person.allergy_details || "Allergi ej specificerad" : ""
     };
+}
+
+function readAttendanceRowValues(row) {
+    return {
+        department: row.querySelector("[data-attendance-department]").value,
+        status: row.querySelector("[data-attendance-status]").value,
+        comment: row.querySelector("[data-attendance-comment]").value,
+        allergy: row.querySelector("[data-attendance-allergy-details]").value
+    };
+}
+
+function sameAttendanceValues(left, right) {
+    return left.department === right.department && left.status === right.status
+        && left.comment === right.comment && left.allergy === right.allergy;
+}
+
+function captureAttendanceRowDraft(item, row) {
+    const person = getAgendaAttendanceData(item.id).attendees.find(candidate =>
+        candidate.id === row.dataset.personId && candidate.scope !== "agenda");
+    const userId = window.GTScoutAuth?.getUser?.()?.id;
+    const karId = window.GTScoutAuth?.getState?.()?.karId;
+    const status = row.querySelector("[data-attendance-row-status]");
+    if (!person || !userId || !karId || !window.GTScoutArrangementAttendance?.canWrite?.()) {
+        if (status) status.textContent = "Deltagaren kan inte ändras. Kontrollera inloggningen och försök igen.";
+        return;
+    }
+    const key = `${item.id}:${person.id}`;
+    const previous = attendanceDrafts.get(key);
+    const original = previous?.userId === userId && previous.karId === karId
+        ? previous.original : getAttendancePersonValues(person);
+    const values = readAttendanceRowValues(row);
+    const dirty = !sameAttendanceValues(values, original) || attendanceSavingRowKey === key;
+    if (dirty) attendanceDrafts.set(key, { original, values, userId, karId });
+    else attendanceDrafts.delete(key);
+    row.querySelector("[data-attendance-row-actions]").classList.toggle("hidden", !dirty);
+    row.querySelector("[data-attendance-dirty]").hidden = !dirty;
+    if (status) status.textContent = "";
+    updateArrangementAttendeePreview(row);
+}
+
+function undoAttendanceRow(item, row) {
+    const key = `${item.id}:${row.dataset.personId}`;
+    const draft = attendanceDrafts.get(key);
+    if (!draft) return;
+    const person = getAgendaAttendanceData(item.id).attendees.find(candidate =>
+        candidate.id === row.dataset.personId && candidate.scope !== "agenda");
+    if (!person) {
+        attendanceDrafts.delete(key);
+        expandedAttendanceRowIds.delete(key);
+        renderArrangements();
+        return;
+    }
+    const values = getAttendancePersonValues(person);
+    row.querySelector("[data-attendance-department]").value = values.department;
+    row.querySelector("[data-attendance-status]").value = values.status;
+    row.querySelector("[data-attendance-comment]").value = values.comment;
+    row.querySelector("[data-attendance-allergy-details]").value = values.allergy;
+    attendanceDrafts.delete(key);
+    row.querySelector("[data-attendance-row-actions]").classList.add("hidden");
+    row.querySelector("[data-attendance-dirty]").hidden = true;
+    const status = row.querySelector("[data-attendance-row-status]");
+    if (status) status.textContent = "Ändringarna har ångrats.";
+    updateArrangementAttendeePreview(row);
 }
 
 function updateArrangementAttendeePreview(row) {
@@ -1558,20 +1622,22 @@ function updateArrangementAttendeePreview(row) {
         : "";
 }
 
-async function saveArrangementAttendance(card, item, data, message, closeRows = false, errorTarget = null) {
+async function saveArrangementAttendance(card, item, data, message, errorTarget = null, onSaved = null) {
     const status = card.querySelector("[data-attendance-status-message]");
-    const saveButton = card.querySelector("[data-save-attendance]");
+    const personId = errorTarget?.closest?.("[data-attendance-row]")?.dataset.personId;
     if (!window.GTScoutArrangementAttendance?.canWrite?.() || !isArrangementDetailEditable(item)) {
         if (errorTarget || status) (errorTarget || status).textContent = "Aktivera redigering för att ändra deltagarlistan.";
         return false;
     }
-    if (saveButton) saveButton.disabled = true;
-    if (status && !errorTarget) status.textContent = "Sparar deltagarlistan...";
+    if (attendanceSaveInFlight) {
+        if (errorTarget || status) (errorTarget || status).textContent = "En ändring sparas redan. Försök igen när den är klar.";
+        return false;
+    }
+    attendanceSaveInFlight = true;
+    if (errorTarget || status) (errorTarget || status).textContent = "Sparar...";
     try {
         await window.GTScoutArrangementAttendance.save(item.id, data);
-        if (closeRows) {
-            [...expandedAttendanceRowIds].filter(key => key.startsWith(`${item.id}:`)).forEach(key => expandedAttendanceRowIds.delete(key));
-        }
+        onSaved?.();
         expandedParticipantOverviewIds.add(item.id);
         expandedAttendanceIds.add(item.id);
         renderArrangements();
@@ -1584,10 +1650,95 @@ async function saveArrangementAttendance(card, item, data, message, closeRows = 
         }
         return true;
     } catch (error) {
-        if (errorTarget || status) (errorTarget || status).textContent = error.message || "Kunde inte spara deltagarlistan.";
+        let target = errorTarget || status;
+        if (target?.isConnected === false) {
+            const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
+                .find(element => element.dataset.arrangementId === item.id);
+            const updatedRow = [...(updatedCard?.querySelectorAll("[data-attendance-row]") || [])]
+                .find(element => element.dataset.personId === personId);
+            target = updatedRow?.querySelector("[data-attendance-row-status]")
+                || updatedCard?.querySelector("[data-attendance-status-message]");
+        }
+        const message = error.message || "Kunde inte spara deltagarlistan.";
+        if (target) target.textContent = message;
+        else showArrangementToast(message, "error");
         return false;
     } finally {
-        if (saveButton?.isConnected) saveButton.disabled = false;
+        attendanceSaveInFlight = false;
+    }
+}
+
+async function saveAttendanceRow(card, item, row) {
+    const key = `${item.id}:${row.dataset.personId}`;
+    const draft = attendanceDrafts.get(key);
+    const status = row.querySelector("[data-attendance-row-status]");
+    if (attendanceSaveInFlight) {
+        if (status) status.textContent = "En ändring sparas redan. Försök igen när den är klar.";
+        return false;
+    }
+    const auth = window.GTScoutAuth;
+    if (!draft || draft.userId !== auth?.getUser?.()?.id || draft.karId !== auth?.getState?.()?.karId) {
+        if (status) status.textContent = "Ändringarna kunde inte hittas. Kontrollera inloggningen.";
+        return false;
+    }
+    const data = getAgendaAttendanceData(item.id);
+    const index = data.attendees.findIndex(person => person.id === row.dataset.personId && person.scope !== "agenda");
+    if (index < 0) {
+        if (status) status.textContent = "Deltagaren finns inte längre i listan.";
+        return false;
+    }
+    if (!sameAttendanceValues(getAttendancePersonValues(data.attendees[index]), draft.original)) {
+        if (status) status.textContent = "Deltagaren har ändrats sedan redigeringen började. Ångra för att visa de sparade uppgifterna.";
+        return false;
+    }
+    const values = { ...draft.values };
+    const allergy = values.allergy.trim();
+    data.attendees[index] = {
+        ...data.attendees[index],
+        department: values.department,
+        status: values.status,
+        comment: values.comment,
+        has_allergy: Boolean(allergy),
+        allergy_details: allergy
+    };
+    const buttons = row.querySelectorAll("[data-save-attendee], [data-undo-attendee], [data-remove-attendee]");
+    buttons.forEach(button => { button.disabled = true; });
+    attendanceSavingRowKey = key;
+    try {
+        const saved = await saveArrangementAttendance(card, item, data, "Deltagaren har sparats.", status, () => {
+            const current = attendanceDrafts.get(key);
+            if (!current) return;
+            if (sameAttendanceValues(current.values, values)) {
+                attendanceDrafts.delete(key);
+                expandedAttendanceRowIds.delete(key);
+            } else {
+                const savedPerson = getAgendaAttendanceData(item.id).attendees.find(person => person.id === row.dataset.personId);
+                if (savedPerson) current.original = getAttendancePersonValues(savedPerson);
+            }
+        });
+        if (saved) {
+            showArrangementToast("Deltagaren har sparats.");
+            const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
+                .find(element => element.dataset.arrangementId === item.id);
+            const updatedRow = [...(updatedCard?.querySelectorAll("[data-attendance-row]") || [])]
+                .find(element => element.dataset.personId === row.dataset.personId);
+            updatedRow?.querySelector("summary")?.focus();
+        }
+        return saved;
+    } finally {
+        attendanceSavingRowKey = null;
+        const current = attendanceDrafts.get(key);
+        if (current && sameAttendanceValues(current.values, current.original)) {
+            attendanceDrafts.delete(key);
+            const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
+                .find(element => element.dataset.arrangementId === item.id);
+            const updatedRow = [...(updatedCard?.querySelectorAll("[data-attendance-row]") || [])]
+                .find(element => element.dataset.personId === row.dataset.personId);
+            updatedRow?.querySelector("[data-attendance-row-actions]")?.classList.add("hidden");
+            const dirty = updatedRow?.querySelector("[data-attendance-dirty]");
+            if (dirty) dirty.hidden = true;
+        }
+        buttons.forEach(button => { button.disabled = false; });
     }
 }
 
@@ -1691,14 +1842,14 @@ async function submitAttendanceImport() {
         status.textContent = error.message || "Kunde inte skapa ID för deltagarna.";
         return;
     }
-    const data = readArrangementAttendanceEditor(context.card, getAgendaAttendanceData(item.id));
+    const data = getAgendaAttendanceData(item.id);
     data.attendees.push(...additions);
     attendanceImportSaving = true;
     const controls = attendanceImportForm.querySelectorAll("button, textarea");
     controls.forEach(control => { control.disabled = true; });
     status.textContent = "Sparar deltagarna...";
     try {
-        const saved = await saveArrangementAttendance(context.card, item, data, `${additions.length} deltagare har lagts till.`, false, status);
+        const saved = await saveArrangementAttendance(context.card, item, data, `${additions.length} deltagare har lagts till.`, status);
         if (saved && attendanceImportContext === context) {
             closeAttendanceImport(true);
             const updatedCard = [...arrangementsGrid.querySelectorAll(".arrangement-card")]
@@ -1731,7 +1882,7 @@ async function addManualArrangementAttendee(form, card, item) {
         if (status) status.textContent = error.message || "Kunde inte skapa ett ID för deltagaren.";
         return;
     }
-    const data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id));
+    const data = getAgendaAttendanceData(item.id);
     const allergy = form.querySelector("[data-attendance-allergy-details]")?.value.trim().slice(0, 500) || "";
     data.attendees.push({
         id,
@@ -3536,13 +3687,11 @@ arrangementsGrid.addEventListener("click", event => {
 document.getElementById("arrangementSearch").addEventListener("input", renderArrangements);
 document.getElementById("arrangementStatusFilter").addEventListener("change", renderArrangements);
 arrangementsGrid.addEventListener("input", event => {
-    if (event.target.matches?.("[data-attendance-comment]")) {
-        updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
-        return;
-    }
-    if (event.target.matches?.("[data-attendance-allergy-details]")) {
+    if (event.target.matches?.("[data-attendance-comment], [data-attendance-allergy-details]")) {
         const row = event.target.closest("[data-attendance-row]");
-        if (row) updateArrangementAttendeePreview(row);
+        const arrangementId = row?.closest(".arrangement-attendance-summary")?.dataset.arrangementId;
+        const item = arrangements.find(candidate => candidate.id === arrangementId);
+        if (row && item) captureAttendanceRowDraft(item, row);
         return;
     }
     const input = event.target.closest("[data-attendance-scout-search]");
@@ -3571,9 +3720,42 @@ arrangementsGrid.addEventListener("input", event => {
 });
 arrangementsGrid.addEventListener("change", event => {
     if (event.target.matches?.("[data-attendance-status], [data-attendance-department]")) {
-        updateArrangementAttendeePreview(event.target.closest("[data-attendance-row]"));
+        const row = event.target.closest("[data-attendance-row]");
+        const arrangementId = row?.closest(".arrangement-attendance-summary")?.dataset.arrangementId;
+        const item = arrangements.find(candidate => candidate.id === arrangementId);
+        if (row && item) captureAttendanceRowDraft(item, row);
     }
 });
+arrangementsGrid.addEventListener("click", async event => {
+    const summary = event.target.closest("details.arrangement-attendee-row > summary");
+    const row = summary?.parentElement;
+    if (!row?.open) return;
+    const arrangementId = row.closest(".arrangement-attendance-summary")?.dataset.arrangementId;
+    const item = arrangements.find(candidate => candidate.id === arrangementId);
+    const key = `${arrangementId}:${row.dataset.personId}`;
+    if (!item || !attendanceDrafts.has(key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (attendanceSaveInFlight) {
+        row.querySelector("[data-attendance-row-status]").textContent = "En ändring sparas redan. Försök igen när den är klar.";
+        return;
+    }
+    const result = await askForArrangementConfirmation({
+        title: "Osparade ändringar",
+        message: "Vill du spara eller kasta ändringarna för deltagaren?",
+        confirmLabel: "Spara",
+        alternateLabel: "Kasta ändringar",
+        cancelLabel: "Fortsätt redigera",
+        trigger: summary
+    });
+    if (!row.isConnected) return;
+    if (result === true) {
+        await saveAttendanceRow(row.closest(".arrangement-card"), item, row);
+    } else if (result === "alternate") {
+        undoAttendanceRow(item, row);
+        row.open = false;
+    }
+}, true);
 arrangementsGrid.addEventListener("submit", async event => {
     const form = event.target.closest("[data-attendance-add-form]");
     if (!form) return;
@@ -3584,17 +3766,30 @@ arrangementsGrid.addEventListener("submit", async event => {
     await addManualArrangementAttendee(form, card, item);
 });
 arrangementsGrid.addEventListener("click", async event => {
-    const saveButton = event.target.closest("[data-save-attendance]");
+    const saveButton = event.target.closest("[data-save-attendee]");
+    const undoButton = event.target.closest("[data-undo-attendee]");
     const removeButton = event.target.closest("[data-remove-attendee]");
     const scoutButton = event.target.closest("[data-add-roster-scout]");
     const manualAddButton = event.target.closest("[data-add-manual-attendee]");
     const importButton = event.target.closest("[data-open-attendance-import]");
-    if (!saveButton && !removeButton && !scoutButton && !manualAddButton && !importButton) return;
+    if (!saveButton && !undoButton && !removeButton && !scoutButton && !manualAddButton && !importButton) return;
     event.preventDefault();
     const attendanceSection = event.target.closest(".arrangement-attendance-summary");
     const card = event.target.closest(".arrangement-card");
     const item = arrangements.find(arrangement => arrangement.id === attendanceSection?.dataset.arrangementId);
     if (!item || !card) return;
+    if (saveButton || undoButton) {
+        const row = event.target.closest("[data-attendance-row]");
+        if (!row) return;
+        if (attendanceSaveInFlight) {
+            row.querySelector("[data-attendance-row-status]").textContent = "En ändring sparas redan. Försök igen när den är klar.";
+        } else if (saveButton) {
+            await saveAttendanceRow(card, item, row);
+        } else {
+            undoAttendanceRow(item, row);
+        }
+        return;
+    }
     if (importButton) {
         openAttendanceImport(item, card, importButton);
         return;
@@ -3603,8 +3798,8 @@ arrangementsGrid.addEventListener("click", async event => {
         await addManualArrangementAttendee(manualAddButton.closest("[data-attendance-add-form]"), card, item);
         return;
     }
-    let data = readArrangementAttendanceEditor(card, getAgendaAttendanceData(item.id), removeButton?.dataset.removeAttendee || "");
     if (scoutButton) {
+        const data = getAgendaAttendanceData(item.id);
         if (data.attendees.some(person => person.scout_id === scoutButton.dataset.addRosterScout)) {
             const status = card.querySelector("[data-attendance-status-message]");
             if (status) status.textContent = "Scouten finns redan i listan.";
@@ -3624,7 +3819,23 @@ arrangementsGrid.addEventListener("click", async event => {
         await saveArrangementAttendance(card, item, data, "Scouten har lagts till.");
         return;
     }
-    await saveArrangementAttendance(card, item, data, removeButton ? "Deltagaren har tagits bort." : "Namn och kommentarer har sparats.", Boolean(saveButton));
+    const key = `${item.id}:${removeButton.dataset.removeAttendee}`;
+    if (attendanceDrafts.has(key)) {
+        const confirmed = await askForArrangementConfirmation({
+            title: "Ta bort deltagaren?",
+            message: "Deltagaren har osparade ändringar som också tas bort.",
+            confirmLabel: "Ta bort",
+            trigger: removeButton,
+            destructive: true
+        });
+        if (!confirmed) return;
+    }
+    const data = getAgendaAttendanceData(item.id);
+    data.attendees = data.attendees.filter(person => person.id !== removeButton.dataset.removeAttendee);
+    await saveArrangementAttendance(card, item, data, "Deltagaren har tagits bort.", null, () => {
+        attendanceDrafts.delete(key);
+        expandedAttendanceRowIds.delete(key);
+    });
 });
 document.getElementById("attendanceImportText").addEventListener("input", updateAttendanceImportPreview);
 document.getElementById("closeAttendanceImport").addEventListener("click", () => closeAttendanceImport());
@@ -4130,6 +4341,10 @@ async function saveAgendaEntryChanges(arrangement, agenda, completionMessage, at
         status.textContent = "Aktivera redigering för att ändra arrangemanget.";
         return;
     }
+    if (attendanceData && attendanceSaveInFlight) {
+        status.textContent = "En ändring i deltagarlistan sparas redan. Försök igen när den är klar.";
+        return;
+    }
     const attendanceSession = attendanceData ? {
         userId: window.GTScoutAuth?.getUser?.()?.id,
         karId: window.GTScoutAuth?.getState?.()?.karId
@@ -4141,6 +4356,7 @@ async function saveAgendaEntryChanges(arrangement, agenda, completionMessage, at
         };
     }
     agendaEntrySaveInFlight = true;
+    if (attendanceData) attendanceSaveInFlight = true;
     saveButton.disabled = true;
     const closeButtons = ["closeAgendaEntryModal", "cancelAgendaEntryBtn"].map(id => document.getElementById(id));
     closeButtons.forEach(button => { button.disabled = true; });
@@ -4181,6 +4397,7 @@ async function saveAgendaEntryChanges(arrangement, agenda, completionMessage, at
         showArrangementToast(message, "error");
     } finally {
         agendaEntrySaveInFlight = false;
+        if (attendanceData) attendanceSaveInFlight = false;
         saveButton.disabled = false;
         closeButtons.forEach(button => { button.disabled = false; });
     }
@@ -4639,6 +4856,13 @@ window.GTScoutArrangements.init({
     }
 });
 window.GTScoutAuth?.onChange(() => {
+    const userId = window.GTScoutAuth.getUser?.()?.id;
+    const karId = window.GTScoutAuth.getState?.()?.karId;
+    for (const [key, draft] of attendanceDrafts) {
+        if (!window.GTScoutArrangementAttendance?.canWrite?.() || draft.userId !== userId || draft.karId !== karId) {
+            attendanceDrafts.delete(key);
+        }
+    }
     if (agendaAttendanceSaveHold && (!window.GTScoutArrangementAttendance?.canRead?.()
         || window.GTScoutAuth.getUser?.()?.id !== agendaAttendanceSaveHold.userId
         || window.GTScoutAuth.getState?.()?.karId !== agendaAttendanceSaveHold.karId)) {
@@ -4655,5 +4879,10 @@ window.GTScoutAuth?.onChange(() => {
         closeAttendanceImport(true);
     }
     updateSyncStatus();
+});
+window.addEventListener("beforeunload", event => {
+    if (!attendanceDrafts.size) return;
+    event.preventDefault();
+    event.returnValue = "";
 });
 updateSyncStatus();
