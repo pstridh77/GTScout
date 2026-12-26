@@ -84,9 +84,9 @@ test("private attendee data loads and saves only through the authenticated kår 
             kar_id: "kar-1",
             data: {
                 attendees: [
-                    { id: "person-1", scout_id: "scout-1", name: " Ada ", department: "Spårare", comment: "  Allergi  " },
+                    { id: "person-1", scout_id: "scout-1", name: " Ada ", department: "Spårare", comment: "  Allergi  ", has_allergy: true, allergy_details: " Jordnötter " },
                     { id: "duplicate", scout_id: "scout-1", name: "Duplicate", department: "Spårare" },
-                    { id: "item-only", name: "Bo", department: "Rover", scope: "agenda", agenda_id: "activity-1" }
+                    { id: "item-only", name: "Bo", department: "Rover", scope: "agenda", agenda_id: "activity-1", allergy_details: "Ska rensas när kryssrutan är av" }
                 ],
                 agenda_overrides: {
                     "activity-1": { included_ids: ["person-1", "unknown"], excluded_ids: ["item-only"] }
@@ -102,6 +102,10 @@ test("private attendee data loads and saves only through the authenticated kår 
     assert.equal(loaded.attendees.length, 2);
     assert.equal(loaded.attendees[0].name, "Ada");
     assert.equal(loaded.attendees[0].comment, "Allergi");
+    assert.equal(loaded.attendees[0].has_allergy, true);
+    assert.equal(loaded.attendees[0].allergy_details, "Jordnötter");
+    assert.equal(loaded.attendees[1].allergy_details, "");
+    assert.equal(page.api.getEffectiveAttendees("event-1", "activity-1")[0].allergy_details, "Jordnötter");
     assert.deepEqual(Array.from(loaded.agenda_overrides["activity-1"].included_ids), ["person-1"]);
     assert.equal(page.requests[0].table, "arrangemang_attendance");
     assert.equal(page.requests[0].filters.kar_id, "kar-1");
@@ -111,7 +115,48 @@ test("private attendee data loads and saves only through the authenticated kår 
     assert.equal(write.row.kar_id, "kar-1");
     assert.equal(write.row.arrangemang_id, "event-1");
     assert.equal(write.row.data.attendees[0].comment, "Allergi");
+    assert.equal(write.row.data.attendees[0].allergy_details, "Jordnötter");
     assert.equal(write.options.onConflict, "arrangemang_id");
+});
+
+test("allergy details are limited to checked attendees and saved with their registrations", async () => {
+    const page = createAttendancePage();
+    page.api.init({ onChange() {} });
+    page.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+
+    const saved = await page.api.save("event-1", {
+        attendees: [
+            { id: "allergy", name: "Ada", has_allergy: true, allergy_details: ` ${"N".repeat(510)} ` },
+            { id: "unchecked", name: "Bo", has_allergy: false, allergy_details: "Gammal uppgift" }
+        ]
+    });
+
+    assert.equal(saved.attendees[0].allergy_details.length, 500);
+    assert.equal(saved.attendees[1].allergy_details, "");
+    const write = page.requests.find(request => request.operation === "upsert");
+    assert.equal(write.row.data.attendees[0].has_allergy, true);
+    assert.equal(write.row.data.attendees[1].has_allergy, false);
+    assert.equal(write.row.data.attendees[1].allergy_details, "");
+});
+
+test("archived arrangements are excluded from named-attendance reads", async () => {
+    const page = createAttendancePage({
+        stored: [{
+            arrangemang_id: "active-event",
+            kar_id: "kar-1",
+            data: { attendees: [{ id: "person-1", name: "Ada" }] }
+        }]
+    });
+    page.api.init({ onChange() {} });
+    page.api.setArrangements([
+        { id: "archived-event", archived_at: "2026-10-02T10:00:00.000Z", local_only: false },
+        { id: "active-event", local_only: false }
+    ]);
+    await new Promise(resolve => setImmediate(resolve));
+
+    const read = page.requests.find(request => request.operation === "select");
+    assert.deepEqual(Array.from(read.filters.arrangemang_id), ["active-event"]);
 });
 
 test("uncertain status survives saving and reloading for arrangement and agenda attendees", async () => {
@@ -441,7 +486,7 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
     assert.match(leaderHtml, /data-attendance-manual-name[\s\S]*data-attendance-manual-department[\s\S]*data-attendance-manual-status[\s\S]*data-attendance-manual-comment[\s\S]*data-add-manual-attendee>Lägg till deltagare/);
     for (const memberHtml of [render(false), render(true, false)]) {
         assert.match(memberHtml, /<ul class="arrangement-attendance-readonly-list" role="list">/);
-        assert.match(memberHtml, /<li class="arrangement-attendee-readonly"><span class="arrangement-attendee-fields"><strong>Ada &lt;Scout&gt;<\/strong><span>Spårare<\/span><span>Anmäld<\/span><span class="arrangement-attendee-comment-text">Nötallergi\n&lt;Observera&gt;<\/span><\/span><\/li>/);
+        assert.match(memberHtml, /<li class="arrangement-attendee-readonly"><span class="arrangement-attendee-fields"><strong>Ada &lt;Scout&gt;<\/strong><span>Spårare<\/span><span>Anmäld<\/span><span class="arrangement-attendee-comment-text">Nötallergi\n&lt;Observera&gt;<\/span><span class="arrangement-attendee-allergy" data-attendance-allergy-preview>–<\/span><\/span><\/li>/);
         assert.match(memberHtml, /<strong>Bo<\/strong><span>Ledare<\/span><span>Planerad<\/span>/);
         assert.doesNotMatch(memberHtml, /data-attendance-row|data-attendance-comment|data-attendance-add-form|data-open-attendance-import/);
     }
@@ -649,11 +694,12 @@ test("attendee dialog reads current comments, restores focus and clears private 
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function openAgendaAttendeeDetails(");
     const end = source.indexOf("function renderAgendaAttendanceEditor(", start);
-    const elements = Object.fromEntries(["agendaAttendeeTitle", "agendaAttendeeMeta", "agendaAttendeeComment", "closeAgendaAttendeeModal", "closeAgendaEntryModal", "closeAgendaEntryDetail"].map(id => [id, { textContent: "", focus() { this.focused = true; } }]));
+    const elements = Object.fromEntries(["agendaAttendeeTitle", "agendaAttendeeMeta", "agendaAttendeeComment", "agendaAttendeeAllergyDetails", "closeAgendaAttendeeModal", "closeAgendaEntryModal", "closeAgendaEntryDetail"].map(id => [id, { textContent: "", focus() { this.focused = true; } }]));
+    elements.agendaAttendeeAllergy = { classList: { toggle() {}, add() {} } };
     const modal = { classList: { add() { modal.hidden = true; }, remove() { modal.hidden = false; } } };
     const background = { tagName: "MAIN", inert: false };
     const alreadyInert = { tagName: "DIV", inert: true };
-    const attendee = { id: "inherited", name: "Ada", department: "Ledare", status: "registered", comment: "Allergi\n<test>", scope: "arrangement" };
+    const attendee = { id: "inherited", name: "Ada", department: "Ledare", status: "registered", comment: "Kommentar", has_allergy: true, allergy_details: "Jordnötter", scope: "arrangement" };
     const context = vm.createContext({
         isSharedArrangementView: false,
         agendaAttendeeModal: modal,
@@ -672,10 +718,12 @@ test("attendee dialog reads current comments, restores focus and clears private 
     const trigger = { dataset: { agendaAttendeeDetail: "inherited" }, isConnected: true, closest: () => null, focus() { this.focused = true; } };
     context.openAgendaAttendeeDetails(trigger, "event-1", "activity-1");
     assert.equal(elements.agendaAttendeeTitle.textContent, "Ada");
-    assert.equal(elements.agendaAttendeeComment.textContent, "Allergi\n<test>");
+    assert.equal(elements.agendaAttendeeComment.textContent, "Kommentar");
+    assert.equal(elements.agendaAttendeeAllergyDetails.textContent, "Jordnötter");
     assert.equal(background.inert, true);
     context.closeAgendaAttendeeDetails();
     assert.equal(elements.agendaAttendeeComment.textContent, "");
+    assert.equal(elements.agendaAttendeeAllergyDetails.textContent, "");
     assert.equal(background.inert, false);
     assert.equal(alreadyInert.inert, true);
     assert.equal(trigger.focused, true);
@@ -684,13 +732,16 @@ test("attendee dialog reads current comments, restores focus and clears private 
         "[data-agenda-attendee-name]": { value: "  Bo  " },
         "[data-agenda-attendee-department]": { value: "Spårare" },
         "[data-agenda-attendee-status]": { value: "uncertain" },
-        "[data-agenda-attendee-comment]": { value: "Osparad kommentar" }
+        "[data-agenda-attendee-comment]": { value: "Osparad kommentar" },
+        "[data-agenda-attendee-has-allergy]": { checked: true },
+        "[data-agenda-attendee-allergy-details]": { value: "Nötter" }
     };
     const extra = { ...trigger, closest: () => ({ querySelector: selector => fields[selector] }) };
     context.openAgendaAttendeeDetails(extra, "event-1", "activity-1");
     assert.equal(elements.agendaAttendeeTitle.textContent, "Bo");
     assert.equal(elements.agendaAttendeeMeta.textContent, "Spårare · Vet ej");
     assert.equal(elements.agendaAttendeeComment.textContent, "Osparad kommentar");
+    assert.equal(elements.agendaAttendeeAllergyDetails.textContent, "Nötter");
     context.closeAgendaAttendeeDetails(true);
     context.window.GTScoutArrangementAttendance.canRead = () => false;
     context.openAgendaAttendeeDetails(trigger, "event-1", "activity-1");
@@ -736,6 +787,8 @@ test("manual attendee button saves the entered name, group, status and comment",
         department: "Ledare",
         status: "registered",
         comment: "Kommer efter lunch",
+        has_allergy: false,
+        allergy_details: "",
         scope: "arrangement",
         agenda_id: ""
     }]);
@@ -746,23 +799,41 @@ test("manual attendee button saves the entered name, group, status and comment",
 
 test("editing a participant updates the collapsed status and comment preview", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
-    const start = source.indexOf("function updateArrangementAttendeePreview(");
+    const start = source.indexOf("function updateAttendeeAllergyDetails(");
     const end = source.indexOf("async function saveArrangementAttendance(", start);
     const statusPreview = { textContent: "" };
     const commentPreview = { textContent: "" };
+    const allergyToggle = { checked: true };
+    const allergyDetails = { value: " Nötter ", disabled: true };
+    const allergyPreview = { textContent: "" };
     const controls = {
         "[data-attendance-status]": { selectedOptions: [{ textContent: "Anmäld" }] },
         "[data-attendance-status-preview]": statusPreview,
         "[data-attendance-comment]": { value: "  Ny <kommentar>\nrad två  " },
-        "[data-attendance-comment-preview]": commentPreview
+        "[data-attendance-comment-preview]": commentPreview,
+        "[data-attendance-has-allergy]": allergyToggle,
+        "[data-attendance-allergy-details]": allergyDetails,
+        "[data-attendance-allergy-preview]": allergyPreview,
+        "[data-attendance-has-allergy], [data-agenda-attendee-has-allergy]": allergyToggle,
+        "[data-attendance-allergy-details], [data-agenda-attendee-allergy-details]": allergyDetails
     };
     const context = vm.createContext({});
     vm.runInContext(source.slice(start, end), context);
-    context.updateArrangementAttendeePreview({ querySelector: selector => controls[selector] });
+    const row = { querySelector: selector => controls[selector] };
+    context.updateAttendeeAllergyDetails(row);
+    context.updateArrangementAttendeePreview(row);
     assert.equal(statusPreview.textContent, "Anmäld");
     assert.equal(commentPreview.textContent, "  Ny <kommentar>\nrad två  ");
+    assert.equal(allergyDetails.disabled, false);
+    assert.equal(allergyPreview.textContent, "MATALLERGI · Nötter");
+    allergyToggle.checked = false;
+    context.updateAttendeeAllergyDetails(row);
+    context.updateArrangementAttendeePreview(row);
+    assert.equal(allergyDetails.disabled, true);
+    assert.equal(allergyDetails.value, "");
+    assert.equal(allergyPreview.textContent, "–");
     controls["[data-attendance-comment]"].value = "";
-    context.updateArrangementAttendeePreview({ querySelector: selector => controls[selector] });
+    context.updateArrangementAttendeePreview(row);
     assert.equal(commentPreview.textContent, "");
 });
 

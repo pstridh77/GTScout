@@ -967,6 +967,7 @@ test("recipe ingredients scale to arrangement counts including groups smaller th
 test("kitchen recipe packets scale repeated recipes to each meal's participant count", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "kokbok.js"), "utf8");
     const start = source.indexOf("function parseAmount(");
+    const allergyStart = source.indexOf("function getMealAllergyState(", start);
     const end = source.indexOf("function renderIngredientEditor(", start);
     const elements = {
         kitchenStatus: { textContent: "" },
@@ -992,12 +993,20 @@ test("kitchen recipe packets scale repeated recipes to each meal's participant c
                 { kind: "meal", date: "2026-10-10", time: "18:00", title: "Kvällsmål", recipe_ids: ["porridge"], participants_override: { departments: { "Spårare": { scouts: 2, leaders: 0, parents: 0 } }, officials: 0 } }
             ]
         },
-        window: { GTScoutCookbook: { getSyncState: () => ({ loading: false, error: false }) } },
+        window: {
+            GTScoutCookbook: { getSyncState: () => ({ loading: false, error: false }) },
+            GTScoutArrangementAttendance: {
+                canRead: () => true,
+                isLoading: () => false,
+                getError: () => "",
+                getEffectiveAttendees: () => []
+            }
+        },
         document: { getElementById(id) { return elements[id]; } }
     });
     loadParticipantHelpers(context);
     context.escapeRecipeHtml = value => String(value ?? "");
-    vm.runInContext(source.slice(start, end), context);
+    vm.runInContext(`${source.slice(start, allergyStart)}\n${source.slice(allergyStart, end)}`, context);
     context.renderKitchenPacket();
     const html = elements.kitchenRecipePages.innerHTML;
     assert.match(html, /Frukost/);

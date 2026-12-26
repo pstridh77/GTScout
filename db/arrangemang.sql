@@ -73,6 +73,134 @@ $$;
 revoke all on function public.get_shared_arrangement(uuid) from public;
 grant execute on function public.get_shared_arrangement(uuid) to anon, authenticated;
 
+create or replace function public.archive_arrangement(requested_arrangement_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    current_kar uuid := public.current_user_kar_id();
+    arrangement public.arrangemang%rowtype;
+    cleaned_data jsonb;
+begin
+    if auth.uid() is null or public.current_user_role() <> 'admin' then
+        raise exception 'Only kår administrators can archive arrangements.' using errcode = '42501';
+    end if;
+    if current_kar is null then
+        raise exception 'A kår must be selected before archiving an arrangement.' using errcode = '42501';
+    end if;
+
+    select a.*
+    into arrangement
+    from public.arrangemang a
+    where a.id = requested_arrangement_id
+        and a.kar_id = current_kar
+    for update;
+
+    if not found then
+        raise exception 'Arrangement not found in the current kår.' using errcode = 'P0002';
+    end if;
+
+    if coalesce(arrangement.data ->> 'archived_at', '') = '' then
+        cleaned_data := arrangement.data
+            - 'attendees' - 'attendance' - 'attendee_comments' - 'attendee_ids'
+            - 'share_token';
+
+        if jsonb_typeof(arrangement.data -> 'agenda') = 'array' then
+            cleaned_data := jsonb_set(
+                cleaned_data,
+                '{agenda}',
+                (
+                    select coalesce(
+                        jsonb_agg(
+                            case
+                                when jsonb_typeof(point.value) = 'object' then
+                                    (point.value
+                                        - 'attendees' - 'attendance' - 'attendee_comments' - 'attendee_ids')
+                                else point.value
+                            end
+                            order by point.ordinality
+                        ),
+                        '[]'::jsonb
+                    )
+                    from jsonb_array_elements(arrangement.data -> 'agenda')
+                        with ordinality as point(value, ordinality)
+                ),
+                true
+            );
+        end if;
+
+        update public.arrangemang
+        set share_token = null,
+            data = cleaned_data || jsonb_build_object('archived_at', now())
+        where id = arrangement.id
+            and kar_id = current_kar
+        returning * into arrangement;
+    end if;
+
+    delete from public.arrangemang_attendance
+    where arrangemang_id = arrangement.id
+        and kar_id = current_kar;
+
+    return jsonb_build_object(
+        'id', arrangement.id,
+        'created_by', arrangement.created_by,
+        'updated_at', arrangement.updated_at,
+        'share_token', null,
+        'archived_at', arrangement.data ->> 'archived_at',
+        'data', arrangement.data
+    );
+end;
+$$;
+
+revoke all on function public.archive_arrangement(uuid) from public;
+grant execute on function public.archive_arrangement(uuid) to authenticated;
+
+create or replace function public.delete_archived_arrangement(requested_arrangement_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+    current_kar uuid := public.current_user_kar_id();
+    arrangement public.arrangemang%rowtype;
+    deleted_id uuid;
+begin
+    if auth.uid() is null or public.current_user_role() <> 'admin' then
+        raise exception 'Only kår administrators can delete archived arrangements.' using errcode = '42501';
+    end if;
+    if current_kar is null then
+        raise exception 'A kår must be selected before deleting an archived arrangement.' using errcode = '42501';
+    end if;
+
+    select a.*
+    into arrangement
+    from public.arrangemang a
+    where a.id = requested_arrangement_id
+        and a.kar_id = current_kar
+    for update;
+
+    if not found then
+        raise exception 'Arrangement not found in the current kår.' using errcode = 'P0002';
+    end if;
+    if coalesce(arrangement.data ->> 'archived_at', '') = '' then
+        raise exception 'Only archived arrangements can be permanently deleted.' using errcode = '42501';
+    end if;
+
+    delete from public.arrangemang
+    where id = arrangement.id
+        and kar_id = current_kar
+    returning id into deleted_id;
+
+    return jsonb_build_object('id', deleted_id, 'deleted', true);
+end;
+$$;
+
+revoke all on function public.delete_archived_arrangement(uuid) from public;
+grant execute on function public.delete_archived_arrangement(uuid) to authenticated;
+
 create index if not exists arrangemang_kar_dates_idx on public.arrangemang (kar_id, start_date, end_date);
 create index if not exists arrangemang_status_idx on public.arrangemang (kar_id, status);
 
@@ -101,6 +229,7 @@ create policy "arrangemang_attendance_select_kar" on public.arrangemang_attendan
             from public.arrangemang a
             where a.id = arrangemang_attendance.arrangemang_id
                 and a.kar_id = arrangemang_attendance.kar_id
+                and coalesce(a.data ->> 'archived_at', '') = ''
         )
     );
 
@@ -115,6 +244,7 @@ create policy "arrangemang_attendance_write_leader" on public.arrangemang_attend
             from public.arrangemang a
             where a.id = arrangemang_attendance.arrangemang_id
                 and a.kar_id = arrangemang_attendance.kar_id
+                and coalesce(a.data ->> 'archived_at', '') = ''
         )
     )
     with check (
@@ -125,6 +255,7 @@ create policy "arrangemang_attendance_write_leader" on public.arrangemang_attend
             from public.arrangemang a
             where a.id = arrangemang_attendance.arrangemang_id
                 and a.kar_id = arrangemang_attendance.kar_id
+                and coalesce(a.data ->> 'archived_at', '') = ''
         )
     );
 
@@ -143,10 +274,30 @@ create policy "arrangemang_insert_leader" on public.arrangemang
 drop policy if exists "arrangemang_update_leader" on public.arrangemang;
 create policy "arrangemang_update_leader" on public.arrangemang
     for update to authenticated
-    using (public.current_user_is_leader() and kar_id = public.current_user_kar_id())
-    with check (public.current_user_is_leader() and kar_id = public.current_user_kar_id());
+    using (
+        public.current_user_is_leader()
+        and kar_id = public.current_user_kar_id()
+        and coalesce(data ->> 'archived_at', '') = ''
+    )
+    with check (
+        public.current_user_is_leader()
+        and kar_id = public.current_user_kar_id()
+        and coalesce(data ->> 'archived_at', '') = ''
+    );
 
 drop policy if exists "arrangemang_delete_leader" on public.arrangemang;
 create policy "arrangemang_delete_leader" on public.arrangemang
     for delete to authenticated
-    using (public.current_user_is_leader() and kar_id = public.current_user_kar_id());
+    using (
+        kar_id = public.current_user_kar_id()
+        and (
+            (
+                public.current_user_is_leader()
+                and coalesce(data ->> 'archived_at', '') = ''
+            )
+            or (
+                public.current_user_role() = 'admin'
+                and coalesce(data ->> 'archived_at', '') <> ''
+            )
+        )
+    );

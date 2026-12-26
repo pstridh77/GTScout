@@ -207,6 +207,7 @@ body {
 .arrangement-status--planned { border-color: #9ac9dc; background: #e4f3f8; color: #075b7b; }
 .arrangement-status--completed { border-color: #9bc7a7; background: #e6f3e9; color: #246038; }
 .arrangement-status--cancelled { border-color: #ddb0a6; background: #f9eae7; color: #8e352a; }
+.arrangement-status--archived { border-color: #b8c1c4; background: #edf0f1; color: #52636a; }
 
 .arrangement-local-badge { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 4px 8px; border: 1px solid #d9a441; border-radius: 4px; background: #fdf3dd; color: #7c4a12; font-size: .72rem; font-weight: 750; line-height: 1; }
 
@@ -298,6 +299,10 @@ body {
 .kitchen-recipe-content li { padding: 2px 0; }
 .kitchen-instructions { white-space: normal; line-height: 1.55; }
 .kitchen-warning { padding: 8px 10px; border-left: 3px solid #bc732b; background: #fff7e8; color: #61451f; }
+.kitchen-allergy-warning { margin: 10px 0; padding: 10px 12px; border: 2px solid #9b2525; border-radius: 6px; background: #fff2f0; color: #721c1c; break-inside: avoid; }
+.kitchen-allergy-warning strong { display: block; margin-bottom: 4px; }
+.kitchen-allergy-warning ul { margin: 4px 0 0; padding-left: 22px; }
+.kitchen-allergy-warning li { margin: 4px 0; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
     .kitchen-recipe-content { grid-template-columns: 1fr; gap: 4px; }
     .kitchen-recipe-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
@@ -378,7 +383,12 @@ body {
 @media (max-width: 520px) { .shopping-grid { --shopping-name-width: 140px; --shopping-total-width: 90px; --shopping-meal-width: 150px; } .shopping-grid--expanded .shopping-total-cell { position: static; } .shopping-ingredients th, .shopping-ingredients td { padding: 10px 6px; } }
 .shopping-warnings { padding: 16px 0; border-top: 1px solid #d7e1eb; color: #8a5a00; }
 .shopping-warnings li { margin: 8px 0; overflow-wrap: anywhere; }
-@media print { .shopping-list-view .site-header, .shopping-list-view .site-footer, .shopping-list-view #printShoppingBtn, .shopping-list-view .shopping-serving-control, .shopping-breakdown-control, .shopping-meal-cell, .shopping-meal-col { display: none; } .shopping-list-view .cookbook-page { margin: 0; } .shopping-list-view { background: white; } .shopping-warnings ul { display: block; } .shopping-grid { overflow: visible; } .shopping-grid--expanded .shopping-ingredients { width: 100%; } .shopping-grid--expanded .shopping-name-col { width: auto; } .shopping-grid--expanded .shopping-name-cell, .shopping-grid--expanded .shopping-total-cell { position: static; background: white; } }
+.shopping-allergy-notice { margin: 12px 0; padding: 12px; border: 2px solid #9b2525; border-radius: 6px; background: #fff2f0; color: #721c1c; }
+.shopping-allergy-notice ul { margin: 8px 0 0; padding-left: 22px; }
+.shopping-allergy-notice li { margin: 5px 0; overflow-wrap: anywhere; }
+.shopping-allergy-notice strong { font-weight: 750; }
+.shopping-meal-allergy-warning { margin-top: 6px; color: #8e2020; font-weight: 700 !important; }
+@media print { .shopping-list-view .site-header, .shopping-list-view .site-footer, .shopping-list-view #printShoppingBtn, .shopping-list-view .shopping-serving-control, .shopping-breakdown-control, .shopping-meal-cell, .shopping-meal-col { display: none; } .shopping-allergy-notice { border-color: #000; background: #fff; color: #000; } .shopping-list-view .cookbook-page { margin: 0; } .shopping-list-view { background: white; } .shopping-warnings ul { display: block; } .shopping-grid { overflow: visible; } .shopping-grid--expanded .shopping-ingredients { width: 100%; } .shopping-grid--expanded .shopping-name-col { width: auto; } .shopping-grid--expanded .shopping-name-cell, .shopping-grid--expanded .shopping-total-cell { position: static; background: white; } .kitchen-allergy-warning { border-color: #000; background: #fff; color: #000; } }
 .arrangement-meal-entry { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .arrangement-meal-entry:hover { color: #286d60; text-decoration: underline; }
 .arrangement-meal-entry:focus-visible { outline: 2px solid #4d8275; outline-offset: 2px; }
@@ -530,25 +540,31 @@ body {
 .arrangement-attendance-content { display: grid; gap: 12px; padding: 8px 2px 0; }
 .arrangement-attendance-editor { display: grid; gap: 7px; min-width: 0; }
 .arrangement-attendance-list-scroll { container-type: inline-size; min-width: 0; max-width: 100%; overflow-x: auto; }
-.arrangement-attendance-list-content { min-width: 544px; }
+.arrangement-attendance-list-content { min-width: 740px; }
 .arrangement-attendance-list { min-width: 0; }
 .arrangement-attendance-empty, .arrangement-attendance-unavailable, .arrangement-attendance-error { margin: 0; color: #65767b; font-size: .82rem; }
 .arrangement-attendance-error { color: #8e2020; }
 .arrangement-attendance-readonly-list { margin: 0; padding: 0; list-style: none; }
 .arrangement-attendee-readonly { min-width: 0; padding: 8px 2px; }
 .arrangement-attendee-readonly + .arrangement-attendee-readonly, .arrangement-attendee-row + .arrangement-attendee-row { border-top: 1px solid #e2e8e8; }
-.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
+.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
 .arrangement-attendance-list-heading { padding: 0 2px 4px; color: #52636a; font-size: .75rem; font-weight: 650; }
 .arrangement-attendee-fields > span { color: #65767b; font-size: .78rem; }
+.arrangement-attendee-fields .arrangement-attendee-allergy { color: #8e2020; font-weight: 650; }
+.arrangement-attendee-allergy strong { display: block; }
 .arrangement-attendee-row { min-width: 0; }
 .arrangement-attendee-row > summary { display: block; padding: 8px 2px; cursor: pointer; list-style: none; }
 .arrangement-attendee-row > summary::-webkit-details-marker { display: none; }
 .arrangement-attendee-row > summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-attendee-row > summary strong::after { margin-left: 6px; color: #65767b; content: "\270E"; font-size: .75rem; }
 .arrangement-attendee-row[open] .arrangement-attendee-fields > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
+.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(0, 1fr) minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
 .arrangement-attendee-row-details label, .arrangement-attendance-add-fields label, .arrangement-attendance-search label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .75rem; font-weight: 650; }
 .arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-add-fields textarea, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.arrangement-attendee-row-details .arrangement-attendee-allergy-toggle, .arrangement-attendance-add-fields .arrangement-attendance-allergy-toggle, .agenda-attendance-addition .agenda-attendance-allergy-toggle { display: flex; align-items: center; gap: 6px; }
+.arrangement-attendee-allergy-toggle input, .arrangement-attendance-allergy-toggle input, .agenda-attendance-allergy-toggle input { width: auto; }
+.arrangement-meal-allergy { display: block; margin-top: 4px; color: #8e2020; font-weight: 650; overflow-wrap: anywhere; }
+.arrangement-meal-allergy strong { font-weight: 800; }
 .arrangement-attendee-comment-text { white-space: pre-wrap; }
 .arrangement-attendee-remove { padding: 6px 9px; border: 1px solid #d8b7b3; border-radius: 4px; background: #fff; color: #8e2020; cursor: pointer; font: inherit; font-size: .76rem; }
 .arrangement-attendance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -589,6 +605,8 @@ body {
 .agenda-attendance-person-meta { color: #65767b; font-size: .78rem; }
 .agenda-attendee-name { padding: 0; border: 0; background: none; color: #195d78; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
 .agenda-attendee-name:focus-visible { outline: 2px solid #4d8275; outline-offset: 2px; }
+.agenda-attendee-dialog-allergy { margin: 12px 0; padding: 10px 12px; border: 2px solid #9b2525; border-radius: 6px; background: #fff2f0; color: #721c1c; }
+.agenda-attendee-dialog-allergy p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .agenda-attendance-addition > summary { padding: 3px 2px; color: #263c42; font-size: .82rem; cursor: pointer; overflow-wrap: anywhere; }
 .agenda-attendance-addition-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, .4fr) minmax(100px, .35fr) auto; align-items: end; gap: 8px; padding: 8px 2px; }
 .agenda-attendance-addition label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .74rem; font-weight: 650; }

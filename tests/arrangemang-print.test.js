@@ -409,7 +409,14 @@ test("kitchen packet waits for data and retains scaled recipes and warnings", ()
     const context = vm.createContext({
         window, document: { getElementById: id => elements[id] }, Intl,
         isKitchenPacketView: true, isKitchenPrintPreview: true,
-        shoppingArrangement: { title: "Läger", agenda: [{ kind: "meal", date: "2027-01-22", title: "Lunch", recipe_ids: ["a"] }] },
+        shoppingArrangement: {
+            title: "Läger",
+            agenda: [{ id: "meal-1", kind: "meal", date: "2027-01-22", title: "Lunch", recipe_ids: ["a"] }],
+            kitchen_allergies_by_meal: {
+                "meal-1": [{ name: "Ada <A>", department: "Spårare", allergy_details: "Jordnötter & mandel" }]
+            },
+            kitchen_allergies_unavailable: ""
+        },
         recipes: [{ id: "a", namn: "Soppa", portioner: 4, ingredienser: [], instruktioner: "Koka" }],
         getIngredientRows: () => [{ namn: "Morot" }],
         scaleIngredientAmount: (row, recipe, servings) => `${servings} st`,
@@ -417,7 +424,7 @@ test("kitchen packet waits for data and retains scaled recipes and warnings", ()
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
         })[character])
     });
-    vm.runInContext(source.slice(source.indexOf("function formatKitchenDate"), source.indexOf("function renderIngredientEditor")), context);
+    vm.runInContext(source.slice(source.indexOf("function getMealAllergyState"), source.indexOf("function renderIngredientEditor")), context);
     context.renderKitchenPacket();
     assert.equal(elements.printKitchenBtn.disabled, true);
     assert.equal(elements.kitchenStatus.textContent, "Hämtar recept...");
@@ -427,6 +434,9 @@ test("kitchen packet waits for data and retains scaled recipes and warnings", ()
     assert.equal(elements.printKitchenBtn.disabled, false);
     assert.match(elements.kitchenRecipePages.innerHTML, /25 portioner · preliminärt antal/);
     assert.match(elements.kitchenRecipePages.innerHTML, /25 st Morot/);
+    assert.match(elements.kitchenRecipePages.innerHTML, /MATALLERGI/);
+    assert.match(elements.kitchenRecipePages.innerHTML, /Ada &lt;A&gt;/);
+    assert.match(elements.kitchenRecipePages.innerHTML, /Jordnötter &amp; mandel/);
     assert.match(elements.kitchenRecipePages.innerHTML, /Tillgängliga lokala recept visas/);
     assert.equal(messages.at(-1).message.ready, true);
     assert.equal(messages.at(-1).origin, "https://example.test");
@@ -434,6 +444,60 @@ test("kitchen packet waits for data and retains scaled recipes and warnings", ()
     context.renderKitchenPacket();
     assert.equal(elements.printKitchenBtn.disabled, true);
     assert.equal(elements.kitchenRecipePages.innerHTML, "");
+});
+
+test("shopping plan and print markup mark attendee allergies per meal", () => {
+    const source = readScript("kokbok.js");
+    const context = vm.createContext({
+        window: {
+            GTScoutArrangementAttendance: {
+                canRead: () => true,
+                isLoading: () => false,
+                getError: () => "",
+                getEffectiveAttendees: () => [
+                    { name: "Ada <A>", department: "Spårare", has_allergy: true, allergy_details: "Nötter & mandel" },
+                    { name: "Bo", department: "Spårare", has_allergy: false, allergy_details: "" }
+                ]
+            }
+        },
+        checkedShoppingItems: new Set(),
+        escapeRecipeHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character]),
+        formatKitchenDate: () => "fredag 22 januari"
+    });
+    const start = source.indexOf("function getMealAllergyState");
+    const end = source.indexOf("function renderShoppingList", start);
+    vm.runInContext(source.slice(start, end), context);
+    const arrangement = {
+        id: "event-1",
+        agenda: [{ id: "meal-1", kind: "meal", date: "2027-01-22", title: "Lunch" }]
+    };
+    const data = context.getShoppingAllergyData(arrangement);
+    const notice = context.renderShoppingAllergyNotice(data);
+    const grid = context.renderShoppingIngredientGrid({
+        meals: [{
+            date: "2027-01-22", name: "Lunch", recipes: [], servings: null,
+            allergies: data.states[0].attendees
+        }],
+        ingredients: []
+    }, true);
+
+    assert.match(notice, /MATALLERGI/);
+    assert.match(notice, /Ada &lt;A&gt;/);
+    assert.match(notice, /Nötter &amp; mandel/);
+    assert.match(grid, /shopping-meal-allergy-warning/);
+    assert.match(grid, /Nötter &amp; mandel/);
+    assert.doesNotMatch(notice, /Bo/);
+
+    context.window.GTScoutArrangementAttendance = null;
+    const pending = context.getShoppingAllergyData(arrangement);
+    assert.equal(pending.loading, true);
+    assert.match(context.renderShoppingAllergyNotice(pending), /Hämtar allergiuppgifter/);
+    context.window.GTScoutArrangementAttendanceLoadError = true;
+    const failed = context.getShoppingAllergyData(arrangement);
+    assert.equal(failed.loading, false);
+    assert.match(context.renderShoppingAllergyNotice(failed), /kunde inte kontrolleras/);
 });
 
 test("kitchen preview accepts only the matching arrangement from its parent", () => {

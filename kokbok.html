@@ -8,7 +8,7 @@
     <link rel="shortcut icon" type="image/png" href="images/marken/mattvaan.png">
     <link rel="apple-touch-icon" href="images/marken/mattvaan.png">
     
-    <link rel="stylesheet" href="css/style.css?v=kitchen-preview-1">
+    <link rel="stylesheet" href="css/style.css?v=meal-allergy-1">
     <script src="js/supabase-config.js"></script>
     <script src="js/supabase-config.local.js"></script>
     <script src="js/auth.js"></script>
@@ -88,6 +88,7 @@
             <button id="resetShoppingServings" class="btn-secondary hidden" type="button">Använd planerade antal</button>
             <label class="shopping-breakdown-control"><input id="shoppingBreakdown" type="checkbox" aria-controls="shoppingGrid">Visa måltidsfördelning</label>
             <p id="shoppingCountNotice" class="detail-note-warning hidden"></p>
+            <div id="shoppingAllergyWarnings" class="shopping-allergy-notice hidden" role="alert"></div>
             <div id="shoppingGrid" class="shopping-grid" role="region" aria-label="Ingredienser och måltidsfördelning" tabindex="0">
                 <table id="shoppingIngredients" class="shopping-ingredients"></table>
             </div>
@@ -187,7 +188,7 @@
     <script src="js/kokbok-sync.js?v=recipe-sync-status-1"></script>
     <script src="js/participants.js?v=agenda-participants-1"></script>
     <script src="js/arrangemang-print.js?v=agenda-participants-1"></script>
-    <script src="js/kokbok.js?v=agenda-participants-1"></script>
+    <script src="js/kokbok.js?v=meal-allergy-1"></script>
     <script src="js/nav-preferences.js"></script><script src="js/header-controls.js"></script>
 </body>
 </html>

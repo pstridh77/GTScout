@@ -36,6 +36,8 @@
             department: DEPARTMENTS.includes(person.department) ? person.department : "Gäst",
             status: STATUSES.includes(person.status) ? person.status : "planned",
             comment: String(person.comment || "").trim().slice(0, 2000),
+            has_allergy: person.has_allergy === true,
+            allergy_details: person.has_allergy === true ? String(person.allergy_details || "").trim().slice(0, 500) : "",
             scope,
             agenda_id: agendaId
         };
@@ -77,7 +79,7 @@
 
     function arrangementIds() {
         return [...new Set(arrangements
-            .filter(item => item && !item.local_only && typeof item.id === "string")
+            .filter(item => item && !item.archived_at && !item.local_only && typeof item.id === "string")
             .map(item => item.id))].sort();
     }
 
@@ -151,6 +153,17 @@
         return cloneData(attendanceByArrangement.get(arrangementId) || emptyData());
     }
 
+    function getEffectiveAttendees(arrangementId, agendaId) {
+        const data = attendanceByArrangement.get(arrangementId) || emptyData();
+        const override = data.agenda_overrides?.[agendaId] || { included_ids: [], excluded_ids: [] };
+        const included = new Set(override.included_ids || []);
+        const excluded = new Set(override.excluded_ids || []);
+        const arrangementAttendees = data.attendees.filter(person => person.scope !== "agenda")
+            .filter(person => included.has(person.id) || (!excluded.has(person.id) && person.status !== "declined"));
+        const agendaAttendees = data.attendees.filter(person => person.scope === "agenda" && person.agenda_id === agendaId && person.status !== "declined");
+        return cloneData([...arrangementAttendees, ...agendaAttendees]);
+    }
+
     async function save(arrangementId, input) {
         if (!canWrite()) throw new Error("Endast inloggade ledare kan ändra namngivna deltagare.");
         if (loading) throw new Error("Deltagarlistan laddas fortfarande. Försök igen om en liten stund.");
@@ -219,6 +232,7 @@
         canRead,
         canWrite,
         get,
+        getEffectiveAttendees,
         getError: () => loadError,
         isLoading: () => loading,
         setArrangements,
