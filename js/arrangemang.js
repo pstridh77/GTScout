@@ -728,7 +728,16 @@ function updateParticipantDay(row, item, base) {
 function renderArrangementParticipants(item, canEdit) {
     const attendance = window.GTScoutArrangementAttendance;
     const showAttendance = !isSharedArrangementView && attendance?.canRead?.();
-    if (!canEdit && !getParticipantTotals(item.departments, item.participants).hasCounts && !Object.keys(item.participant_days || {}).length && !showAttendance) return "";
+    const hasParticipantCounts = getParticipantTotals(item.departments, item.participants).hasCounts;
+    const hasParticipantDays = Object.keys(item.participant_days || {}).length > 0;
+    if (!canEdit && !hasParticipantCounts && !hasParticipantDays) {
+        if (!showAttendance) return "";
+        const attendanceIsAvailable = !item.local_only
+            && typeof attendance.get === "function"
+            && !attendance.isLoading?.()
+            && !attendance.getError?.();
+        if (attendanceIsAvailable && !getAgendaAttendanceData(item.id).attendees.some(person => person.scope !== "agenda")) return "";
+    }
     const editButton = canEdit
         ? `<button class="btn-secondary arrangement-edit-details-icon arrangement-participants-edit" type="button" data-edit-participants="${escapeArrangementHtml(item.id)}" aria-label="Redigera deltagare för ${escapeArrangementHtml(item.title)}" title="Redigera deltagare"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>`
         : "";

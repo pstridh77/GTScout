@@ -1431,28 +1431,40 @@ test("named attendance is nested under participants and hidden from shared views
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function renderArrangementParticipants(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
-    const render = shared => {
+    const render = (shared, options = {}, canEdit = false) => {
         const context = vm.createContext({
             isSharedArrangementView: shared,
             expandedParticipantOverviewIds: new Set(["event-1"]),
             escapeArrangementHtml: value => String(value ?? ""),
-            getParticipantTotals: () => ({ hasCounts: false }),
+            getParticipantTotals: () => ({ hasCounts: Boolean(options.hasCounts) }),
+            getAgendaAttendanceData: () => ({ attendees: options.attendees || [] }),
             renderArrangementAttendance: () => '<details class="arrangement-attendance-summary"><summary>Anmälda</summary></details>',
             renderParticipantDaysEditor() {},
             renderParticipantTable: () => "",
             getParticipantSummary: () => "Antal ej angivet",
-            window: { GTScoutArrangementAttendance: { canRead: () => true } }
+            window: {
+                GTScoutArrangementAttendance: {
+                    canRead: () => true,
+                    get: () => ({ attendees: options.attendees || [] }),
+                    isLoading: () => Boolean(options.loading),
+                    getError: () => options.error || ""
+                }
+            }
         });
         vm.runInContext(source.slice(start, end), context);
-        return context.renderArrangementParticipants({ id: "event-1", departments: [], participants: {} }, false);
+        return context.renderArrangementParticipants({ id: "event-1", departments: [], participants: {} }, canEdit);
     };
 
-    const html = render(false);
+    assert.equal(render(false), "");
+    const html = render(false, { attendees: [{ id: "person-1", scope: "arrangement" }] });
     const participantsStart = html.indexOf("arrangement-participants-content");
     const attendanceStart = html.indexOf("arrangement-attendance-summary");
     assert.ok(participantsStart >= 0);
     assert.match(html, /class="arrangement-participants-overview"[^>]* open/);
     assert.ok(attendanceStart > participantsStart);
+    assert.match(render(false, { hasCounts: true }), /class="arrangement-participants-overview"/);
+    assert.match(render(false, { loading: true }), /class="arrangement-participants-overview"/);
+    assert.match(render(false, {}, true), /class="arrangement-participants-overview"/);
     assert.equal(render(true), "");
 });
 
