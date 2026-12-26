@@ -670,8 +670,7 @@
             list(entry.departments, "Programpunktens avdelningar", value => departments.includes(value));
             list(entry.excluded_departments, "Programpunktens undantagna avdelningar", value => departments.includes(value));
             list(entry.materials, "Programpunktens material", value => text(value) && Boolean(value));
-            if (entry.kind !== "meal" && entry.participants_override != null) fail("en deltagaravvikelse gäller inte en måltid.");
-            validateParticipants(entry.participants_override, "Måltidens deltagarantal");
+            validateParticipants(entry.participants_override, "Programpunktens deltagarantal");
             ids.add(entry.id);
             const aliases = entry.recipe_aliases || {};
             const originalIds = entry.recipe_ids || (entry.kind === "meal" && entry.source_type === "recipe" && entry.source_id ? [entry.source_id] : []);
