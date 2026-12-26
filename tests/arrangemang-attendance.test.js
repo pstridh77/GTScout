@@ -140,6 +140,27 @@ test("allergy details are limited to checked attendees and saved with their regi
     assert.equal(write.row.data.attendees[1].allergy_details, "");
 });
 
+test("attendance dates are saved uniquely and legacy attendees default to every day", async () => {
+    const page = createAttendancePage();
+    page.api.init({ onChange() {} });
+    page.api.setArrangements([{ id: "event-1", local_only: false }]);
+    await new Promise(resolve => setImmediate(resolve));
+
+    const saved = await page.api.save("event-1", {
+        attendees: [
+            { id: "legacy", name: "Ada" },
+            { id: "partial", name: "Bo", attendance_dates: ["2026-07-11", "invalid", "2026-07-11", "2026-07-12"] },
+            { id: "none", name: "Ce", attendance_dates: [] }
+        ]
+    });
+
+    assert.equal(saved.attendees[0].attendance_dates, null);
+    assert.deepEqual(Array.from(saved.attendees[1].attendance_dates), ["2026-07-11", "2026-07-12"]);
+    assert.deepEqual(Array.from(saved.attendees[2].attendance_dates), []);
+    const write = page.requests.find(request => request.operation === "upsert");
+    assert.deepEqual(Array.from(write.row.data.attendees[1].attendance_dates), ["2026-07-11", "2026-07-12"]);
+});
+
 test("archived arrangements are excluded from named-attendance reads", async () => {
     const page = createAttendancePage({
         stored: [{
@@ -311,9 +332,9 @@ test("attendance saves are blocked while reading or after a read failure", async
     assert.equal(failedPage.requests.some(request => request.operation === "upsert"), false);
 });
 
-test("agenda attendance inherits arrangement attendees and applies point overrides", () => {
+test("agenda attendance applies day availability before point overrides", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
-    const start = source.indexOf("function getEffectiveAgendaAttendees(");
+    const start = source.indexOf("function isAttendingOnDate(");
     const end = source.indexOf("function renderArrangementAttendance(", start);
     const context = vm.createContext({});
     vm.runInContext(source.slice(start, end), context);
@@ -323,15 +344,49 @@ test("agenda attendance inherits arrangement attendees and applies point overrid
             { id: "excluded", name: "Bo", status: "registered", scope: "arrangement" },
             { id: "declined", name: "Ce", status: "declined", scope: "arrangement" },
             { id: "included", name: "De", status: "declined", scope: "arrangement" },
+            { id: "other-day", name: "Gia", status: "registered", scope: "arrangement", attendance_dates: ["2026-07-12"] },
             { id: "activity-only", name: "Eli", status: "planned", scope: "agenda", agenda_id: "activity-1" },
             { id: "other-activity", name: "Fox", status: "planned", scope: "agenda", agenda_id: "activity-2" }
         ],
         agenda_overrides: {
-            "activity-1": { included_ids: ["included"], excluded_ids: ["excluded"] }
+            "activity-1": { included_ids: ["included", "other-day"], excluded_ids: ["excluded"] }
         }
     };
-    const names = context.getEffectiveAgendaAttendees(data, "activity-1").map(person => person.name);
+    const names = context.getEffectiveAgendaAttendees(data, "activity-1", "2026-07-11").map(person => person.name);
     assert.deepEqual(Array.from(names), ["Ada", "De", "Eli"]);
+    const nextDayNames = context.getEffectiveAgendaAttendees(data, "activity-1", "2026-07-12").map(person => person.name);
+    assert.deepEqual(Array.from(nextDayNames), ["Ada", "De", "Gia", "Eli"]);
+});
+
+test("saving a programpunkt preserves overrides for attendees unavailable that day", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const unavailableInputs = ["person-1", "person-2"].map(id => ({
+        checked: false,
+        dataset: { agendaAttendancePerson: id, agendaAttendanceUnavailable: "true" }
+    }));
+    const editor = {
+        querySelectorAll: selector => selector === "[data-agenda-attendance-person]" ? unavailableInputs : []
+    };
+    const data = {
+        attendees: [
+            { id: "person-1", name: "Ada", scope: "arrangement" },
+            { id: "person-2", name: "Bo", scope: "arrangement" }
+        ],
+        agenda_overrides: {
+            "activity-1": { included_ids: ["person-1"], excluded_ids: ["person-2"] }
+        }
+    };
+    const context = vm.createContext({
+        window: { GTScoutArrangementAttendance: { canRead: () => true, isLoading: () => false, getError: () => "" } },
+        agendaEntryDialogFields: { querySelector: () => editor },
+        getAgendaAttendanceData: () => JSON.parse(JSON.stringify(data))
+    });
+    vm.runInContext(source.slice(source.indexOf("function readAgendaAttendance("), source.indexOf("function readAgendaFromDom(")), context);
+
+    const saved = context.readAgendaAttendance("event-1", "activity-1");
+
+    assert.deepEqual(Array.from(saved.agenda_overrides["activity-1"].included_ids), ["person-1"]);
+    assert.deepEqual(Array.from(saved.agenda_overrides["activity-1"].excluded_ids), ["person-2"]);
 });
 
 test("agenda attendance survives a pending arrangement save and a failed retry", async () => {
@@ -480,7 +535,7 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
     const data = {
         attendees: [
             { id: "person-1", name: "Ada <Scout>", department: "Spårare", status: "registered", comment: "Nötallergi\n<Observera>" },
-            { id: "person-2", name: "Bo", department: "Ledare", status: "planned", comment: "" }
+            { id: "person-2", name: "Bo", department: "Ledare", status: "planned", comment: "", attendance_dates: ["2026-07-12"] }
         ],
         agenda_overrides: {}
     };
@@ -491,6 +546,8 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
             expandedAttendanceIds: new Set(),
             expandedAttendanceRowIds: new Set(["event-1:person-1"]),
             departments: ["Spårare"],
+            arrangementDates: () => ["2026-07-11", "2026-07-12"],
+            formatArrangementDate: date => date,
             escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
                 "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
             })[character]),
@@ -506,7 +563,9 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
             }
         });
         vm.runInContext(source.slice(start, end), context);
-        return context.renderArrangementAttendance({ id: "event-1", local_only: false }, editing);
+        return context.renderArrangementAttendance({
+            id: "event-1", local_only: false, start_date: "2026-07-11", end_date: "2026-07-12"
+        }, editing);
     };
     const leaderHtml = render(true);
     assert.match(leaderHtml, /Ada &lt;Scout&gt;/);
@@ -516,13 +575,20 @@ test("attendance UI keeps comments editable for leaders and read-only for other 
     assert.match(leaderHtml, /data-attendance-manual-status/);
     assert.match(leaderHtml, /<option value="Funktionär">Funktionär<\/option>/);
     assert.match(leaderHtml, /data-attendance-manual-comment/);
-    assert.match(leaderHtml, /<span>Eventuell Allergi<\/span><textarea rows="2" maxlength="500" data-attendance-allergy-details>/);
+    assert.match(leaderHtml, /<span class="visually-hidden">Eventuell Allergi<\/span><textarea rows="2" maxlength="500" data-attendance-allergy-details>/);
     assert.doesNotMatch(leaderHtml, /data-attendance-has-allergy/);
     assert.match(leaderHtml, /class="arrangement-attendee-row"[^>]* open/);
     assert.match(leaderHtml, /data-person-id="person-2"><summary><span class="arrangement-attendee-fields"><strong>Bo[\s\S]*?data-attendance-department-preview>Ledare<\/span>[\s\S]*?data-attendance-status-preview>Planerad<\/span>/);
     assert.match(leaderHtml, /data-person-id="person-1"[\s\S]*?<select data-attendance-department>[\s\S]*?<option value="Spårare" selected>Spårare<\/option>[\s\S]*?<option value="Funktionär">Funktionär<\/option>/);
     assert.match(leaderHtml, /data-attendance-comment-preview>Nötallergi\n&lt;Observera&gt;/);
     assert.match(leaderHtml, /data-attendance-allergy-preview><\/span>/);
+    assert.match(leaderHtml, /<span>Dagar<\/span>/);
+    assert.match(leaderHtml, /data-attendance-date="2026-07-11" checked/);
+    assert.match(leaderHtml, /data-attendance-date="2026-07-12" checked/);
+    assert.match(leaderHtml, /<details class="arrangement-attendance-date-picker"><summary><span class="visually-hidden">Närvaro: <\/span><span data-attendance-date-label>Alla dagar<\/span>/);
+    assert.match(leaderHtml, /data-person-id="person-2"[\s\S]*?data-attendance-date="2026-07-11"><span>2026-07-11<\/span>[\s\S]*?data-attendance-date="2026-07-12" checked/);
+    assert.match(leaderHtml, /data-person-id="person-2"[\s\S]*?<details class="arrangement-attendance-date-picker" open><summary><span class="visually-hidden">Närvaro: <\/span>/);
+    assert.match(leaderHtml, /arrangement-attendee-name-field[\s\S]*?arrangement-attendee-group[\s\S]*?arrangement-attendee-status[\s\S]*?arrangement-attendance-date-picker[\s\S]*?arrangement-attendee-comment[\s\S]*?arrangement-attendee-allergy[\s\S]*?arrangement-attendee-actions-row[\s\S]*?data-remove-attendee="person-1"[\s\S]*?data-attendance-row-actions/);
     assert.match(leaderHtml, /type="button" data-add-manual-attendee/);
     assert.match(leaderHtml, /type="button" data-open-attendance-import/);
     assert.match(leaderHtml, /data-save-attendee>Spara/);
@@ -824,6 +890,8 @@ test("manual attendee button saves the entered name, group, status and comment",
     const context = vm.createContext({
         window: { crypto: cryptoApi },
         expandedAttendanceRowIds: new Set(["event-1:existing"]),
+        getAttendanceDates: () => ["2026-07-11"],
+        readAttendanceDates: () => ["2026-07-11"],
         getAgendaAttendanceData: () => JSON.parse(JSON.stringify(existingData)),
         saveArrangementAttendance: async (...args) => { context.saved = args; }
     });
@@ -839,7 +907,7 @@ test("manual attendee button saves the entered name, group, status and comment",
         }
     };
     const card = {};
-    const item = { id: "event-1" };
+    const item = { id: "event-1", start_date: "2026-07-11", end_date: "2026-07-11" };
 
     await context.addManualArrangementAttendee(form, card, item);
 
@@ -855,6 +923,7 @@ test("manual attendee button saves the entered name, group, status and comment",
         comment: "Kommer efter lunch",
         has_allergy: true,
         allergy_details: "Nötter",
+        attendance_dates: null,
         scope: "arrangement",
         agenda_id: ""
     }]);
@@ -882,7 +951,10 @@ test("editing a participant updates the collapsed group, status and comment prev
         "[data-attendance-allergy-details]": allergyDetails,
         "[data-attendance-allergy-preview]": allergyPreview
     };
-    const context = vm.createContext({});
+    const context = vm.createContext({
+        readAttendanceDates: () => ["2026-07-11"],
+        formatAttendanceDateLabel: () => "Alla dagar"
+    });
     vm.runInContext(source.slice(start, end), context);
     const row = { querySelector: selector => controls[selector] };
     context.updateArrangementAttendeePreview(row);
@@ -956,6 +1028,10 @@ function createAttendanceDraftHarness() {
     };
     const context = vm.createContext({
         attendanceDrafts: new Map(), attendanceSaveInFlight: false, attendanceSavingRowKey: null,
+        getAttendanceDates: () => ["2026-07-11"],
+        getSelectedAttendanceDates: person => Array.isArray(person.attendance_dates)
+            ? person.attendance_dates
+            : ["2026-07-11"],
         expandedParticipantOverviewIds: new Set(), expandedAttendanceIds: new Set(),
         expandedAttendanceRowIds: new Set(["event-1:person-1", "event-1:person-2"]),
         window: {
@@ -971,7 +1047,11 @@ function createAttendanceDraftHarness() {
         renderArrangements() {}, showArrangementToast() {}
     });
     vm.runInContext(source.slice(source.indexOf("function getAttendancePersonValues("), source.indexOf("function createArrangementUuid(")), context);
-    return { context, rows, card, item: { id: "event-1" }, getData: () => clone(data), setData: value => { data = clone(value); } };
+    return {
+        context, rows, card,
+        item: { id: "event-1", start_date: "2026-07-11", end_date: "2026-07-11" },
+        getData: () => clone(data), setData: value => { data = clone(value); }
+    };
 }
 
 test("saving one attendee preserves other drafts and the legacy allergy", async () => {
@@ -1088,7 +1168,7 @@ test("closing a changed row offers save, discard and continued editing", async (
     });
     vm.runInContext(source.slice(start, end), context);
     const click = async () => {
-        const event = { target: { closest: () => summary }, preventDefault() { this.prevented = true; }, stopPropagation() {} };
+        const event = { target: { closest: selector => selector === "[data-select-all-attendance-days]" ? null : summary }, preventDefault() { this.prevented = true; }, stopPropagation() {} };
         await handler(event);
         assert.equal(event.prevented, true);
     };
@@ -1220,7 +1300,7 @@ test("bulk import uses saved data and keeps the dialog open on failure", async (
     assert.deepEqual(JSON.parse(JSON.stringify(context.saved[2])), {
         attendees: [
             { id: "existing", status: "registered", comment: "sparad" },
-            { id: "new-id", scout_id: null, name: "Ada", department: "Ledare", status: "uncertain", comment: "Hej", has_allergy: true, allergy_details: "Nötter", scope: "arrangement", agenda_id: "" }
+            { id: "new-id", scout_id: null, name: "Ada", department: "Ledare", status: "uncertain", comment: "Hej", has_allergy: true, allergy_details: "Nötter", attendance_dates: null, scope: "arrangement", agenda_id: "" }
         ],
         agenda_overrides: { activity: { excluded_ids: ["existing"] } }
     });

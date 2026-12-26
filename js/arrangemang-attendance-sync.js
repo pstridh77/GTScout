@@ -29,6 +29,13 @@
         const scope = person.scope === "agenda" ? "agenda" : "arrangement";
         const agendaId = scope === "agenda" ? String(person.agenda_id || "").trim() : "";
         if (!id || !name || (scope === "agenda" && !agendaId)) return null;
+        const attendanceDates = person.attendance_dates == null
+            ? null
+            : [...new Set((Array.isArray(person.attendance_dates) ? person.attendance_dates : [])
+                .filter(date => typeof date === "string"
+                    && /^\d{4}-\d{2}-\d{2}$/.test(date)
+                    && Number.isFinite(Date.parse(`${date}T00:00:00Z`))
+                    && new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) === date))].sort();
         return {
             id,
             scout_id: typeof person.scout_id === "string" && person.scout_id ? person.scout_id : null,
@@ -38,6 +45,7 @@
             comment: String(person.comment || "").trim().slice(0, 2000),
             has_allergy: person.has_allergy === true,
             allergy_details: person.has_allergy === true ? String(person.allergy_details || "").trim().slice(0, 500) : "",
+            attendance_dates: attendanceDates,
             scope,
             agenda_id: agendaId
         };

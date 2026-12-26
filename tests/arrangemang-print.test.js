@@ -98,14 +98,14 @@ test("attendance report separates planned totals, statuses and agenda deviations
     vm.runInContext(readScript("participants.js"), context);
     vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
     const arrangement = {
-        title: "Läger", start_date: "2027-01-22", location: "Skogen", departments: ["Spårare", "Ledare"],
+        title: "Läger", start_date: "2027-01-22", end_date: "2027-01-23", location: "Skogen", departments: ["Spårare", "Ledare"],
         participants: { departments: { "Spårare": { scouts: 4, leaders: 1, parents: 0 }, "Ledare": { leaders: null } }, officials: 1 },
         agenda: [
             { id: "same", title: "Samling", date: "2027-01-22" },
             { id: "changed", title: "Hajk", date: "2027-01-22", participants_override: { departments: { "Spårare": { scouts: 0 } } } }
         ]
     };
-    const ada = { id: "ada", name: "Ada <A>", department: "Spårare", status: "registered", comment: "Privat <text>" };
+    const ada = { id: "ada", name: "Ada <A>", department: "Spårare", status: "registered", comment: "Privat <text>", attendance_dates: ["2027-01-22"] };
     const bo = { id: "bo", name: "Bo", department: "Ledare", status: "uncertain", comment: "" };
     const declined = { id: "ce", name: "Ce", department: "Spårare", status: "declined", comment: "" };
     const guest = { id: "guest", name: "Gäst", department: "Gäst", status: "planned", comment: "Extra privat" };
@@ -116,6 +116,8 @@ test("attendance report separates planned totals, statuses and agenda deviations
     assert.match(html, /6 deltagare · preliminärt/);
     assert.match(html, /Anmäld: 1 · Planerad: 0 · Vet ej: 1 · Kan inte: 1/);
     assert.match(html, /Ada &lt;A&gt;/);
+    assert.match(html, /<th>Dagar<\/th>/);
+    assert.ok(html.includes(`<td>${context.formatDate("2027-01-22", { weekday: "short", day: "numeric", month: "short" })}</td>`));
     assert.match(html, /class="checkbox"/);
     assert.match(html, /2 deltagare · preliminärt/);
     assert.match(html, /Tillkommer: Gäst \(Planerad\)/);

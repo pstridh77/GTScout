@@ -189,6 +189,21 @@
         return [...new Set(people.map(person => person.department))].sort((a, b) => a.localeCompare(b, "sv"));
     }
 
+    function getPrintArrangementDates(arrangement) {
+        const start = /^\d{4}-\d{2}-\d{2}$/.test(arrangement.start_date || "")
+            ? new Date(`${arrangement.start_date}T12:00:00Z`)
+            : null;
+        const end = /^\d{4}-\d{2}-\d{2}$/.test(arrangement.end_date || "")
+            ? new Date(`${arrangement.end_date}T12:00:00Z`)
+            : start;
+        const dates = [];
+        if (!start || !end || start > end) return dates;
+        for (const date = new Date(start); date <= end; date.setUTCDate(date.getUTCDate() + 1)) {
+            dates.push(date.toISOString().slice(0, 10));
+        }
+        return dates;
+    }
+
     function renderAttendanceReport(arrangement, report, includeComments = false, filters = {}) {
         const departments = arrangement.departments || [];
         const participants = arrangement.participants || {};
@@ -202,6 +217,15 @@
         const countSection = `<section class="report-section"><h2>Planerat deltagarantal</h2><table class="report-table"><thead><tr><th>Avdelning</th><th>Scouter</th><th>Ledare</th><th>Föräldrar</th></tr></thead><tbody>${participantRows}<tr><th scope="row">Övriga funktionärer</th><td>–</td><td>${count(participants.officials)}</td><td>–</td></tr></tbody></table><p><strong>${escapeHtml(totalText)}</strong></p><p class="report-note">Planerat antal är separat från de namngivna anmälningarna.</p></section>`;
         const statuses = attendanceStatusLabels();
         const attendees = report?.attendees || [];
+        const arrangementDates = getPrintArrangementDates(arrangement);
+        const attendanceDates = person => {
+            if (!Array.isArray(person.attendance_dates)) return "Alla dagar";
+            const selectedDates = person.attendance_dates.filter(date => arrangementDates.includes(date));
+            if (selectedDates.length === arrangementDates.length) return "Alla dagar";
+            return selectedDates.length
+                ? selectedDates.map(date => formatDate(date, { weekday: "short", day: "numeric", month: "short" })).join(", ")
+                : "Inga dagar";
+        };
         const matchesFilter = person => (!filters.statuses || filters.statuses.has(person.status))
             && (!filters.groups || filters.groups.has(person.department));
         const comparePeople = (a, b) => a.department.localeCompare(b.department, "sv")
@@ -222,8 +246,8 @@
                     if (!groups.has(person.department)) groups.set(person.department, []);
                     groups.get(person.department).push(person);
                 });
-            const tables = [...groups].map(([group, people]) => `<h3>${escapeHtml(group)}</h3><table class="report-table"><thead><tr><th>Avprickning</th><th>Namn</th><th>Status</th>${includeComments ? "<th>Kommentar</th>" : ""}</tr></thead><tbody>${people.map(person =>
-                `<tr><td class="report-check"><span class="checkbox" aria-label="Ej avprickad"></span></td><td>${escapeHtml(person.name)}</td><td>${escapeHtml(statuses[person.status] || person.status)}</td>${includeComments ? `<td class="report-comment">${escapeHtml(person.comment || "")}</td>` : ""}</tr>`).join("")}</tbody></table>`).join("");
+            const tables = [...groups].map(([group, people]) => `<h3>${escapeHtml(group)}</h3><table class="report-table"><thead><tr><th>Avprickning</th><th>Namn</th><th>Status</th><th>Dagar</th>${includeComments ? "<th>Kommentar</th>" : ""}</tr></thead><tbody>${people.map(person =>
+                `<tr><td class="report-check"><span class="checkbox" aria-label="Ej avprickad"></span></td><td>${escapeHtml(person.name)}</td><td>${escapeHtml(statuses[person.status] || person.status)}</td><td>${escapeHtml(attendanceDates(person))}</td>${includeComments ? `<td class="report-comment">${escapeHtml(person.comment || "")}</td>` : ""}</tr>`).join("")}</tbody></table>`).join("");
             const selectionNote = filters.statuses || filters.groups
                 ? `<p class="report-note">Urval: ${escapeHtml(Object.entries(statuses).filter(([status]) => !filters.statuses || filters.statuses.has(status)).map(([, label]) => label).join(", ") || "inga statusar")} · ${escapeHtml((filters.groups ? [...filters.groups].sort((a, b) => a.localeCompare(b, "sv")) : attendanceReportGroups(report)).join(", ") || "inga grupper")}</p>` : "";
             const emptyMessage = attendees.length ? "Inga deltagare matchar urvalet." : "Inga namngivna deltagare.";

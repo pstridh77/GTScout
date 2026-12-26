@@ -541,18 +541,19 @@ body {
 .arrangement-attendance-content { display: grid; gap: 12px; padding: 8px 2px 0; }
 .arrangement-attendance-editor { display: grid; gap: 7px; min-width: 0; }
 .arrangement-attendance-list-scroll { container-type: inline-size; min-width: 0; max-width: 100%; overflow-x: auto; }
-.arrangement-attendance-list-content { min-width: 740px; }
+.arrangement-attendance-list-content { min-width: 850px; }
 .arrangement-attendance-list { min-width: 0; }
 .arrangement-attendance-empty, .arrangement-attendance-unavailable, .arrangement-attendance-error { margin: 0; color: #65767b; font-size: .82rem; }
 .arrangement-attendance-error { color: #8e2020; }
 .arrangement-attendance-readonly-list { margin: 0; padding: 0; list-style: none; }
 .arrangement-attendee-readonly { min-width: 0; padding: 8px 2px; }
 .arrangement-attendee-readonly + .arrangement-attendee-readonly, .arrangement-attendee-row + .arrangement-attendee-row { border-top: 1px solid #e2e8e8; }
-.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: minmax(125px, 1.1fr) minmax(100px, .7fr) minmax(90px, .7fr) minmax(180px, 2fr) minmax(170px, 1.5fr); gap: 12px; font-size: .84rem; line-height: 1.4; overflow-wrap: anywhere; }
+.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: minmax(125px, 1.1fr) minmax(100px, .7fr) minmax(90px, .7fr) minmax(120px, 1fr) minmax(180px, 2fr) minmax(170px, 1.5fr); gap: 12px; font-size: .84rem; line-height: 1.4; overflow-wrap: anywhere; }
 .arrangement-attendance-list-heading { padding: 0 2px 4px; color: #52636a; font-weight: 650; }
 .arrangement-attendee-fields > * { min-width: 0; overflow: hidden; font-size: inherit; white-space: nowrap; text-overflow: ellipsis; }
 .arrangement-attendee-fields > span { color: #52636a; }
 .arrangement-attendee-fields .arrangement-attendee-allergy { color: #8e2020; font-weight: 650; }
+.arrangement-attendee-date-preview { color: #52636a; }
 .arrangement-attendee-allergy strong { display: block; }
 .arrangement-attendee-row { min-width: 0; }
 .arrangement-attendee-row > summary, .arrangement-attendee-readonly-detail > summary { display: block; padding: 8px 2px; cursor: pointer; list-style: none; }
@@ -561,14 +562,35 @@ body {
 .arrangement-attendee-row > summary:focus-visible, .arrangement-attendee-readonly-detail > summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-attendee-row > summary strong::after, .arrangement-attendee-readonly-detail > summary strong::after { margin-left: 6px; color: #65767b; content: "\25BE"; }
 .arrangement-attendee-row[open] > summary .arrangement-attendee-fields > *, .arrangement-attendee-readonly-detail[open] > summary .arrangement-attendee-fields > * { overflow: visible; white-space: pre-wrap; text-overflow: clip; }
-.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(110px, .4fr) minmax(0, 1fr) minmax(0, 1fr) auto; align-items: start; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
-.arrangement-attendee-row-details > .arrangement-attendee-remove { align-self: end; }
-.arrangement-attendee-save-actions { display: flex; grid-column: 1 / -1; flex-wrap: wrap; gap: 8px; }
+.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(125px, 1.1fr) minmax(100px, .7fr) minmax(90px, .7fr) minmax(120px, 1fr) minmax(180px, 2fr) minmax(170px, 1.5fr); align-items: start; gap: 8px 12px; width: min(100%, 100cqi); padding: 0 2px 10px; }
+.arrangement-attendee-name-field { grid-column: 1; display: grid; align-content: start; min-width: 0; }
+.arrangement-attendee-name-field strong { min-width: 0; padding: 7px; overflow: hidden; border: 1px solid #c8d5d8; border-radius: 4px; color: #153c4a; font-size: .84rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.arrangement-attendee-row-details > .arrangement-attendee-group { grid-column: 2; }
+.arrangement-attendee-row-details > .arrangement-attendee-status { grid-column: 3; }
+.arrangement-attendee-row-details > .arrangement-attendance-date-picker { grid-column: 4; min-width: 0; padding: 7px 9px; border: 1px solid #d7e1eb; border-radius: 4px; }
+.arrangement-attendance-date-picker > summary { color: #52636a; font-size: .78rem; font-weight: 650; cursor: pointer; }
+.arrangement-attendance-date-picker[open] > summary { margin-bottom: 8px; }
+.arrangement-attendance-date-picker-content { display: grid; gap: 8px; }
+.arrangement-attendance-date-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.arrangement-attendance-date-picker .arrangement-attendance-date-options label { display: inline-flex; grid-template-columns: none; align-items: center; gap: 5px; font-weight: 400; }
+.arrangement-attendance-date-options input { width: auto; }
+.arrangement-attendance-date-picker-content > button { justify-self: start; padding: 4px 7px; font-size: .72rem; }
+.arrangement-attendee-row-details > .arrangement-attendee-comment { grid-column: 5; }
+.arrangement-attendee-row-details > .arrangement-attendee-allergy { grid-column: 6; }
+.arrangement-attendee-actions-row { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.arrangement-attendee-row-details > .arrangement-attendee-actions-row .arrangement-attendee-remove { width: auto; }
+.arrangement-attendee-save-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .arrangement-attendee-save-actions > button { padding: 6px 9px; border: 1px solid transparent; border-radius: 4px; font-size: .76rem; }
 .arrangement-attendee-row-status { grid-column: 1 / -1; margin: 0; }
 .arrangement-attendee-row-status:empty { display: none; }
 .arrangement-attendee-dirty { color: #a35b00; font-weight: 600; }
-@container (max-width: 650px) { .arrangement-attendee-row-details { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 650px) {
+    .arrangement-attendee-row-details { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .arrangement-attendee-row-details > .arrangement-attendee-status { grid-column: 1; }
+    .arrangement-attendee-row-details > .arrangement-attendance-date-picker { grid-column: 2; }
+    .arrangement-attendee-row-details > .arrangement-attendee-comment,
+    .arrangement-attendee-row-details > .arrangement-attendee-allergy { grid-column: 1 / -1; }
+}
 .arrangement-attendee-row-details label, .arrangement-attendance-add-fields label, .arrangement-attendance-search label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .75rem; font-weight: 650; }
 .arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-add-fields textarea, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
 .arrangement-meal-allergy { display: block; margin-top: 4px; color: #8e2020; font-weight: 650; overflow-wrap: anywhere; }
