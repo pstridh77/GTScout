@@ -17,7 +17,9 @@ const sharedRecipeIdFromUrl = recipeUrlParams.get("recipe");
 const shoppingArrangementId = recipeUrlParams.get("shopping");
 const isShoppingListView = Boolean(shoppingArrangementId);
 const isKitchenPacketView = isShoppingListView && recipeUrlParams.get("kitchen") === "1";
+const isKitchenPrintPreview = isKitchenPacketView && recipeUrlParams.get("printPreview") === "1" && window.parent !== window;
 let shoppingArrangement = null;
+let shoppingArrangements = [];
 let shoppingServings = null;
 let useUniformShoppingCount = false;
 const checkedShoppingItems = new Set();
@@ -27,6 +29,10 @@ if (isShoppingListView) {
     document.getElementById("kitchenView").classList.toggle("hidden", !isKitchenPacketView);
     if (isKitchenPacketView) {
         document.body.classList.add("kitchen-packet-view");
+        if (isKitchenPrintPreview) document.body.classList.add("kitchen-print-preview");
+        const pageStyle = document.createElement("style");
+        pageStyle.textContent = "@page { size: A4 portrait; }";
+        document.head.append(pageStyle);
         document.title = "Kökets recept - GTScout";
     } else {
         document.title = "Inköpslista - GTScout";
@@ -244,6 +250,77 @@ function getIngredientRows(recipe) {
     return recipe.ingredienser.map(parseLegacyIngredient).filter(row => row.namn);
 }
 
+function getMealAllergyState(arrangement, meal) {
+    if (Object.prototype.hasOwnProperty.call(arrangement || {}, "kitchen_allergies_by_meal")) {
+        return {
+            available: !arrangement.kitchen_allergies_unavailable,
+            loading: false,
+            message: arrangement.kitchen_allergies_unavailable || "",
+            attendees: arrangement.kitchen_allergies_by_meal?.[meal.id] || []
+        };
+    }
+    if (arrangement?.local_only) return { available: false, loading: false, message: "Deltagarlistan finns inte för lokala arrangemang.", attendees: [] };
+    if (arrangement?.archived_at) return { available: false, loading: false, message: "Arrangemanget är arkiverat och allergiuppgifterna har raderats.", attendees: [] };
+    const attendance = window.GTScoutArrangementAttendance;
+    if (!attendance) {
+        const failed = window.GTScoutArrangementAttendanceLoadError === true;
+        return {
+            available: false,
+            loading: !failed,
+            message: failed ? "Allergiuppgifterna kunde inte hämtas." : "",
+            attendees: []
+        };
+    }
+    if (!attendance?.canRead?.()) return { available: false, loading: false, message: "Logga in med kårtillhörighet för att kontrollera allergier.", attendees: [] };
+    if (attendance.isLoading?.()) return { available: false, loading: true, message: "", attendees: [] };
+    if (attendance.getError?.()) return { available: false, loading: false, message: attendance.getError(), attendees: [] };
+    if (typeof attendance.getEffectiveAttendees !== "function") {
+        return { available: false, loading: false, message: "Deltagarlistan kunde inte kontrolleras.", attendees: [] };
+    }
+    return {
+        available: true,
+        loading: false,
+        message: "",
+        attendees: attendance.getEffectiveAttendees(arrangement.id, meal.id).filter(person => person.has_allergy)
+    };
+}
+
+function renderMealAllergyPerson(person) {
+    return `<strong>${escapeRecipeHtml(person.name)}</strong> (${escapeRecipeHtml(person.department)}): ${escapeRecipeHtml(person.allergy_details || "Allergi ej specificerad")}`;
+}
+
+function renderMealAllergyPeople(attendees) {
+    return attendees.map(person => `<li>${renderMealAllergyPerson(person)}</li>`).join("");
+}
+
+function renderShoppingAllergyNotice(data) {
+    if (data.loading) return "<strong>Hämtar allergiuppgifter...</strong>";
+    if (data.unavailableMessage) {
+        return `<strong>Allergiuppgifter kunde inte kontrolleras.</strong> ${escapeRecipeHtml(data.unavailableMessage)}`;
+    }
+    const warnings = data.states.flatMap((state, index) => state.attendees.map(person => ({
+        meal: data.meals[index],
+        person
+    })));
+    if (!warnings.length) return "";
+    return `<strong>MATALLERGI – kontrollera innehåll och risk för spår innan servering.</strong><ul>${warnings.map(({ meal, person }) =>
+        `<li>${escapeRecipeHtml(formatKitchenDate(meal.date))} · ${escapeRecipeHtml(meal.meal_type || meal.title || "Måltid")}: ${renderMealAllergyPerson(person)}</li>`
+    ).join("")}</ul>`;
+}
+
+function getShoppingAllergyData(arrangement) {
+    const meals = (arrangement?.agenda || []).filter(entry => entry.kind === "meal")
+        .sort((left, right) => String(left.date || "").localeCompare(String(right.date || "")) || String(left.time || "").localeCompare(String(right.time || "")));
+    const states = meals.map(meal => getMealAllergyState(arrangement, meal));
+    const unavailable = states.find(state => !state.available && !state.loading);
+    return {
+        meals,
+        states,
+        loading: states.some(state => state.loading),
+        unavailableMessage: unavailable?.message || ""
+    };
+}
+
 function buildArrangementShoppingList(arrangement, catalog, targetServings, uniformCount = false) {
     const ingredients = new Map();
     const warnings = [];
@@ -312,7 +389,10 @@ function renderShoppingIngredientGrid(list, expanded) {
     const headers = expanded ? list.meals.map(meal => {
         const parsedDate = new Date(`${meal.date}T12:00:00`);
         const day = Number.isNaN(parsedDate.getTime()) ? "" : parsedDate.toLocaleDateString("sv-SE", { weekday: "long" });
-        return `<th class="shopping-meal-cell" scope="col"><span>${escapeRecipeHtml(day)}</span><strong>${escapeRecipeHtml(meal.name)}</strong><small>${escapeRecipeHtml(meal.recipes.join(", "))}</small>${meal.servings !== null ? `<small>${meal.servings} deltagare</small>` : ""}</th>`;
+        const allergyWarning = meal.allergies?.length
+            ? `<small class="shopping-meal-allergy-warning">MATALLERGI · ${meal.allergies.map(person => `${escapeRecipeHtml(person.name)}: ${escapeRecipeHtml(person.allergy_details || "Ej specificerad")}`).join("; ")}</small>`
+            : "";
+        return `<th class="shopping-meal-cell" scope="col"><span>${escapeRecipeHtml(day)}</span><strong>${escapeRecipeHtml(meal.name)}</strong><small>${escapeRecipeHtml(meal.recipes.join(", "))}</small>${meal.servings !== null ? `<small>${meal.servings} deltagare</small>` : ""}${allergyWarning}</th>`;
     }).join("") : "";
     const columns = expanded ? list.meals.map(() => '<col class="shopping-meal-col">').join("") : "";
     const rows = list.ingredients.map(ingredient => {
@@ -333,6 +413,8 @@ function renderShoppingList() {
         checkedShoppingItems.clear();
         document.getElementById("shoppingWarningItems").replaceChildren();
         document.getElementById("shoppingWarnings").classList.add("hidden");
+        document.getElementById("shoppingAllergyWarnings").classList.add("hidden");
+        document.getElementById("shoppingAllergyWarnings").innerHTML = "";
         document.getElementById("shoppingCountNotice").classList.add("hidden");
         document.getElementById("shoppingEmpty").classList.add("hidden");
         document.getElementById("shoppingServings").value = "";
@@ -345,6 +427,14 @@ function renderShoppingList() {
         return;
     }
     const list = buildArrangementShoppingList(shoppingArrangement, recipes, shoppingServings, useUniformShoppingCount);
+    const allergyData = getShoppingAllergyData(shoppingArrangement);
+    list.meals.forEach((meal, index) => {
+        meal.allergies = allergyData.states[index]?.available ? allergyData.states[index].attendees : [];
+    });
+    const allergyNotice = document.getElementById("shoppingAllergyWarnings");
+    allergyNotice.innerHTML = renderShoppingAllergyNotice({ ...allergyData, meals: allergyData.meals });
+    allergyNotice.classList.toggle("hidden", !allergyNotice.innerHTML);
+    document.getElementById("printShoppingBtn").disabled = allergyData.loading;
     if (window.GTScoutCookbook.getSyncState().error) list.warnings.unshift("Recept kunde inte hämtas. Listan använder tillgängliga lokala recept.");
     status.textContent = `${shoppingArrangement.title} · ${list.mealCount} måltider${shoppingServings ? ` · ${shoppingServings} deltagare` : ""}`;
     document.getElementById("shoppingServings").value = shoppingServings || "";
@@ -363,7 +453,6 @@ function renderShoppingList() {
     document.getElementById("shoppingWarnings").classList.toggle("hidden", list.warnings.length === 0);
     document.getElementById("shoppingWarningsTitle").textContent = `Kontrollera underlaget (${list.warnings.length})`;
     document.getElementById("shoppingWarningItems").innerHTML = list.warnings.map(warning => `<li>${escapeRecipeHtml(warning)}</li>`).join("");
-    document.getElementById("printShoppingBtn").disabled = false;
 }
 
 function formatKitchenDate(value) {
@@ -375,21 +464,34 @@ function renderKitchenPacket() {
     if (!isKitchenPacketView) return;
     const status = document.getElementById("kitchenStatus");
     const pages = document.getElementById("kitchenRecipePages");
-    if (!shoppingArrangement) {
+    const setReady = ready => {
+        document.getElementById("printKitchenBtn").disabled = !ready;
+        if (isKitchenPrintPreview) window.parent.postMessage({ type: "gtscout-kitchen-print-state", ready }, window.location.origin === "null" ? "*" : window.location.origin);
+    };
+    if (!shoppingArrangement || window.GTScoutAuth?.getState().loading) {
+        setReady(false);
         status.textContent = window.GTScoutAuth?.getState().loading ? "Kontrollerar inloggning..." : "Arrangemanget hämtas eller är inte tillgängligt.";
         pages.replaceChildren();
         return;
     }
     const syncState = window.GTScoutCookbook.getSyncState();
     if (syncState.loading) {
+        setReady(false);
         status.textContent = "Hämtar recept...";
         pages.replaceChildren();
         return;
     }
     const meals = (shoppingArrangement.agenda || []).filter(entry => entry.kind === "meal")
         .sort((left, right) => String(left.date || "").localeCompare(String(right.date || "")) || String(left.time || "").localeCompare(String(right.time || "")));
+    const allergyData = getShoppingAllergyData(shoppingArrangement);
+    if (allergyData.loading) {
+        setReady(false);
+        status.textContent = "Hämtar allergiuppgifter...";
+        pages.replaceChildren();
+        return;
+    }
     status.textContent = `${shoppingArrangement.title} · ${meals.length} måltider`;
-    const cards = meals.map(meal => {
+    const cards = meals.map((meal, index) => {
         const effective = window.GTScoutParticipants.resolve(shoppingArrangement, meal.date, meal);
         const servingCount = effective.totals.hasCounts ? effective.totals.total : null;
         const recipeIds = Array.isArray(meal.recipe_ids)
@@ -406,10 +508,18 @@ function renderKitchenPacket() {
             }).join("");
             return `<article class="kitchen-recipe-card"><div class="kitchen-recipe-heading"><h3>${escapeRecipeHtml(recipe.namn)}</h3><strong>${servings} portioner${preliminary ? " · preliminärt antal" : ""}</strong></div>${preliminary ? `<p class="kitchen-warning">Portionsantalet är preliminärt.</p>` : ""}${recipe.beskrivning ? `<p>${escapeRecipeHtml(recipe.beskrivning)}</p>` : ""}<div class="kitchen-recipe-content"><section><h4>Ingredienser</h4>${ingredients ? `<ul>${ingredients}</ul>` : `<p>Ingredienser saknas.</p>`}</section><section><h4>Gör så här</h4><p class="kitchen-instructions">${escapeRecipeHtml(recipe.instruktioner || "Instruktioner saknas.").replace(/\n/g, "<br>")}</p></section></div></article>`;
         }).join("") : `<p class="kitchen-warning">Inget recept är kopplat till den här måltiden.</p>`;
-        return `<section class="kitchen-meal-page"><header><p>${escapeRecipeHtml(formatKitchenDate(meal.date))}${meal.time ? ` · ${escapeRecipeHtml(meal.time)}` : ""}</p><h2>${escapeRecipeHtml(meal.meal_type || meal.title || "Måltid")}</h2></header>${recipeCards}</section>`;
+        const allergyState = allergyData.states[index];
+        const allergyNotice = allergyState?.available && allergyState.attendees.length
+            ? `<aside class="kitchen-allergy-warning"><strong>MATALLERGI – kontrollera innehåll och risk för spår innan servering</strong><ul>${renderMealAllergyPeople(allergyState.attendees)}</ul></aside>`
+            : "";
+        return `<section class="kitchen-meal-page"><header><p>${escapeRecipeHtml(formatKitchenDate(meal.date))}${meal.time ? ` · ${escapeRecipeHtml(meal.time)}` : ""}</p><h2>${escapeRecipeHtml(meal.meal_type || meal.title || "Måltid")}</h2></header>${allergyNotice}${recipeCards}</section>`;
     });
+    if (allergyData.unavailableMessage) {
+        cards.unshift(`<p class="kitchen-warning kitchen-allergy-warning"><strong>Allergiuppgifter kunde inte kontrolleras.</strong> ${escapeRecipeHtml(allergyData.unavailableMessage)}</p>`);
+    }
     if (syncState.error) cards.unshift(`<p class="kitchen-warning">Recept kunde inte hämtas från databasen. Tillgängliga lokala recept visas.</p>`);
     pages.innerHTML = cards.length ? cards.join("") : `<p>Inga måltider är planerade.</p>`;
+    setReady(true);
 }
 
 function renderIngredientEditor(rows) {
@@ -634,7 +744,9 @@ recipeGrid.addEventListener("click", event => {
 });
 collapseAllRecipeButtons.forEach(button => button.addEventListener("click", toggleAllRecipeGroups));
 document.getElementById("printShoppingBtn").addEventListener("click", () => window.print());
-document.getElementById("printKitchenBtn").addEventListener("click", () => window.print());
+document.getElementById("printKitchenBtn").addEventListener("click", () => {
+    if (shoppingArrangement) window.GTScoutArrangementPrint.openDocument(shoppingArrangement, "kitchen");
+});
 document.getElementById("shoppingBreakdown").addEventListener("change", renderShoppingList);
 document.getElementById("shoppingServings").addEventListener("change", event => {
     if (!event.target.reportValidity()) return;
@@ -656,14 +768,43 @@ document.getElementById("shoppingIngredients").addEventListener("change", event 
     if (event.target.checked) checkedShoppingItems.add(key);
     else checkedShoppingItems.delete(key);
 });
-if (isShoppingListView) {
+if (isKitchenPrintPreview) {
+    window.addEventListener("message", event => {
+        if (event.source !== window.parent || event.origin !== window.location.origin || event.data?.type !== "gtscout-kitchen-print-arrangement") return;
+        if (event.data.arrangement?.id !== shoppingArrangementId) return;
+        shoppingArrangement = event.data.arrangement;
+        renderKitchenPacket();
+    });
+} else if (isShoppingListView) {
     const script = document.createElement("script");
-    script.src = "js/arrangemang-sync.js";
-    script.onload = () => window.GTScoutArrangements.init({ onChange(items) {
-        shoppingArrangement = items.find(item => item.id === shoppingArrangementId) || null;
-        if (isKitchenPacketView) renderKitchenPacket();
-        else renderShoppingList();
-    } });
+    script.src = "js/arrangemang-sync.js?v=agenda-participants-1";
+    script.onload = () => {
+        window.GTScoutArrangements.init({ onChange(items) {
+            shoppingArrangements = items;
+            shoppingArrangement = items.find(item => item.id === shoppingArrangementId) || null;
+            window.GTScoutArrangementAttendance?.setArrangements(items);
+            if (isKitchenPacketView) renderKitchenPacket();
+            else renderShoppingList();
+        } });
+        const attendanceScript = document.createElement("script");
+        attendanceScript.src = "js/arrangemang-attendance-sync.js?v=meal-allergy-1";
+        attendanceScript.onload = () => {
+            window.GTScoutArrangementAttendanceLoadError = false;
+            window.GTScoutArrangementAttendance.init({
+                onChange() {
+                    if (isKitchenPacketView) renderKitchenPacket();
+                    else renderShoppingList();
+                }
+            });
+            window.GTScoutArrangementAttendance.setArrangements(shoppingArrangements);
+        };
+        attendanceScript.onerror = () => {
+            window.GTScoutArrangementAttendanceLoadError = true;
+            if (isKitchenPacketView) renderKitchenPacket();
+            else renderShoppingList();
+        };
+        document.body.append(attendanceScript);
+    };
     script.onerror = () => { document.getElementById(isKitchenPacketView ? "kitchenStatus" : "shoppingStatus").textContent = "Kunde inte hämta arrangemanget."; };
     document.body.append(script);
 }

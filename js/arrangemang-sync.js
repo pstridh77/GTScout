@@ -16,6 +16,7 @@
     const karId = () => auth()?.getState?.().karId || null;
     const canRead = () => Boolean(client() && auth()?.isSignedIn?.() && karId());
     const canWrite = () => Boolean(canRead() && auth()?.isLeader?.());
+    const canArchive = () => Boolean(canRead() && auth()?.isAdmin?.());
 
     function normalizeParticipantCount(value) {
         if (value === null || value === undefined || value === "" || typeof value === "boolean") return null;
@@ -58,7 +59,7 @@
                 time: String(entry.time || ""),
                 end_time: String(entry.end_time || ""),
                 kind,
-                participants_override: kind === "meal" ? window.GTScoutParticipants.normalizeOverride(entry.participants_override, departments) : null,
+                participants_override: window.GTScoutParticipants.normalizeOverride(entry.participants_override, departments),
                 leaders_only: kind !== "meal" && Boolean(entry.leaders_only),
                 meal_type: kind === "meal" ? String(entry.meal_type || "") : "",
                 source_type: ["recipe", "activity"].includes(entry.source_type) ? entry.source_type : "",
@@ -160,6 +161,7 @@
             experience: String(item.experience || item.after_notes || "").trim(),
             created_by: item.created_by || null,
             share_token: item.share_token || null,
+            archived_at: item.archived_at || null,
             local_only: Boolean(item.local_only),
             updated_at: String(item.updated_at || new Date().toISOString())
         };
@@ -230,8 +232,9 @@
             if (error) throw error;
             const remote = (data || []).map(row => normalize({ ...row.data, id: row.id, created_by: row.created_by, updated_at: row.updated_at, share_token: row.share_token || row.data?.share_token, local_only: false })).filter(Boolean);
             const remoteIds = new Set(remote.map(item => item.id));
+            const archivedRemoteIds = new Set(remote.filter(item => item.archived_at).map(item => item.id));
             const pendingById = new Map(local.filter(item => item.local_only).map(item => [item.id, item]));
-            arrangements = remote.map(item => pendingById.get(item.id) || item);
+            arrangements = remote.map(item => item.archived_at ? item : pendingById.get(item.id) || item);
             arrangements.push(...local.filter(item => item.local_only && !remoteIds.has(item.id)));
             if (canWrite()) {
                 const newLocal = [...pendingById.values()].filter(item => !remoteIds.has(item.id));
@@ -254,6 +257,7 @@
                     writeLocal();
                 } else {
                     for (const pending of [...pendingById.values()]) {
+                        if (archivedRemoteIds.has(pending.id)) continue;
                         if (action !== "upload" && !remoteIds.has(pending.id)) continue;
                         await save(pending);
                         if (revision !== loadRevision || !canRead()) return getAll();
@@ -283,8 +287,9 @@
             const { data, error } = await client().rpc("get_shared_arrangement", { requested_token: sharedToken });
             if (error) throw error;
             const row = Array.isArray(data) ? data[0] : data;
-            const item = row?.data && typeof row.data === "object"
-                ? normalize({ ...row.data, id: row.id, share_token: null, local_only: false, read_only: true })
+            const sharedData = row?.data && typeof row.data === "object" ? sanitizeSharedData(row.data) : null;
+            const item = sharedData
+                ? normalize({ ...sharedData, id: row.id, share_token: null, local_only: false, read_only: true })
                 : null;
             if (!item) throw new Error("Arrangemanget kunde inte hittas.");
             arrangements = [item];
@@ -296,8 +301,25 @@
         }
     }
 
+    function sanitizeSharedData(data) {
+        const privateKeys = ["participants", "participant_days", "participants_override", "attendees", "attendance", "attendee_comments", "attendee_ids"];
+        const sanitized = { ...data };
+        privateKeys.forEach(key => { delete sanitized[key]; });
+        if (Array.isArray(data.agenda)) {
+            sanitized.agenda = data.agenda.map(entry => {
+                if (!entry || typeof entry !== "object" || Array.isArray(entry)) return entry;
+                const publicEntry = { ...entry };
+                privateKeys.forEach(key => { delete publicEntry[key]; });
+                return publicEntry;
+            });
+        }
+        return sanitized;
+    }
+
     async function save(input) {
         const revision = loadRevision;
+        const existing = arrangements.find(item => item.id === input?.id);
+        if (existing?.archived_at) throw new Error("Arkiverade arrangemang kan inte ändras.");
         const item = normalize({ ...input, updated_at: new Date().toISOString() });
         if (!item) throw new Error("Kontrollera titel och datumintervall.");
         item.created_by = item.created_by || auth()?.getUser?.()?.id || null;
@@ -341,6 +363,9 @@
 
     async function remove(id) {
         const existing = arrangements.find(item => item.id === id);
+        if (existing?.archived_at) {
+            throw new Error("Arkiverade arrangemang kan bara raderas permanent av en kåradministratör.");
+        }
         arrangements = arrangements.filter(item => item.id !== id);
         writeLocal();
         if (!existing || existing.local_only || !canWrite()) return { localOnly: true };
@@ -357,6 +382,89 @@
             throw error;
         }
         return { localOnly: false };
+    }
+
+    async function deleteArchived(id) {
+        const existing = arrangements.find(item => item.id === id);
+        if (!existing?.archived_at || existing.local_only) {
+            throw new Error("Endast sparade, arkiverade arrangemang kan raderas permanent.");
+        }
+        if (!canArchive()) throw new Error("Endast en kåradministratör kan radera arkiverade arrangemang.");
+
+        const expectedKarId = karId();
+        const expectedUserId = auth()?.getUser?.()?.id || null;
+        const expectedRevision = loadRevision;
+        const guard = () => canArchive()
+            && karId() === expectedKarId
+            && (auth()?.getUser?.()?.id || null) === expectedUserId
+            && loadRevision === expectedRevision;
+        let result;
+        await window.GTScoutSyncRetry.withRetry(async () => {
+            const { data, error } = await client().rpc("delete_archived_arrangement", {
+                requested_arrangement_id: id
+            });
+            if (error) throw error;
+            result = Array.isArray(data) ? data[0] : data;
+            if (!result?.deleted || result.id !== id) {
+                throw new Error("Databasen bekräftade inte att arrangemanget har raderats.");
+            }
+        }, guard);
+        if (!guard()) {
+            throw new Error("Arrangemanget raderades, men inloggning eller kår ändrades innan vyn kunde uppdateras.");
+        }
+
+        const index = arrangements.findIndex(item => item.id === id);
+        if (index < 0 || !arrangements[index].archived_at) {
+            throw new Error("Arrangemanget finns inte längre i den aktuella vyn.");
+        }
+        arrangements.splice(index, 1);
+        writeLocal();
+        return { localOnly: false };
+    }
+
+    async function archive(id) {
+        const existing = arrangements.find(item => item.id === id);
+        if (!existing || existing.local_only) throw new Error("Endast sparade arrangemang kan arkiveras.");
+        if (!canArchive()) throw new Error("Endast en kåradministratör kan arkivera arrangemang.");
+        if (existing.archived_at) return { item: existing, localOnly: false };
+
+        const expectedKarId = karId();
+        const expectedUserId = auth()?.getUser?.()?.id || null;
+        const expectedRevision = loadRevision;
+        const guard = () => canArchive()
+            && karId() === expectedKarId
+            && (auth()?.getUser?.()?.id || null) === expectedUserId
+            && loadRevision === expectedRevision;
+        let result;
+        await window.GTScoutSyncRetry.withRetry(async () => {
+            const { data, error } = await client().rpc("archive_arrangement", {
+                requested_arrangement_id: id
+            });
+            if (error) throw error;
+            result = Array.isArray(data) ? data[0] : data;
+            if (!result?.data || !result.archived_at) {
+                throw new Error("Databasen returnerade ingen arkiverad version av arrangemanget.");
+            }
+        }, guard);
+        if (!guard()) {
+            throw new Error("Arrangemanget arkiverades, men inloggning eller kår ändrades innan vyn kunde uppdateras.");
+        }
+
+        const archived = normalize({
+            ...result.data,
+            id: result.id,
+            created_by: result.created_by,
+            updated_at: result.updated_at,
+            share_token: null,
+            archived_at: result.archived_at,
+            local_only: false
+        });
+        if (!archived) throw new Error("Det arkiverade arrangemanget kunde inte läsas in.");
+        const index = arrangements.findIndex(item => item.id === id);
+        if (index < 0) throw new Error("Arrangemanget finns inte längre i den aktuella vyn.");
+        arrangements[index] = archived;
+        writeLocal();
+        return { item: archived, localOnly: false };
     }
 
     function onAuthChange() {
@@ -410,8 +518,11 @@
         getSyncState: () => ({ loading, error: loadError }),
         canRead,
         canWrite,
+        canArchive,
         reload,
         save,
-        remove
+        remove,
+        deleteArchived,
+        archive
     };
 })();

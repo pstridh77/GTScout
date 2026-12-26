@@ -241,7 +241,9 @@ test("shared arrangements preserve ordered campfire selections", async () => {
         assert.equal(args.requested_token, "example");
         return { data: [{ id: "shared", data: {
             title: "Läger", start_date: "2026-10-09", departments: ["Spårare"],
-            agenda: [{ id: "fire", date: "2026-10-09", kind: "campfire", title: "Lägerbål", campfire_items: items }]
+            participants: { departments: { "Spårare": { scouts: 12, leaders: 2, parents: 0 } } },
+            participant_days: { "2026-10-09": { departments: { "Spårare": { scouts: 8 } } } },
+            agenda: [{ id: "fire", date: "2026-10-09", kind: "campfire", title: "Lägerbål", campfire_items: items, participants_override: { departments: { "Spårare": { scouts: 5 } } } }]
         } }] };
     };
     page.load("arrangemang-sync.js");
@@ -250,6 +252,9 @@ test("shared arrangements preserve ordered campfire selections", async () => {
     const shared = page.window.GTScoutArrangements.getAll()[0];
     assert.equal(shared.agenda[0].kind, "campfire");
     assert.deepEqual(JSON.parse(JSON.stringify(shared.agenda[0].campfire_items)), items);
+    assert.equal(shared.participants.departments["Spårare"].scouts, null);
+    assert.deepEqual(JSON.parse(JSON.stringify(shared.participant_days)), {});
+    assert.equal(shared.agenda[0].participants_override, null);
 });
 
 for (const signedIn of [false, true]) {
@@ -810,7 +815,12 @@ test("arrangement participant section hides unknown counts only in read mode", (
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getParticipantTotals(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
-    const context = vm.createContext({ escapeArrangementHtml: value => String(value ?? "") });
+    const context = vm.createContext({
+        escapeArrangementHtml: value => String(value ?? ""),
+        expandedParticipantOverviewIds: new Set(),
+        isSharedArrangementView: false,
+        window: {}
+    });
     loadParticipantHelpers(context);
     vm.runInContext(source.slice(start, end), context);
     const item = { id: "participants-test", title: "Test", departments: ["Spårare"] };
@@ -865,7 +875,8 @@ test("arrangement meals link each recipe to the combined participant count", () 
     const recipeNames = source.slice(source.indexOf("function getMealRecipeName("), source.indexOf("function renderMealRecipeAliasFields("));
     const render = source.slice(source.indexOf("function getArrangementRecipeUrl("), source.indexOf("function showReadonlyAgendaEntryDetail("));
     const context = vm.createContext({
-        URLSearchParams, window: { location: { search: "" } }, recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
+        URLSearchParams, isSharedArrangementView: false,
+        window: { location: { search: "" }, GTScoutArrangementAttendance: { canRead: () => false } }, recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
         collapsedArrangementMeals: new Set(), getMealRecipeIds: entry => entry.recipe_ids || [],
         formatArrangementDate: date => date, escapeArrangementHtml: value => String(value ?? "")
     });
@@ -956,10 +967,12 @@ test("recipe ingredients scale to arrangement counts including groups smaller th
 test("kitchen recipe packets scale repeated recipes to each meal's participant count", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "kokbok.js"), "utf8");
     const start = source.indexOf("function parseAmount(");
+    const allergyStart = source.indexOf("function getMealAllergyState(", start);
     const end = source.indexOf("function renderIngredientEditor(", start);
     const elements = {
         kitchenStatus: { textContent: "" },
-        kitchenRecipePages: { innerHTML: "", replaceChildren() { this.innerHTML = ""; } }
+        kitchenRecipePages: { innerHTML: "", replaceChildren() { this.innerHTML = ""; } },
+        printKitchenBtn: { disabled: true }
     };
     const recipe = {
         id: "porridge", namn: "Havregröt", portioner: 4,
@@ -969,6 +982,7 @@ test("kitchen recipe packets scale repeated recipes to each meal's participant c
     const context = vm.createContext({
         RECIPE_SCALE_OPTIONS: [4, 10, 25, 50, 100],
         isKitchenPacketView: true,
+        isKitchenPrintPreview: false,
         recipes: [recipe],
         shoppingArrangement: {
             title: "Hösthajk",
@@ -979,12 +993,20 @@ test("kitchen recipe packets scale repeated recipes to each meal's participant c
                 { kind: "meal", date: "2026-10-10", time: "18:00", title: "Kvällsmål", recipe_ids: ["porridge"], participants_override: { departments: { "Spårare": { scouts: 2, leaders: 0, parents: 0 } }, officials: 0 } }
             ]
         },
-        window: { GTScoutCookbook: { getSyncState: () => ({ loading: false, error: false }) } },
+        window: {
+            GTScoutCookbook: { getSyncState: () => ({ loading: false, error: false }) },
+            GTScoutArrangementAttendance: {
+                canRead: () => true,
+                isLoading: () => false,
+                getError: () => "",
+                getEffectiveAttendees: () => []
+            }
+        },
         document: { getElementById(id) { return elements[id]; } }
     });
     loadParticipantHelpers(context);
     context.escapeRecipeHtml = value => String(value ?? "");
-    vm.runInContext(source.slice(start, end), context);
+    vm.runInContext(`${source.slice(start, allergyStart)}\n${source.slice(allergyStart, end)}`, context);
     context.renderKitchenPacket();
     const html = elements.kitchenRecipePages.innerHTML;
     assert.match(html, /Frukost/);
@@ -1098,12 +1120,176 @@ test("participant overrides inherit by field from arrangement to day to meal and
     assert.equal(resolve(reopened.window.GTScoutArrangements.getAll()[0], "2026-10-10").totals.total, 45);
 });
 
+for (const signedIn of [false, true]) {
+    test(`all agenda kinds retain participant overrides ${signedIn ? "in database writes" : "locally"} and after reload`, async () => {
+        const backend = createBackend(signedIn ? leaderSession : null);
+        const page = createPage(backend);
+        await page.auth.init();
+        await page.runTimers();
+        page.load("arrangemang-sync.js");
+        const item = {
+            id: "agenda-counts", title: "Läger", start_date: "2026-10-10",
+            departments: ["Spårare", "Rover"],
+            participants: { departments: { "Spårare": { scouts: 12, leaders: 2, parents: 0 }, Rover: { scouts: 5, leaders: 1, parents: 0 } }, officials: 1 },
+            participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 8 } } } },
+            agenda: ["activity", "program", "campfire", "meal"].map((kind, index) => ({
+                id: kind, kind, date: "2026-10-10", title: kind,
+                shared: false, departments: ["Spårare"],
+                participants_override: { departments: { "Spårare": { scouts: index === 0 ? 0 : 3 } } }
+            }))
+        };
+        await page.window.GTScoutArrangements.save(item);
+        const saved = page.window.GTScoutArrangements.getAll()[0];
+        const resolve = page.window.GTScoutParticipants.resolve;
+        assert.deepEqual(saved.agenda.map(entry => resolve(saved, entry.date, entry).totals.total), [9, 12, 12, 12]);
+        assert.deepEqual(saved.agenda.map(entry => resolve(saved, entry.date, entry).source), ["entry", "entry", "entry", "meal"]);
+        if (signedIn) {
+            const write = backend.requests.find(request => request.table === "arrangemang" && request.operation === "upsert");
+            assert.equal(write.rows.data.agenda[0].participants_override.departments["Spårare"].scouts, 0);
+        }
+        saved.agenda[0].participants_override.departments["Spårare"].scouts = 99;
+        assert.equal(page.window.GTScoutArrangements.getAll()[0].agenda[0].participants_override.departments["Spårare"].scouts, 0);
+        const reopened = createPage(createBackend(null), page.storage);
+        reopened.load("arrangemang-sync.js");
+        reopened.window.GTScoutArrangements.init({ onChange() {} });
+        const restored = reopened.window.GTScoutArrangements.getAll()[0];
+        assert.deepEqual(Array.from(restored.agenda, entry => entry.participants_override.departments["Spårare"].scouts), [0, 3, 3, 3]);
+        restored.agenda[0].participants_override = null;
+        assert.equal(resolve(restored, "2026-10-10", restored.agenda[0]).totals.total, 17);
+    });
+}
+
+test("agenda participant editor keeps inherited counts compact and supports overrides for every kind", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const context = vm.createContext({
+        escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character])
+    });
+    loadParticipantHelpers(context);
+    vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function readParticipantInputs(")), context);
+    vm.runInContext(source.slice(source.indexOf("function renderAgendaParticipantEditor("), source.indexOf("function updateAgendaParticipantEditor(")), context);
+    const arrangement = {
+        departments: ["Spårare", "Rover"],
+        participants: { departments: { "Spårare": { scouts: 10, leaders: 2, parents: 0 }, Rover: { scouts: 5, leaders: 1, parents: 0 } }, officials: 0 },
+        participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 6 } } } }
+    };
+    const inheritedHtml = context.renderAgendaParticipantEditor(arrangement, { kind: "program", date: "2026-10-10" });
+    assert.match(inheritedHtml, /14 deltagare · Dagens antal/);
+    assert.match(inheritedHtml, /Anpassa antal/);
+    assert.match(inheritedHtml, /value="day" checked/);
+    assert.match(inheritedHtml, /class="agenda-participant-fields hidden"[^>]*data-agenda-participant-fields/);
+    assert.match(inheritedHtml, /agenda-participants-reset hidden[^>]*data-reset-agenda-participants/);
+
+    for (const kind of ["meal", "activity", "program", "campfire"]) {
+        const entry = { kind, date: "2026-10-10", shared: false, departments: ["Spårare"], participants_override: { departments: { "Spårare": { scouts: 0 } } } };
+        const html = context.renderAgendaParticipantEditor(arrangement, entry);
+        assert.match(html, /Redigera antal/);
+        assert.match(html, /8 deltagare · Eget antal/);
+        assert.match(html, /8 deltagare/);
+        assert.match(html, /name="agendaParticipantMode" value="own" checked/);
+        assert.match(html, /class="agenda-participant-fields hidden"[^>]*data-agenda-participant-fields/);
+        assert.match(html, /value="0" placeholder="6"/);
+        assert.match(html, /data-reset-agenda-participants>Återställ till dagens antal/);
+        if (kind !== "meal") assert.match(html, /Tomma fält använder dagens antal/);
+    }
+});
+
+test("the arrangement editor preserves existing participant overrides for every agenda kind", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const kinds = ["activity", "program", "campfire", "meal"];
+    const counts = { departments: { "Spårare": { scouts: 0 } } };
+    const rows = kinds.map(kind => ({
+        dataset: { agendaId: kind },
+        querySelector(selector) {
+            if (selector === '[data-agenda-field="kind"]') return { value: kind };
+            if (selector === '[data-agenda-field="title"]') return { value: kind };
+            return null;
+        },
+        querySelectorAll: () => []
+    }));
+    const context = vm.createContext({
+        arrangementAgendaList: { querySelectorAll: () => rows },
+        draftAgenda: kinds.map(kind => ({ id: kind, participants_override: counts })),
+        getSelectedArrangementDepartments: () => ["Spårare"],
+        readCampfireItems: () => [],
+        readMealRecipeAliases: () => ({}),
+        parseAgendaMaterials: () => []
+    });
+    vm.runInContext(source.slice(source.indexOf("function readAgendaFromDom("), source.indexOf("function syncDraftAgenda(")), context);
+    for (const entry of context.readAgendaFromDom()) assert.equal(entry.participants_override, counts);
+});
+
+test("read-only agenda details show only differing participant counts without source labels", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const body = {};
+    const context = vm.createContext({
+        document: { getElementById: id => id === "agendaEntryDetailBody" ? body : { focus() {} } },
+        agendaEntryDetailModal: { classList: { remove() {} } },
+        isSharedArrangementView: false,
+        window: { GTScoutArrangementAttendance: { canRead: () => false } },
+        activities: [{ id: "a", namn: "Hajk" }], recipes: [], departments: ["Spårare"],
+        formatArrangementDate: value => value,
+        escapeArrangementHtml: value => String(value ?? ""),
+        getMealRecipeIds: () => [],
+        getMealRecipeName: () => "",
+        campfireSongs: [], campfireCatalogState: "loaded"
+    });
+    loadParticipantHelpers(context);
+    vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function renderParticipantTable(")), context);
+    vm.runInContext(source.slice(source.indexOf("function getAgendaAttendanceData("), source.indexOf("function renderArrangements(")), context);
+    const arrangement = { departments: ["Spårare"], participants: { departments: { "Spårare": { scouts: 5, leaders: 0, parents: 0 } }, officials: 0 } };
+    const entry = { kind: "activity", source_id: "a", title: "Hajk", date: "2026-10-10", participants_override: { departments: { "Spårare": { scouts: 0 } } } };
+    context.showReadonlyAgendaEntryDetail(arrangement, entry, null);
+    assert.match(body.innerHTML, /<span>Deltagare<\/span><strong>0 deltagare/);
+    assert.doesNotMatch(body.innerHTML, /Eget antal|Dagens antal/);
+    context.showReadonlyAgendaEntryDetail(arrangement, { ...entry, participants_override: null }, null);
+    assert.doesNotMatch(body.innerHTML, /<span>Deltagare<\/span>/);
+});
+
+test("schedule agenda entries show only differing participant counts", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const context = vm.createContext({
+        departments: ["Spårare"],
+        isSharedArrangementView: false,
+        window: { GTScoutArrangementAttendance: { canRead: () => false } },
+        escapeArrangementHtml: value => String(value ?? ""),
+        parseScheduleTime: () => null,
+        getMealRecipeIds: () => [],
+        getMealRecipeName: () => ""
+    });
+    loadParticipantHelpers(context);
+    vm.runInContext(source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function renderParticipantTable(")), context);
+    vm.runInContext(source.slice(source.indexOf("function renderScheduleEntry("), source.indexOf("function showReadonlyAgendaEntryDetail(")), context);
+    const arrangement = {
+        departments: ["Spårare"],
+        participants: { departments: { "Spårare": { scouts: 5, leaders: 0, parents: 0 } }, officials: 0 },
+        participant_days: { "2026-10-10": { departments: { "Spårare": { scouts: 3 } } } }
+    };
+    const baseEntry = { kind: "program", date: "2026-10-10", title: "Lägerbål" };
+    const dayOverride = context.renderScheduleEntry(baseEntry, null, "camp", false, arrangement);
+    assert.match(dayOverride, /3 deltagare/);
+    assert.doesNotMatch(dayOverride, /Eget antal|Dagens antal/);
+    assert.doesNotMatch(context.renderScheduleEntry({ ...baseEntry, date: "2026-10-11" }, null, "camp", false, arrangement), /arrangement-schedule-participant-count/);
+    const ownCount = { ...baseEntry, participants_override: { departments: { "Spårare": { scouts: 2 } } } };
+    const entryOverride = context.renderScheduleEntry(ownCount, null, "camp", false, arrangement);
+    assert.match(entryOverride, /2 deltagare/);
+    assert.doesNotMatch(entryOverride, /Eget antal|Dagens antal/);
+});
+
 test("participant overview days show only differences while the dialog retains all days", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getParticipantTotals(");
     const end = source.indexOf("function closeMealRecipeDialog(", start);
     const dates = ["2026-10-09", "2026-10-10", "2026-10-11"];
-    const context = vm.createContext({ escapeArrangementHtml: value => String(value ?? ""), arrangementDates: () => dates, formatArrangementDate: date => date });
+    const context = vm.createContext({
+        escapeArrangementHtml: value => String(value ?? ""),
+        arrangementDates: () => dates,
+        formatArrangementDate: date => date,
+        expandedParticipantOverviewIds: new Set(),
+        isSharedArrangementView: false,
+        window: {}
+    });
     loadParticipantHelpers(context);
     vm.runInContext(source.slice(start, end), context);
     const item = { departments: ["Spårare"], start_date: dates[0], end_date: dates[2],
@@ -1121,6 +1307,8 @@ test("participant overview days show only differences while the dialog retains a
     assert.doesNotMatch(container.innerHTML, /data-participant-date="2026-10-09"/);
     assert.match(container.innerHTML, /data-participant-date="2026-10-10"/);
     assert.match(container.innerHTML, /data-participant-date="2026-10-11"/);
+    assert.match(container.innerHTML, /4 deltagare/);
+    assert.doesNotMatch(container.innerHTML, /Dagens antal|Eget antal/);
     context.renderParticipantDaysEditor(container, item, item.participants, {}, true);
     assert.match(container.innerHTML, /class="participant-days-group"/);
     assert.doesNotMatch(container.innerHTML, /class="participant-days-group" open/);
@@ -1197,6 +1385,19 @@ test("arrangement deletion requires unlocked editing in cards and dialogs", asyn
     assert.equal(removals, 2);
 });
 
+test("schedule cards use compact layout at one hour and below", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("function getScheduleCompactClasses(");
+    const end = source.indexOf("function renderArrangementScheduleOverview(", start);
+    const context = vm.createContext({});
+    vm.runInContext(source.slice(start, end), context);
+    assert.match(context.getScheduleCompactClasses(60), /--compact/);
+    assert.doesNotMatch(context.getScheduleCompactClasses(60), /--short/);
+    assert.match(context.getScheduleCompactClasses(45), /--compact.*--short/);
+    assert.equal(context.getScheduleCompactClasses(61), "");
+    assert.match(context.getScheduleCompactClasses(1440, false), /--compact/);
+});
+
 test("empty arrangement schedules hide only in read mode and retain every agenda kind", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function renderArrangementSchedule(item)");
@@ -1208,6 +1409,7 @@ test("empty arrangement schedules hide only in read mode and retain every agenda
         arrangementScheduleOverview: new Set(["schedule-test"]),
         arrangementDayExpansion: new Map(),
         arrangementSchemaExpansion: new Set(),
+        getScheduleCompactClasses: () => "",
         arrangementDates: () => [],
         renderArrangementScheduleOverview: () => "<p>Agenda</p>",
         escapeArrangementHtml: value => String(value ?? "")
@@ -1485,6 +1687,10 @@ test("agenda save feedback includes the database error and preserves local fallb
     const syncStatus = { textContent: "" };
     let toast;
     const context = vm.createContext({
+        agendaEntrySaveInFlight: false,
+        agendaAttendanceSaveHold: null,
+        activeAgendaEntryIsNew: false,
+        activeAgendaEntryIsCopy: false,
         document: { getElementById: id => id === "saveAgendaEntryBtn" ? saveButton : status },
         window: { GTScoutArrangements: { save: async () => ({
             localOnly: true, error: { code: "42501", message: "Permission denied" }

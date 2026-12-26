@@ -8,7 +8,7 @@
     <link rel="shortcut icon" type="image/png" href="images/marken/mattvaan.png">
     <link rel="apple-touch-icon" href="images/marken/mattvaan.png">
     
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=meal-allergy-1">
     <script src="js/supabase-config.js"></script>
     <script src="js/supabase-config.local.js"></script>
     <script src="js/auth.js"></script>
@@ -88,6 +88,7 @@
             <button id="resetShoppingServings" class="btn-secondary hidden" type="button">Använd planerade antal</button>
             <label class="shopping-breakdown-control"><input id="shoppingBreakdown" type="checkbox" aria-controls="shoppingGrid">Visa måltidsfördelning</label>
             <p id="shoppingCountNotice" class="detail-note-warning hidden"></p>
+            <div id="shoppingAllergyWarnings" class="shopping-allergy-notice hidden" role="alert"></div>
             <div id="shoppingGrid" class="shopping-grid" role="region" aria-label="Ingredienser och måltidsfördelning" tabindex="0">
                 <table id="shoppingIngredients" class="shopping-ingredients"></table>
             </div>
@@ -100,7 +101,7 @@
         <section id="kitchenView" class="kitchen-view hidden" aria-labelledby="kitchenTitle">
             <div class="kitchen-heading">
                 <h1 id="kitchenTitle">Kökets recept</h1>
-                <button id="printKitchenBtn" class="btn-secondary" type="button">Skriv ut</button>
+                <button id="printKitchenBtn" class="btn-secondary" type="button" disabled>Skriv ut</button>
             </div>
             <p id="kitchenStatus" class="shopping-status" role="status" aria-live="polite">Hämtar arrangemang...</p>
             <div id="kitchenRecipePages"></div>
@@ -185,8 +186,9 @@
     <script src="js/sync-retry.js"></script>
     <script src="js/local-changes-dialog.js"></script>
     <script src="js/kokbok-sync.js?v=recipe-sync-status-1"></script>
-    <script src="js/participants.js"></script>
-    <script src="js/kokbok.js?v=recipe-sync-status-1"></script>
+    <script src="js/participants.js?v=agenda-participants-1"></script>
+    <script src="js/arrangemang-print.js?v=agenda-participants-1"></script>
+    <script src="js/kokbok.js?v=meal-allergy-1"></script>
     <script src="js/nav-preferences.js"></script><script src="js/header-controls.js"></script>
 </body>
 </html>

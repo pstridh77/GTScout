@@ -172,6 +172,7 @@ body {
 .arrangement-card-summary .arrangement-card-description { grid-area: description; min-width: 0; margin: 0; color: #52636a; font-size: .82rem; line-height: 1.35; overflow-wrap: anywhere; }
 .arrangement-card-summary-times { display: none; }
 .arrangement-card[open] > .arrangement-card-summary .arrangement-card-summary-times { display: inline; }
+.arrangement-card:not([open]) > .arrangement-card-summary .arrangement-card-sun { display: none; }
 .arrangement-card-summary .arrangement-card-location { display: flex; grid-area: location; align-items: center; gap: 7px; min-width: 0; margin: 0; color: #52636a; }
 .arrangement-card-location svg { width: 16px; height: 16px; flex: 0 0 16px; color: #4d8275; }
 .arrangement-card-location span { overflow-wrap: anywhere; }
@@ -206,6 +207,7 @@ body {
 .arrangement-status--planned { border-color: #9ac9dc; background: #e4f3f8; color: #075b7b; }
 .arrangement-status--completed { border-color: #9bc7a7; background: #e6f3e9; color: #246038; }
 .arrangement-status--cancelled { border-color: #ddb0a6; background: #f9eae7; color: #8e352a; }
+.arrangement-status--archived { border-color: #b8c1c4; background: #edf0f1; color: #52636a; }
 
 .arrangement-local-badge { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 4px 8px; border: 1px solid #d9a441; border-radius: 4px; background: #fdf3dd; color: #7c4a12; font-size: .72rem; font-weight: 750; line-height: 1; }
 
@@ -251,6 +253,10 @@ body {
 .arrangement-print-days-options label { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 5px; padding: 4px 7px; border: 1px solid rgba(255,255,255,.32); border-radius: 4px; background: rgba(255,255,255,.1); color: #fff; font-size: .75rem; white-space: nowrap; cursor: pointer; }
 .arrangement-print-days-options input { width: 14px; height: 14px; margin: 0; accent-color: #58c5a4; }
 .arrangement-print-days-options input:disabled { opacity: .65; }
+.arrangement-print-preview-toolbar--attendance { max-height: 45vh; overflow-y: auto; }
+.arrangement-print-attendance-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 8px; }
+.arrangement-print-comments { display: inline-flex; align-items: center; gap: 6px; color: #fff; font-size: .9rem; cursor: pointer; }
+.arrangement-print-comments input { width: 16px; height: 16px; margin: 0; accent-color: #58c5a4; }
 .arrangement-print-preview iframe { width: min(100%, 1200px); height: 100%; justify-self: center; border: 0; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .2); }
 @media (max-width: 520px) {
     .arrangement-print-preview { padding: 8px; }
@@ -274,6 +280,10 @@ body {
 .kitchen-packet-view #recipeFilters,
 .kitchen-packet-view #recipeGrid,
 .kitchen-packet-view #recipeEmpty { display: none !important; }
+.kitchen-print-preview { background: #fff; }
+.kitchen-print-preview .site-footer,
+.kitchen-print-preview .kitchen-heading button { display: none; }
+.kitchen-print-preview .cookbook-page { max-width: 794px; margin: 0 auto; padding: 14mm; }
 .kitchen-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .kitchen-heading h1 { margin: 0; color: #153c4a; font-size: 1.7rem; }
 .kitchen-recipe-card { padding: 14px 0; border-bottom: 1px solid #cbd5d8; }
@@ -289,6 +299,10 @@ body {
 .kitchen-recipe-content li { padding: 2px 0; }
 .kitchen-instructions { white-space: normal; line-height: 1.55; }
 .kitchen-warning { padding: 8px 10px; border-left: 3px solid #bc732b; background: #fff7e8; color: #61451f; }
+.kitchen-allergy-warning { margin: 10px 0; padding: 10px 12px; border: 2px solid #9b2525; border-radius: 6px; background: #fff2f0; color: #721c1c; break-inside: avoid; }
+.kitchen-allergy-warning strong { display: block; margin-bottom: 4px; }
+.kitchen-allergy-warning ul { margin: 4px 0 0; padding-left: 22px; }
+.kitchen-allergy-warning li { margin: 4px 0; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
     .kitchen-recipe-content { grid-template-columns: 1fr; gap: 4px; }
     .kitchen-recipe-heading { align-items: flex-start; flex-direction: column; gap: 3px; }
@@ -369,7 +383,12 @@ body {
 @media (max-width: 520px) { .shopping-grid { --shopping-name-width: 140px; --shopping-total-width: 90px; --shopping-meal-width: 150px; } .shopping-grid--expanded .shopping-total-cell { position: static; } .shopping-ingredients th, .shopping-ingredients td { padding: 10px 6px; } }
 .shopping-warnings { padding: 16px 0; border-top: 1px solid #d7e1eb; color: #8a5a00; }
 .shopping-warnings li { margin: 8px 0; overflow-wrap: anywhere; }
-@media print { .shopping-list-view .site-header, .shopping-list-view .site-footer, .shopping-list-view #printShoppingBtn, .shopping-list-view .shopping-serving-control, .shopping-breakdown-control, .shopping-meal-cell, .shopping-meal-col { display: none; } .shopping-list-view .cookbook-page { margin: 0; } .shopping-list-view { background: white; } .shopping-warnings ul { display: block; } .shopping-grid { overflow: visible; } .shopping-grid--expanded .shopping-ingredients { width: 100%; } .shopping-grid--expanded .shopping-name-col { width: auto; } .shopping-grid--expanded .shopping-name-cell, .shopping-grid--expanded .shopping-total-cell { position: static; background: white; } }
+.shopping-allergy-notice { margin: 12px 0; padding: 12px; border: 2px solid #9b2525; border-radius: 6px; background: #fff2f0; color: #721c1c; }
+.shopping-allergy-notice ul { margin: 8px 0 0; padding-left: 22px; }
+.shopping-allergy-notice li { margin: 5px 0; overflow-wrap: anywhere; }
+.shopping-allergy-notice strong { font-weight: 750; }
+.shopping-meal-allergy-warning { margin-top: 6px; color: #8e2020; font-weight: 700 !important; }
+@media print { .shopping-list-view .site-header, .shopping-list-view .site-footer, .shopping-list-view #printShoppingBtn, .shopping-list-view .shopping-serving-control, .shopping-breakdown-control, .shopping-meal-cell, .shopping-meal-col { display: none; } .shopping-allergy-notice { border-color: #000; background: #fff; color: #000; } .shopping-list-view .cookbook-page { margin: 0; } .shopping-list-view { background: white; } .shopping-warnings ul { display: block; } .shopping-grid { overflow: visible; } .shopping-grid--expanded .shopping-ingredients { width: 100%; } .shopping-grid--expanded .shopping-name-col { width: auto; } .shopping-grid--expanded .shopping-name-cell, .shopping-grid--expanded .shopping-total-cell { position: static; background: white; } .kitchen-allergy-warning { border-color: #000; background: #fff; color: #000; } }
 .arrangement-meal-entry { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .arrangement-meal-entry:hover { color: #286d60; text-decoration: underline; }
 .arrangement-meal-entry:focus-visible { outline: 2px solid #4d8275; outline-offset: 2px; }
@@ -442,9 +461,11 @@ body {
 @media (max-width: 760px) { .arrangement-equipment-add { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-add label:first-child, .arrangement-equipment-add [data-equipment-status] { grid-column: 1 / -1; } .arrangement-equipment-edit-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-edit-form label:first-child, .arrangement-equipment-edit-form [data-equipment-status] { grid-column: 1 / -1; } }
 #arrangementNotesModal { z-index: 3100; }
 #arrangementCoordinatesModal { z-index: 3100; }
-.arrangement-notes-dialog-content { box-sizing: border-box; max-height: calc(100vh - 24px); overflow-y: auto; }
+.modal-content.arrangement-notes-dialog-content { box-sizing: border-box; width: min(800px, calc(100vw - 32px)); max-width: 800px; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.arrangement-notes-dialog-content h2 { padding-right: 28px; overflow-wrap: anywhere; }
+.arrangement-notes-dialog-content .modal-field { overflow-wrap: anywhere; }
 .arrangement-notes-dialog-content .modal-field textarea { min-height: 160px; resize: vertical; }
-.arrangement-notes-dialog-actions { gap: 10px; }
+.arrangement-notes-dialog-actions { flex-wrap: wrap; gap: 10px; }
 .arrangement-responsibilities-overview { display: block; margin: 0; }
 .arrangement-responsibilities-summary { display: block; min-width: 0; margin: 0; }
 .arrangement-responsibility-add { min-height: 32px; margin: 4px 6px 8px; white-space: nowrap; }
@@ -503,10 +524,104 @@ body {
 .participant-day > button { margin-top: 10px; }
 .participant-days-group { min-width: 0; margin-top: 12px; padding-top: 12px; border-top: 1px solid #d7e1eb; }
 .participant-days-group[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
-.meal-participants-editor { grid-column: 1 / -1; min-width: 0; padding: 12px 0; border-top: 1px solid #d7e1eb; }
-.meal-participants-modes { display: flex; flex-wrap: wrap; gap: 14px; margin: 12px 0; }
+.agenda-participants-editor { grid-column: 1 / -1; min-width: 0; padding: 10px 0; border: 0; border-top: 1px solid #d7e1eb; }
+.agenda-participants-editor > legend { padding: 0 5px; color: #52636a; font-size: .78rem; font-weight: 700; }
+.agenda-participants-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.agenda-participants-heading > p { min-width: 0; margin: 0; color: #52636a; font-size: .82rem; overflow-wrap: anywhere; }
+.agenda-participants-toggle { flex: 0 0 auto; margin: 0; padding: 6px 10px; font-size: .76rem; }
+.agenda-participant-fields { padding-top: 8px; }
+.agenda-participant-fields > small { display: block; margin-bottom: 8px; color: #65767b; font-size: .76rem; }
+.agenda-participants-reset { margin: 8px 0 0; padding: 6px 10px; font-size: .76rem; }
 .arrangement-participants-overview .arrangement-section-summary { flex-wrap: wrap; }
 .arrangement-participants-overview .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
+.arrangement-participants-content > .arrangement-attendance-summary { margin-top: 12px; padding-top: 10px; border-top: 1px solid #d7e1eb; }
+.arrangement-attendance-summary .arrangement-section-summary { flex-wrap: wrap; }
+.arrangement-attendance-summary .arrangement-section-summary > span { min-width: 0; overflow-wrap: anywhere; }
+.arrangement-attendance-content { display: grid; gap: 12px; padding: 8px 2px 0; }
+.arrangement-attendance-editor { display: grid; gap: 7px; min-width: 0; }
+.arrangement-attendance-list-scroll { container-type: inline-size; min-width: 0; max-width: 100%; overflow-x: auto; }
+.arrangement-attendance-list-content { min-width: 740px; }
+.arrangement-attendance-list { min-width: 0; }
+.arrangement-attendance-empty, .arrangement-attendance-unavailable, .arrangement-attendance-error { margin: 0; color: #65767b; font-size: .82rem; }
+.arrangement-attendance-error { color: #8e2020; }
+.arrangement-attendance-readonly-list { margin: 0; padding: 0; list-style: none; }
+.arrangement-attendee-readonly { min-width: 0; padding: 8px 2px; }
+.arrangement-attendee-readonly + .arrangement-attendee-readonly, .arrangement-attendee-row + .arrangement-attendee-row { border-top: 1px solid #e2e8e8; }
+.arrangement-attendance-list-heading, .arrangement-attendee-fields { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; overflow-wrap: anywhere; }
+.arrangement-attendance-list-heading { padding: 0 2px 4px; color: #52636a; font-size: .75rem; font-weight: 650; }
+.arrangement-attendee-fields > span { color: #65767b; font-size: .78rem; }
+.arrangement-attendee-fields .arrangement-attendee-allergy { color: #8e2020; font-weight: 650; }
+.arrangement-attendee-allergy strong { display: block; }
+.arrangement-attendee-row { min-width: 0; }
+.arrangement-attendee-row > summary { display: block; padding: 8px 2px; cursor: pointer; list-style: none; }
+.arrangement-attendee-row > summary::-webkit-details-marker { display: none; }
+.arrangement-attendee-row > summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
+.arrangement-attendee-row > summary strong::after { margin-left: 6px; color: #65767b; content: "\270E"; font-size: .75rem; }
+.arrangement-attendee-row[open] .arrangement-attendee-fields > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrangement-attendee-row-details { position: sticky; left: 0; box-sizing: border-box; display: grid; grid-template-columns: minmax(110px, .4fr) minmax(0, 1fr) minmax(110px, .4fr) minmax(0, 1fr) auto; align-items: end; gap: 8px; width: min(100%, 100cqi); padding: 0 2px 10px; }
+.arrangement-attendee-row-details label, .arrangement-attendance-add-fields label, .arrangement-attendance-search label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .75rem; font-weight: 650; }
+.arrangement-attendee-row-details select, .arrangement-attendee-row-details textarea, .arrangement-attendance-add-fields input, .arrangement-attendance-add-fields select, .arrangement-attendance-add-fields textarea, .arrangement-attendance-search input { box-sizing: border-box; width: 100%; min-width: 0; padding: 7px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.arrangement-attendee-row-details .arrangement-attendee-allergy-toggle, .arrangement-attendance-add-fields .arrangement-attendance-allergy-toggle, .agenda-attendance-addition .agenda-attendance-allergy-toggle { display: flex; align-items: center; gap: 6px; }
+.arrangement-attendee-allergy-toggle input, .arrangement-attendance-allergy-toggle input, .agenda-attendance-allergy-toggle input { width: auto; }
+.arrangement-meal-allergy { display: block; margin-top: 4px; color: #8e2020; font-weight: 650; overflow-wrap: anywhere; }
+.arrangement-meal-allergy strong { font-weight: 800; }
+.arrangement-attendee-comment-text { white-space: pre-wrap; }
+.arrangement-attendee-remove { padding: 6px 9px; border: 1px solid #d8b7b3; border-radius: 4px; background: #fff; color: #8e2020; cursor: pointer; font: inherit; font-size: .76rem; }
+.arrangement-attendance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.arrangement-attendance-add-form { padding-top: 10px; border-top: 1px solid #e2e8e8; }
+.arrangement-attendance-add-form h4 { margin: 0 0 8px; color: #153c4a; font-size: .84rem; }
+.arrangement-attendance-add-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; }
+.arrangement-attendance-add-fields textarea { resize: vertical; }
+.arrangement-attendance-add-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+.modal-content.attendance-import-content { box-sizing: border-box; max-height: calc(100dvh - 24px); overflow-y: auto; }
+.attendance-import-content > p { margin: 0; color: #52636a; font-size: .85rem; }
+.attendance-import-content .attendance-import-hint { font-size: .77rem; }
+.attendance-import-content textarea { min-height: 110px; resize: vertical; }
+.attendance-import-preview { max-height: 35vh; overflow: auto; border: 1px solid #d7e1eb; }
+.attendance-import-preview table { width: 100%; min-width: 680px; table-layout: fixed; border-collapse: collapse; font-size: .8rem; }
+.attendance-import-preview th, .attendance-import-preview td { box-sizing: border-box; padding: 7px; border-bottom: 1px solid #e2e8e8; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.attendance-import-preview th:nth-child(1) { width: 40px; }
+.attendance-import-preview th:nth-child(2) { width: 120px; }
+.attendance-import-preview th:nth-child(3) { width: 105px; }
+.attendance-import-preview th:nth-child(4) { width: 90px; }
+.attendance-import-preview th:nth-child(6) { width: 100px; }
+.attendance-import-preview th { color: #52636a; background: #f5f8f8; }
+.attendance-import-preview td { white-space: pre-wrap; }
+.attendance-import-preview .attendance-import-errors { color: #8e2020; }
+.attendance-import-content #attendanceImportStatus { color: #52636a; }
+.arrangement-attendance-search { display: grid; gap: 6px; }
+.arrangement-attendance-search-results { display: flex; flex-wrap: wrap; gap: 6px; }
+.arrangement-attendance-search-result { padding: 6px 9px; border: 1px solid #c8d5d8; border-radius: 4px; background: #f7f9f8; color: #153c4a; cursor: pointer; font: inherit; font-size: .8rem; }
+.arrangement-attendance-status { min-height: 1.2em; margin: 0; color: #52636a; font-size: .8rem; }
+.agenda-attendance-editor { grid-column: 1 / -1; min-width: 0; padding: 10px 0; border: 0; border-top: 1px solid #d7e1eb; }
+.agenda-attendance-editor > legend { padding: 0 5px; color: #52636a; font-size: .8rem; font-weight: 700; }
+.agenda-attendance-editor > summary, .arrangement-entry-attendance summary { color: #52636a; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.agenda-attendance-count { color: #65767b; font-size: .78rem; font-weight: 400; }
+.agenda-attendance-content { display: grid; gap: 8px; padding-top: 10px; }
+.agenda-attendance-content > p, .agenda-attendance-editor > p, .agenda-attendance-empty { margin: 0; color: #65767b; font-size: .8rem; }
+.agenda-attendance-inherited-list, .agenda-attendance-additions { display: grid; gap: 6px; }
+.agenda-attendance-person { display: flex; align-items: center; gap: 8px; padding: 3px 2px; color: #263c42; font-size: .82rem; overflow-wrap: anywhere; }
+.agenda-attendance-person > input { margin: 0; accent-color: #286d60; }
+.agenda-attendance-person-meta { color: #65767b; font-size: .78rem; }
+.agenda-attendee-name { padding: 0; border: 0; background: none; color: #195d78; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; overflow-wrap: anywhere; }
+.agenda-attendee-name:focus-visible { outline: 2px solid #4d8275; outline-offset: 2px; }
+.agenda-attendee-dialog-allergy { margin: 12px 0; padding: 10px 12px; border: 2px solid #9b2525; border-radius: 6px; background: #fff2f0; color: #721c1c; }
+.agenda-attendee-dialog-allergy p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.agenda-attendance-addition > summary { padding: 3px 2px; color: #263c42; font-size: .82rem; cursor: pointer; overflow-wrap: anywhere; }
+.agenda-attendance-addition-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, .4fr) minmax(100px, .35fr) auto; align-items: end; gap: 8px; padding: 8px 2px; }
+.agenda-attendance-addition label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .74rem; font-weight: 650; }
+.agenda-attendance-addition input, .agenda-attendance-addition select, .agenda-attendance-addition textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.agenda-attendance-addition-comment { grid-column: 1 / -2; }
+.agenda-attendance-add { justify-self: start; }
+.arrangement-entry-attendance { margin-top: 16px; padding-top: 12px; border-top: 1px solid #d7e1eb; }
+.arrangement-entry-attendance ul { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 20px; }
+.arrangement-entry-attendance li { color: #263c42; font-size: .82rem; overflow-wrap: anywhere; }
+#agendaAttendeeModal { z-index: 3200; }
+.modal-content.agenda-attendee-dialog { box-sizing: border-box; max-height: calc(100dvh - 24px); overflow-y: auto; }
+.agenda-attendee-dialog h2, .agenda-attendee-dialog p { margin: 0; overflow-wrap: anywhere; }
+.agenda-attendee-dialog-meta { color: #65767b; font-size: .85rem; }
+.agenda-attendee-dialog-comment { display: grid; gap: 6px; color: #263c42; font-size: .85rem; }
+.agenda-attendee-dialog-comment p { white-space: pre-wrap; }
 .arrangement-department-options { display: flex; flex-wrap: wrap; gap: 7px; }
 .arrangement-department-choice { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 5px 8px; border: 1px solid #d1dbdc; border-radius: 4px; background: #fff; color: #263c42; font-size: .78rem; font-weight: 600; }
 .arrangement-department-choice input { width: 15px; height: 15px; margin: 0; accent-color: #286d60; }
@@ -529,14 +644,17 @@ body {
 .arrangement-schedule-view-toggle button:focus-visible { outline: 2px solid #4d8275; outline-offset: 1px; }
 .arrangement-schedule-overview { width: 100%; min-width: 0; }
 .arrangement-overview-scroll { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; overflow-x: auto; overscroll-behavior-inline: contain; }
-.arrangement-overview-grid { position: relative; isolation: isolate; display: grid; width: 100%; min-width: max-content; grid-template-columns: var(--overview-columns); grid-template-rows: 34px minmax(42px, auto) var(--schedule-rows); }
+.arrangement-overview-grid { position: relative; isolation: isolate; display: grid; width: 100%; min-width: max-content; grid-template-columns: var(--overview-columns); grid-template-rows: minmax(34px, auto) minmax(42px, auto) var(--schedule-rows); }
 .arrangement-overview-time-heading { display: grid; place-items: center; border-right: 1px solid #dbe3e3; border-bottom: 1px solid #dbe3e3; color: #65767b; font-size: .68rem; font-weight: 700; text-transform: uppercase; }
 .arrangement-overview-day { display: grid; place-content: center; gap: 1px; min-width: 0; border-bottom: 1px solid #b8c7ca; border-left: 1px solid #dbe3e3; color: #153c4a; font-size: .74rem; text-align: center; }
 .arrangement-overview-day span { font-weight: 700; text-transform: capitalize; }
 .arrangement-overview-day time { color: #65767b; font-size: .68rem; font-weight: 400; }
+.arrangement-overview-participant-count { color: #286d60; font-size: .59rem; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .arrangement-overview-all-day { z-index: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 2px; border-left: 1px solid #dbe3e3; background: #f4f6f5; }
 .arrangement-overview-all-day-empty { display: grid; place-items: center; height: 100%; color: #879397; font-size: .62rem; }
 .arrangement-overview-all-day-item { display: flex; align-items: center; justify-content: center; gap: 3px; min-width: 0; min-height: 36px; padding: 3px; border: 0; border-radius: 6px; background: var(--department-color, #123f60); color: var(--department-text, #fff); font: inherit; text-align: center; cursor: pointer; }
+.arrangement-overview-all-day-item--participants { flex-wrap: wrap; min-height: 44px; }
+.arrangement-overview-all-day-item--participants small { flex: 1 0 100%; font-size: .56rem; line-height: 1.2; }
 .arrangement-overview-all-day-item strong { min-width: 0; overflow-wrap: anywhere; font-size: .65rem; }
 .arrangement-overview-all-day-item span { flex: 0 0 auto; font-size: .57rem; }
 .arrangement-overview-all-day-item:disabled { cursor: default; }
@@ -566,7 +684,7 @@ button.arrangement-overview-slot:focus-visible { z-index: 2; outline: 2px solid 
 .arrangement-section-summary { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 2px 2px; color: #153c4a; cursor: pointer; list-style: none; }
 .arrangement-section-summary::-webkit-details-marker { display: none; }
 .arrangement-section-summary::before { width: 7px; height: 7px; flex: 0 0 7px; border-right: 2px solid #286d60; border-bottom: 2px solid #286d60; content: ""; transform: rotate(-45deg); transition: transform .15s ease; }
-.arrangement-schedule[open] > .arrangement-section-summary::before, .arrangement-responsibilities-summary[open] > .arrangement-section-summary::before, .arrangement-participants-overview[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
+.arrangement-schedule[open] > .arrangement-section-summary::before, .arrangement-responsibilities-summary[open] > .arrangement-section-summary::before, .arrangement-participants-overview[open] > .arrangement-section-summary::before, .arrangement-attendance-summary[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
 .arrangement-section-summary > strong { font-size: .88rem; }
 .arrangement-section-summary > span { margin-left: auto; color: #65767b; font-size: .72rem; }
 .arrangement-section-summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
@@ -579,6 +697,7 @@ button.arrangement-overview-slot:focus-visible { z-index: 2; outline: 2px solid 
 .arrangement-day[open] > .arrangement-day-summary::before { transform: rotate(45deg); }
 .arrangement-day-summary h3 { margin: 0; font-size: .96rem; }
 .arrangement-day-summary > span { margin-left: auto; color: #65767b; font-size: .72rem; }
+.arrangement-day-participant-count { padding: 3px 6px; border-radius: 4px; background: #e6eeeb; color: #286d60; font-size: .68rem; font-weight: 600; }
 .arrangement-day-summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-day-content { min-width: 0; }
 .arrangement-schedule-header { display: grid; grid-template-columns: 54px minmax(0, 1fr); min-width: max-content; }
@@ -598,10 +717,16 @@ button.arrangement-overview-slot:focus-visible { z-index: 2; outline: 2px solid 
 .arrangement-schedule-slot:disabled { cursor: default; }
 .arrangement-schedule-event { z-index: var(--event-z-index, 1); display: grid; grid-template-rows: minmax(0, 1fr); justify-self: start; align-self: stretch; width: var(--lane-width); min-width: 0; margin-left: var(--lane-offset); box-sizing: border-box; overflow: hidden; border-radius: 6px; }
 .arrangement-schedule-event--dragging { z-index: 2000; overflow: visible; opacity: .9; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, .25)); }
-.arrangement-schedule-event--short .arrangement-schedule-item { padding: 0 4px; }
 .arrangement-schedule-event--short .arrangement-schedule-item strong { font-size: .63rem; line-height: 1; }
 .arrangement-schedule-event--short .arrangement-schedule-meal, .arrangement-schedule-event--short .arrangement-schedule-end, .arrangement-schedule-event--short .arrangement-schedule-notes { display: none; }
-.arrangement-schedule-item { position: relative; display: grid; width: 100%; height: 100%; box-sizing: border-box; align-content: start; justify-items: center; gap: 2px; min-width: 0; min-height: 0; padding: 3px 7px; border: 0; border-top: 1px solid rgba(255,255,255,.8); border-right: 1px solid rgba(255,255,255,.55); border-radius: 6px; color: var(--department-text); background: var(--department-color); font-family: inherit; font-size: .76rem; line-height: 1.15; text-align: center; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
+.arrangement-schedule-event--short .arrangement-schedule-participant-count { display: none; }
+.arrangement-schedule-item { position: relative; display: grid; grid-auto-rows: max-content; width: 100%; height: 100%; box-sizing: border-box; align-content: start; justify-items: center; gap: 2px; min-width: 0; min-height: 0; padding: 3px 7px; border: 0; border-top: 1px solid rgba(255,255,255,.8); border-right: 1px solid rgba(255,255,255,.55); border-radius: 6px; color: var(--department-text); background: var(--department-color); font-family: inherit; font-size: .76rem; line-height: 1.15; text-align: center; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
+.arrangement-schedule-event--compact .arrangement-schedule-item { gap: 0; padding: 1px 5px 4px; }
+.arrangement-schedule-event--compact .arrangement-schedule-item strong { white-space: nowrap; }
+.arrangement-schedule-event--compact .arrangement-schedule-item small { line-height: 1.2; }
+.arrangement-schedule-event--compact .arrangement-schedule-participant-count { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arrangement-schedule-event--compact .arrangement-schedule-item .arrangement-schedule-notes { display: none; }
+.arrangement-schedule-event--short .arrangement-schedule-item { padding: 0 4px; }
 .arrangement-schedule-drag-handle { position: absolute; top: 2px; right: 3px; z-index: 2; width: 14px; height: 14px; border-radius: 3px; background-color: var(--department-color); background-image: radial-gradient(circle, currentColor 1px, transparent 1.2px); background-position: center; background-size: 4px 4px; opacity: .8; cursor: grab; touch-action: none; }
 .arrangement-schedule-resize-handle { position: absolute; right: 0; bottom: 0; left: 0; z-index: 2; height: 8px; cursor: ns-resize; touch-action: none; }
 .arrangement-schedule-resize-handle::after { position: absolute; bottom: 2px; left: 50%; width: 22px; height: 2px; border-radius: 2px; background: var(--department-text); content: ""; opacity: .75; transform: translateX(-50%); }
@@ -611,6 +736,7 @@ button.arrangement-overview-slot:focus-visible { z-index: 2; outline: 2px solid 
 .arrangement-schedule-item:disabled { opacity: 1; cursor: default; }
 .arrangement-schedule-item strong { overflow: hidden; font-size: .75rem; text-overflow: ellipsis; white-space: nowrap; }
 .arrangement-schedule-item small { font-size: .68rem; line-height: 1.3; }
+.arrangement-schedule-participant-count { max-width: 100%; color: var(--department-text); font-size: .63rem !important; font-weight: 600; opacity: .9; overflow-wrap: anywhere; }
 .arrangement-schedule-item .arrangement-schedule-notes { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; text-overflow: ellipsis; }
 .arrangement-schedule-item .arrangement-schedule-responsible { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .arrangement-schedule-meal { font-size: .64rem; font-weight: 700; opacity: .9; }
@@ -770,6 +896,7 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     .arrangement-responsibility-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .arrangement-role-form { grid-template-columns: minmax(0, 1fr); }
     .arrangement-role-form-actions, .arrangement-role-form > .detail-planning-status { grid-column: auto; }
+    .agenda-attendance-addition-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .arrangement-card--wide { grid-column: 1 / -1; }
 }
 @media (max-width: 540px) {
@@ -778,6 +905,8 @@ body.shared-campfire-view .page-hero, body.shared-campfire-view .campfire-plans,
     .arrangement-section-heading { align-items: flex-start; flex-direction: column; }
     .arrangement-agenda-entry-grid { grid-template-columns: minmax(0, 1fr); }
     .arrangement-responsibility-grid { grid-template-columns: minmax(0, 1fr); }
+    .arrangement-attendance-add-fields, .arrangement-attendee-row-details, .agenda-attendance-addition-fields { grid-template-columns: minmax(0, 1fr); }
+    .agenda-attendance-addition-comment { grid-column: auto; }
     .agenda-entry-title, .agenda-entry-notes { grid-column: auto; }
     .arrangement-card-agenda li { grid-template-columns: 82px minmax(0, 1fr); gap: 6px; }
     .modal-actions.agenda-entry-dialog-actions { align-items: stretch; flex-direction: column; gap: 10px; }
@@ -6049,7 +6178,8 @@ select:focus {
 
 #arrangementModal,
 #agendaEntryModal,
-#participantsModal { z-index: 3000; }
+#participantsModal,
+#attendanceImportModal { z-index: 3000; }
 
 #arrangementModal,
 #participantsModal {
