@@ -749,11 +749,22 @@ button.arrangement-overview-slot:focus-visible { z-index: 2; outline: 2px solid 
 .arrangement-day-summary::-webkit-details-marker { display: none; }
 .arrangement-day-summary::before { width: 7px; height: 7px; flex: 0 0 7px; border-right: 2px solid #286d60; border-bottom: 2px solid #286d60; content: ""; transform: rotate(-45deg); transition: transform .15s ease; }
 .arrangement-day[open] > .arrangement-day-summary::before { transform: rotate(45deg); }
+.arrangement-day-heading, .arrangement-day-participant, .arrangement-day-meta { display: contents; }
 .arrangement-day-summary h3 { margin: 0; font-size: .96rem; }
-.arrangement-day-summary > span { margin-left: auto; color: #65767b; font-size: .72rem; }
+.arrangement-day-agenda-count { margin-left: auto; color: #65767b; font-size: .72rem; }
+.arrangement-day-meta-separator { color: #a0adaf; font-size: .72rem; }
 .arrangement-day-participant-count { padding: 3px 6px; border-radius: 4px; background: #e6eeeb; color: #286d60; font-size: .68rem; font-weight: 600; }
 .arrangement-day-summary:focus-visible { outline: 2px solid #4d8275; outline-offset: -2px; }
 .arrangement-day-content { min-width: 0; }
+@media (max-width: 600px) {
+    .arrangement-day-summary { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: start; column-gap: 8px; row-gap: 5px; }
+    .arrangement-day-summary::before { grid-column: 1; grid-row: 1; align-self: start; margin-top: 8px; }
+    .arrangement-day-heading { display: block; grid-column: 2; grid-row: 1; min-width: 0; }
+    .arrangement-day-participant { display: block; grid-column: 2; min-width: 0; }
+    .arrangement-day-participant-count { display: inline-block; box-sizing: border-box; max-width: 100%; overflow-wrap: anywhere; }
+    .arrangement-day-meta { display: flex; grid-column: 2; align-items: center; flex-wrap: wrap; gap: 4px 6px; min-width: 0; }
+    .arrangement-day-agenda-count { margin-left: 0; }
+}
 .arrangement-schedule-header { display: grid; grid-template-columns: 54px minmax(0, 1fr); min-width: max-content; }
 .arrangement-schedule-header { align-items: end; margin-bottom: 4px; }
 .arrangement-schedule-header > span { padding: 5px 4px; color: #65767b; font-size: .68rem; font-weight: 700; text-transform: uppercase; }
@@ -5549,7 +5560,7 @@ select:focus {
     flex: 0 0 auto;
 }
 
-.arrangement-day-summary > span.arrangement-sun-times {
+.arrangement-day-meta > span.arrangement-sun-times {
     margin-left: 0;
 }
 

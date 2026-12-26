@@ -931,6 +931,9 @@ test("arrangement overview hides unknown participant totals when locked", () => 
         ]
     });
     assert.match(render(), /Planerat antal: 18 deltagare · 2 anmälda/);
+    item.participants = undefined;
+    assert.match(render(), /2 anmälda/);
+    assert.doesNotMatch(render(), /Antal ej angivet|Planerat antal/);
     context.window.GTScoutArrangementAttendance.isLoading = () => true;
     assert.doesNotMatch(render(), /2 anmälda/);
 });
@@ -939,14 +942,39 @@ test("arrangement meals link each recipe to the combined participant count", () 
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const totals = source.slice(source.indexOf("function getParticipantTotals("), source.indexOf("function getParticipantSummary("));
     const recipeNames = source.slice(source.indexOf("function getMealRecipeName("), source.indexOf("function renderMealRecipeAliasFields("));
-    const render = source.slice(source.indexOf("function getArrangementRecipeUrl("), source.indexOf("function showReadonlyAgendaEntryDetail("));
+    const render = source.slice(source.indexOf("function getArrangementMealServingInfo("), source.indexOf("function showReadonlyAgendaEntryDetail("));
+    const attendanceHelpers = source.slice(source.indexOf("function getEffectiveAgendaAttendees("), source.indexOf("function renderArrangementAttendance("));
+    const attendanceData = {
+        attendees: [
+            { id: "registered-all", status: "registered" },
+            { id: "registered-other-day", status: "registered", attendance_dates: ["2026-10-10"] },
+            { id: "planned", status: "planned" },
+            { id: "registered-meal", status: "registered", scope: "agenda", agenda_id: "meal" },
+            { id: "registered-other-meal", status: "registered", scope: "agenda", agenda_id: "other-meal" }
+        ],
+        agenda_overrides: {}
+    };
+    let attendanceReadable = false;
+    let attendanceLoading = false;
     const context = vm.createContext({
         URLSearchParams, isSharedArrangementView: false,
-        window: { location: { search: "" }, GTScoutArrangementAttendance: { canRead: () => false } }, recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
+        window: {
+            location: { search: "" },
+            GTScoutArrangementAttendance: {
+                canRead: () => attendanceReadable,
+                get: () => attendanceData,
+                isLoading: () => attendanceLoading,
+                getError: () => ""
+            }
+        },
+        recipes: [{ id: "soup&bread", namn: "Soup" }, { id: "bread", namn: "Bread" }],
         collapsedArrangementMeals: new Set(), getMealRecipeIds: entry => entry.recipe_ids || [],
-        formatArrangementDate: date => date, escapeArrangementHtml: value => String(value ?? "")
+        formatArrangementDate: date => date, escapeArrangementHtml: value => String(value ?? ""),
+        getAgendaAttendanceData: () => attendanceData,
+        isAttendingOnDate: (person, date) => !Array.isArray(person.attendance_dates) || person.attendance_dates.includes(date)
     });
     loadParticipantHelpers(context);
+    vm.runInContext(attendanceHelpers, context);
     vm.runInContext(totals + recipeNames + render, context);
     const item = { id: "meal-test", departments: ["Spårare", "Ledare"], participants: { departments: {
         "Spårare": { scouts: 41, leaders: 4, parents: 10 }, "Ledare": { leaders: 4 }
@@ -971,6 +999,18 @@ test("arrangement meals link each recipe to the combined participant count", () 
     assert.match(context.renderArrangementMealSummary(item, true), /data-edit-agenda="meal"/);
     item.participants = undefined;
     assert.equal(new URL(context.getArrangementRecipeUrl(item, "bread"), "https://example.test/").searchParams.has("servings"), false);
+    attendanceReadable = true;
+    const fallbackUrl = new URL(context.getArrangementRecipeUrl(item, "bread", item.agenda[0]), "https://example.test/");
+    assert.equal(fallbackUrl.searchParams.get("servings"), "2");
+    const fallbackHtml = context.renderArrangementMealSummary(item);
+    assert.match(fallbackHtml, /2 anmälda/);
+    assert.match(fallbackHtml, /för 2 anmälda/);
+    assert.doesNotMatch(fallbackHtml, /receptets grundantal/);
+    const shoppingFallbackUrl = new URL(context.getArrangementShoppingUrl(item), "https://example.test/");
+    assert.equal(shoppingFallbackUrl.searchParams.get("servings"), "2");
+    attendanceLoading = true;
+    assert.equal(new URL(context.getArrangementRecipeUrl(item, "bread", item.agenda[0]), "https://example.test/").searchParams.has("servings"), false);
+    assert.equal(new URL(context.getArrangementShoppingUrl(item), "https://example.test/").searchParams.has("servings"), false);
     item.agenda[0].recipe_ids = [];
     assert.doesNotMatch(context.renderArrangementMealSummary(item), /class="arrangement-meal-recipe-link"/);
 });

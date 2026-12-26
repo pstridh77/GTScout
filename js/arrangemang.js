@@ -1306,7 +1306,9 @@ function renderArrangementSchedule(item) {
         const grid = showScheduleGrid ? `<div class="arrangement-schedule-grid" style="--department-count:${departmentCount};--schedule-rows:${timeRowHeights.join(" ")}">${timeLabels}${emptyCells}${eventMarkup}</div>` : `<p class="arrangement-day-empty">Inga programpunkter den här dagen.</p>`;
         const participantSummary = getScheduleDayParticipantSummary(item, date);
         const participantCount = participantSummary ? `<small class="arrangement-day-participant-count">${escapeArrangementHtml(participantSummary)}</small>` : "";
-        return `<details class="arrangement-day" data-arrangement-id="${escapeArrangementHtml(item.id)}" data-arrangement-date="${escapeArrangementHtml(date)}"${dayIsOpen ? " open" : ""}><summary class="arrangement-day-summary"><h3>${escapeArrangementHtml(formatArrangementDate(date))}</h3>${participantCount}${renderSunTimesHtml(date, item)}<span>${countLabel}</span></summary><div class="arrangement-day-content"><div class="arrangement-schedule-header"><span>Tid</span><div class="arrangement-schedule-columns" style="--department-count:${departmentCount}">${headers}</div></div>${grid}</div></details>`;
+        const sunTimes = renderSunTimesHtml(date, item);
+        const metaSeparator = sunTimes ? '<span class="arrangement-day-meta-separator" aria-hidden="true">·</span>' : "";
+        return `<details class="arrangement-day" data-arrangement-id="${escapeArrangementHtml(item.id)}" data-arrangement-date="${escapeArrangementHtml(date)}"${dayIsOpen ? " open" : ""}><summary class="arrangement-day-summary"><div class="arrangement-day-heading"><h3>${escapeArrangementHtml(formatArrangementDate(date))}</h3></div>${participantCount ? `<div class="arrangement-day-participant">${participantCount}</div>` : ""}<div class="arrangement-day-meta">${sunTimes}${metaSeparator}<span class="arrangement-day-agenda-count">${countLabel}</span></div></summary><div class="arrangement-day-content"><div class="arrangement-schedule-header"><span>Tid</span><div class="arrangement-schedule-columns" style="--department-count:${departmentCount}">${headers}</div></div>${grid}</div></details>`;
     }).join("");
     const isSchemaExpanded = arrangementSchemaExpansion.has(item.id);
     const viewControls = `<div class="arrangement-schedule-view-toggle" role="group" aria-label="Schemalayout"><button type="button" data-toggle-schedule-overview="${escapeArrangementHtml(item.id)}" data-schedule-view="days" aria-pressed="${!showOverview}">Dag för dag</button><button type="button" data-toggle-schedule-overview="${escapeArrangementHtml(item.id)}" data-schedule-view="overview" aria-pressed="${showOverview}">Helhetsschema</button></div>`;
@@ -1316,17 +1318,38 @@ function renderArrangementSchedule(item) {
     return `<details class="arrangement-schedule" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isSchemaExpanded ? " open" : ""}><summary class="arrangement-section-summary"><strong>Schema</strong><span>${scheduleDateLabel} · ${scheduleEntryLabel}</span></summary><div class="arrangement-schedule-body">${viewControls}${scheduleContent}</div></details>`;
 }
 
+function getArrangementMealServingInfo(item, meal, plannedTotals = null) {
+    const totals = plannedTotals || window.GTScoutParticipants.resolve(item, meal?.date, meal).totals;
+    if (totals.hasCounts) return { count: totals.total, source: "planned", complete: totals.complete };
+
+    const attendance = window.GTScoutArrangementAttendance;
+    const attendanceIsAvailable = !isSharedArrangementView
+        && !item.local_only
+        && !item.archived_at
+        && attendance?.canRead?.()
+        && typeof attendance.get === "function"
+        && !attendance.isLoading?.()
+        && !attendance.getError?.();
+    if (!attendanceIsAvailable) return null;
+
+    const registeredCount = getEffectiveAgendaAttendees(getAgendaAttendanceData(item.id), meal?.id, meal?.date || "")
+        .filter(person => person.status === "registered")
+        .length;
+    return registeredCount ? { count: registeredCount, source: "registered", complete: true } : null;
+}
+
 function getArrangementRecipeUrl(item, recipeId, meal = null) {
     const params = new URLSearchParams({ recipe: String(recipeId) });
-    const totals = window.GTScoutParticipants.resolve(item, meal?.date, meal).totals;
-    if (totals.hasCounts) params.set("servings", String(totals.total));
+    const servingInfo = getArrangementMealServingInfo(item, meal);
+    if (servingInfo) params.set("servings", String(servingInfo.count));
     return `kokbok.html?${params}`;
 }
 
 function getArrangementShoppingUrl(item) {
     const params = new URLSearchParams({ shopping: item.id });
     const totals = getParticipantTotals(item.departments, item.participants);
-    if (totals.total > 0) params.set("servings", String(totals.total));
+    const servingInfo = getArrangementMealServingInfo(item, null, totals);
+    if (servingInfo?.count > 0) params.set("servings", String(servingInfo.count));
     if (totals.hasCounts && !totals.complete) params.set("preliminary", "1");
     const shareToken = new URLSearchParams(window.location.search).get("share");
     if (shareToken) params.set("share", shareToken);
@@ -1355,9 +1378,12 @@ function renderArrangementMealSummary(item, canEdit = false) {
             const mealLabel = escapeArrangementHtml(name);
             const effective = window.GTScoutParticipants.resolve(item, entry.date, entry);
             const totals = effective.totals;
-            const servingLabel = totals.total > 0
-                ? `${totals.total} deltagare${totals.complete ? "" : " (preliminärt)"}`
-                : "receptets grundantal";
+            const servingInfo = getArrangementMealServingInfo(item, entry, totals);
+            const servingLabel = servingInfo?.source === "registered"
+                ? `${servingInfo.count} anmälda`
+                : totals.total > 0
+                    ? `${totals.total} deltagare${totals.complete ? "" : " (preliminärt)"}`
+                    : "receptets grundantal";
             const recipeLinks = [...new Set(getMealRecipeIds(entry))].map(id => {
                 const recipe = recipes.find(recipe => String(recipe.id) === id);
                 const recipeName = getMealRecipeName(entry, id);
@@ -1379,7 +1405,12 @@ function renderArrangementMealSummary(item, canEdit = false) {
                 : [];
             const allergyNotice = renderArrangementMealAllergyNotice(allergyAttendees);
             const sourceLabel = effective.source === "meal" ? "Eget antal" : effective.source === "day" ? "Dagens antal" : "Arrangemangets antal";
-            return `<li>${mealContent}${allergyNotice}${totals.hasCounts ? `<small class="arrangement-meal-count">${totals.total} deltagare · ${sourceLabel}${totals.complete ? "" : " · Preliminärt"}</small>` : ""}</li>`;
+            const countSummary = servingInfo?.source === "registered"
+                ? `${servingInfo.count} anmälda`
+                : totals.hasCounts
+                    ? `${totals.total} deltagare · ${sourceLabel}${totals.complete ? "" : " · Preliminärt"}`
+                    : "";
+            return `<li>${mealContent}${allergyNotice}${countSummary ? `<small class="arrangement-meal-count">${countSummary}</small>` : ""}</li>`;
         }).join("")}</ul></section>`
     ).join("");
     const mealCount = [...mealsByDate.values()].reduce((count, meals) => count + meals.length, 0);
@@ -2172,10 +2203,10 @@ function renderArrangements() {
             ? getAgendaAttendanceData(item.id).attendees.filter(person => person.scope !== "agenda" && person.status === "registered").length
             : 0;
         const participantSummaryParts = [];
-        if (canEditDetails || hasParticipantCounts) {
-            participantSummaryParts.push(plannedParticipantSummary === "Antal ej angivet"
-                ? plannedParticipantSummary
-                : `Planerat antal: ${plannedParticipantSummary}`);
+        if (hasParticipantCounts) {
+            participantSummaryParts.push(`Planerat antal: ${plannedParticipantSummary}`);
+        } else if (canEditDetails && !registeredCount) {
+            participantSummaryParts.push("Antal ej angivet");
         }
         if (registeredCount) participantSummaryParts.push(`${registeredCount} anmälda`);
         const participantSummary = participantSummaryParts.length
