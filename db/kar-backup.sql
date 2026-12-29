@@ -47,6 +47,7 @@ begin
             'scouts', coalesce((select jsonb_agg(to_jsonb(t)) from public.scouts t where t.kar_id = current_kar), '[]'::jsonb),
             'scout_badges', coalesce((select jsonb_agg(to_jsonb(t)) from public.scout_badges t join public.scouts s on s.id = t.scout_id where s.kar_id = current_kar), '[]'::jsonb),
             'arrangemang', coalesce((select jsonb_agg(to_jsonb(t)) from public.arrangemang t where t.kar_id = current_kar), '[]'::jsonb),
+            'materialmallar', coalesce((select jsonb_agg(to_jsonb(t)) from public.materialmallar t where t.kar_id = current_kar), '[]'::jsonb),
             'arshjul', coalesce((select jsonb_agg(to_jsonb(t)) from public.arshjul t where t.kar_id = current_kar), '[]'::jsonb),
             'kar_arshjul_settings', coalesce((select jsonb_agg(to_jsonb(t)) from public.kar_arshjul_settings t where t.kar_id = current_kar), '[]'::jsonb),
             'kokbok_recept', coalesce((select jsonb_agg(to_jsonb(t)) from public.kokbok_recept t where t.kar_id = current_kar), '[]'::jsonb),
@@ -62,7 +63,7 @@ begin
             ))
             from unnest(array[
                 'planeringar', 'badge_notes', 'badge_placements', 'aktiviteter', 'custom_badges', 'badge_activities',
-                    'kar_shirt_guides', 'scouts', 'scout_badges', 'arrangemang', 'arshjul', 'kar_arshjul_settings',
+                    'kar_shirt_guides', 'scouts', 'scout_badges', 'arrangemang', 'materialmallar', 'arshjul', 'kar_arshjul_settings',
                 'kokbok_recept', 'kokbok_recept_kategorier', 'planerade_lagerbal'
             ]) as t(name)
         )
@@ -91,7 +92,7 @@ declare
     has_rows boolean;
     tables text[] := array[
         'aktiviteter', 'custom_badges', 'scouts', 'kokbok_recept',
-        'planeringar', 'arrangemang', 'arshjul', 'planerade_lagerbal',
+        'planeringar', 'arrangemang', 'materialmallar', 'arshjul', 'planerade_lagerbal',
         'badge_notes', 'badge_placements', 'kar_shirt_guides', 'badge_activities', 'scout_badges',
         'kokbok_recept_kategorier', 'kar_arshjul_settings'
     ];
@@ -123,7 +124,7 @@ begin
 
     foreach table_name in array array[
         'aktiviteter', 'custom_badges', 'scouts', 'kokbok_recept',
-        'planeringar', 'arrangemang', 'arshjul', 'planerade_lagerbal',
+        'planeringar', 'arrangemang', 'materialmallar', 'arshjul', 'planerade_lagerbal',
         'badge_notes', 'badge_placements', 'kar_shirt_guides', 'badge_activities', 'kar_arshjul_settings'
     ] loop
         execute format('select exists (select 1 from public.%I where kar_id = $1)', table_name)

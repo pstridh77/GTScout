@@ -1,11 +1,12 @@
 (function () {
     const TABLES = [
         "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
-        "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
+        "scouts", "scout_badges", "arrangemang", "materialmallar", "arshjul", "kar_arshjul_settings",
         "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
     ];
     const LEGACY_TABLES = TABLES.filter(table => table !== "kar_shirt_guides");
     const SHIRT_GUIDE_COLUMNS = ["kar_id", "image_path", "updated_by", "created_at", "updated_at"];
+    const MATERIAL_TEMPLATE_COLUMNS = ["id", "kar_id", "created_by", "title", "items", "version", "created_at", "updated_at"];
     const MAX_FILE_SIZE = 50 * 1024 * 1024;
     const MAX_IMAGE_SIZE = 100 * 1024;
     const MAX_SHIRT_GUIDE_SIZE = 5 * 1024 * 1024;
@@ -349,6 +350,21 @@
             || !payload.data.tables || typeof payload.data.tables !== "object"
             || !payload.data.schema || typeof payload.data.schema !== "object") {
             throw new Error("Backupens kår, tabeller eller schema saknas.");
+        }
+        const hasMaterials = Object.hasOwn(payload.data.tables, "materialmallar");
+        const hasMaterialsSchema = Object.hasOwn(payload.data.schema, "materialmallar");
+        if (hasMaterials !== hasMaterialsSchema) throw new Error("Backupens materialmallar eller schema saknas.");
+        if (!hasMaterials) {
+            const expected = TABLES.filter(table => table !== "materialmallar"
+                && (table !== "kar_shirt_guides" || Object.hasOwn(payload.data.tables, table)));
+            if (!payload.counts || Object.keys(payload.counts).length !== expected.length
+                || expected.some(table => !Object.hasOwn(payload.counts, table))) {
+                throw new Error("Backupens manifest för materialmallar är ogiltigt.");
+            }
+            payload.data.tables.materialmallar = [];
+            payload.data.schema.materialmallar = MATERIAL_TEMPLATE_COLUMNS;
+            payload.counts.materialmallar = 0;
+            payload.counts = Object.fromEntries(TABLES.filter(table => Object.hasOwn(payload.counts, table)).map(table => [table, payload.counts[table]]));
         }
         const hasGuideTable = Object.hasOwn(payload.data?.tables || {}, "kar_shirt_guides");
         const hasGuideSchema = Object.hasOwn(payload.data?.schema || {}, "kar_shirt_guides");

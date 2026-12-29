@@ -79,7 +79,7 @@ Kör eller kör om [db/leader-documents.sql](db/leader-documents.sql) efter [db/
 
 En inloggad administratör med kårtillhörighet kan under **Administration → Kårens säkerhetskopia** exportera kårens databasuppgifter och uppladdade märkesbilder till en JSON-fil. Backupen innehåller bland annat scouter och privata planeringar: filen är inte krypterad och ska förvaras säkert. Kontrollera att nedladdningen verkligen har slutförts. Saknas en märkesbild avbryts exporten.
 
-Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/leader-documents.sql](db/leader-documents.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
+Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/leader-documents.sql](db/leader-documents.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/materialmallar.sql](db/materialmallar.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
 
 För återställning skapar en systemadministratör först en kår och ett administratörskonto i den nya miljön. Logga in som den kåradministratören, välj backupfilen och granska sammanställningen. Målkåren måste vara tom. Kårens befintliga namn, ort och koordinater behålls; uppgifterna i backupen visas som källa men ersätter dem inte. Den importerande administratören blir ägare till planeringarna; tidigare skapare och registrerare återställs inte. Delningstoken tas bort, så nya delningslänkar måste skapas.
 
@@ -152,6 +152,16 @@ Skriv `**text**` i sångtexten för att visa texten i fetstil. Markeringen gäll
 ## Arrangemang
 
 Arrangemang (till exempel hajker, övernattningar och läger) hanteras separat från terminsplaneringarna. De kan innehålla ett datumspann, en dagsagenda med måltider, aktiviteter och fria programpunkter, status, anteckningar och erfarenheter efteråt. Recept och aktiviteter väljs från respektive bibliotek; egna poster går också att skriva in.
+
+### Materialmallar
+
+Från arrangemangssidan öppnas **Kårens materialmallar**. En mall innehåller materialrader med valfri grupp och beskrivning, antal och valfri vikt per styck eller paket i kilogram. Summan räknas automatiskt; om en eller flera vikter saknas visas endast en känd delvikt. För att undvika dubbelräkning ska vikten för ett paket inte också registreras på separata rader för dess innehåll.
+
+Inloggade med kårtillhörighet kan läsa mallarna. Ledare och administratörer kan skapa, redigera och ta bort dem. Om en annan användare har ändrat samma mall nekas en äldre sparning; kopiera eventuella osparade ändringar och ladda om sidan. Mallarna sparas i databasen och är inte tillgängliga i lokalt läge. De ingår i kårbackup och återställning men kan ännu inte kopieras selektivt från backupvisaren. Kopiering till arrangemang och planering av släp ingår inte i detta steg.
+
+Kör [db/materialmallar.sql](db/materialmallar.sql) efter [db/schema.sql](db/schema.sql) och kör sedan om [db/kar-backup.sql](db/kar-backup.sql) i varje Supabase-miljö innan den uppdaterade webbplatsen används. Äldre säkerhetskopior kan fortfarande återställas med tomt mallregister.
+
+### Planering av arrangemang
 
 Välj en eller flera avdelningar per arrangemang. Varje agendapost kan vara gemensam eller riktas till ett urval, och dagsvyn visar posterna i tidsrader med avdelningskolumner.
 

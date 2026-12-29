@@ -10,6 +10,7 @@
         ["arshjul", "Årshjul", true],
         ["planeringar", "Planeringar", true],
         ["scouts", "Scouter", false],
+        ["materialmallar", "Materialmallar", false],
         ["scout_badges", "Scouternas märkesstatus", false],
         ["kar_arshjul_settings", "Årshjulsinställningar", false],
         ["kokbok_recept_kategorier", "Receptkategorier", false],

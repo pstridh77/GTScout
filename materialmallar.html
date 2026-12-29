@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Materialmallar – GTScout</title>
+    <link rel="icon" href="images/marken/lagerbal.png">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/materialmallar.css">
+    <script src="js/supabase-config.js"></script>
+    <script src="js/supabase-config.local.js"></script>
+    <script src="js/auth.js"></script>
+</head>
+<body>
+    <header class="material-header">
+        <a href="arrangemang.html">← Till arrangemang</a>
+        <div id="authArea" class="auth-area"></div>
+        <script>window.GTScoutAuth?.renderPreview();</script>
+    </header>
+    <main class="material-page">
+        <h1>Materialmallar</h1>
+        <p>Samla återanvändbara listor för kårens gemensamma utrustning. En vikt kan avse ett helt paket, exempelvis en låda med innehåll. Undvik att lägga samma vikt på både lådan och dess innehåll.</p>
+        <p id="materialStatus" role="status" aria-live="polite"></p>
+        <button id="newMaterialTemplate" class="btn-primary" type="button" disabled>+ Ny mall</button>
+        <section aria-labelledby="materialListTitle">
+            <h2 id="materialListTitle">Kårens mallar</h2>
+            <div id="materialTemplates"></div>
+        </section>
+        <section id="materialEditor" hidden aria-labelledby="materialEditorTitle">
+            <h2 id="materialEditorTitle">Ny mall</h2>
+            <form id="materialForm">
+                <label>Mallens namn <input name="title" maxlength="120" required></label>
+                <p>Antal anges som hela paket eller stycken. Lämna vikten tom om den är okänd.</p>
+                <div id="materialRows"></div>
+                <button id="addMaterialRow" class="btn-secondary" type="button">+ Lägg till rad</button>
+                <p id="materialFormStatus" role="status" aria-live="polite"></p>
+                <div class="material-actions">
+                    <button class="btn-primary" type="submit">Spara mall</button>
+                    <button id="cancelMaterialEdit" class="btn-secondary" type="button">Avbryt</button>
+                </div>
+            </form>
+        </section>
+    </main>
+    <script src="js/materialmallar-model.js"></script>
+    <script src="js/materialmallar.js"></script>
+</body>
+</html>

@@ -58,7 +58,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await db.exec(schema);
         assert.equal((await db.query(`select column_name from information_schema.columns
             where table_schema = 'public' and table_name = 'custom_badges' and column_name = 'tillhorighet'`)).rows.length, 0);
-        for (const file of ["arrangemang.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql", "kar-backup-copy.sql"]) {
+        for (const file of ["arrangemang.sql", "materialmallar.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql", "kar-backup-copy.sql"]) {
             await db.exec(sql(file));
         }
         await db.exec(sql("kar-backup-copy.sql"));
@@ -99,6 +99,9 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             insert into public.arrangemang(id, kar_id, title, start_date, end_date, data)
               values ('60000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
                 'Läger', '2026-01-01', '2026-01-02', '{"title":"Läger"}');
+            insert into public.materialmallar(id, kar_id, title, items)
+              values ('60000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
+                'Kök', '[{"name":"Kastrull","group":"Kök","description":"","quantity":3,"weight":1.2}]');
             insert into public.arshjul(id, kar_id, name, data)
               values ('70000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
                 'Hjul', '{"name":"Hjul","recurrence_format":2}');
@@ -115,9 +118,19 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             set role authenticated;
             select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', false);
         `);
+        const updatedTemplate = await db.query(`update public.materialmallar set title = 'Lägerkök'
+            where id = '60000000-0000-0000-0000-000000000002' and version = 1 returning version`);
+        assert.equal(updatedTemplate.rows[0].version, 2);
+        const staleTemplate = await db.query(`update public.materialmallar set title = 'Gammal'
+            where id = '60000000-0000-0000-0000-000000000002' and version = 1 returning id`);
+        assert.equal(staleTemplate.rows.length, 0);
+        await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', false)");
+        assert.equal((await db.query("select id from public.materialmallar")).rows.length, 0);
+        await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', false)");
         const source = (await db.query("select public.export_kar_backup() as backup")).rows[0].backup;
         assert.equal(source.tables.aktiviteter.length, 1);
         assert.equal(source.tables.planeringar.length, 1);
+        assert.equal(source.tables.materialmallar[0].items[0].weight, 1.2);
         assert.equal(source.tables.scout_badges.length, 1);
         assert.equal(source.tables.badge_activities[0].activity_id, "other-activity");
         assert.equal(source.tables.badge_placements[0].placement, "Kårens vänstra bröstficka");
@@ -155,6 +168,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             assert.equal(restored.tables[table].length, rows.length, `row count for ${table}`);
         }
         assert.equal(restored.tables.scout_badges[0].status, "completed");
+        assert.equal(restored.tables.materialmallar[0].items[0].quantity, 3);
         assert.equal(restored.tables.planeringar[0].created_by, "10000000-0000-0000-0000-000000000003");
         assert.equal(restored.tables.planeringar[0].visibility, "private");
         assert.equal(restored.tables.planeringar[0].data.share_token, undefined);
