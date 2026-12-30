@@ -99,9 +99,10 @@
             return responsibility;
         }).filter(entry => entry.person || entry.role || entry.description) : [];
         const equipment = item.equipment && typeof item.equipment === "object" ? item.equipment : {};
-        const materialFormat = equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3;
-        const componentFormat = equipment.material_format === 2 || equipment.material_format === 3;
-        const allocationFormat = equipment.material_format === 3;
+        const materialFormat = equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4;
+        const componentFormat = equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4;
+        const allocationFormat = equipment.material_format === 3 || equipment.material_format === 4;
+        const packingFormat = equipment.material_format === 4;
         const equipmentItems = Array.isArray(equipment.items) ? equipment.items.map(entry => {
             const scope = ["general", "kitchen", "department", "agenda"].includes(entry?.scope) ? entry.scope : "general";
             const normalized = {
@@ -134,7 +135,8 @@
                                 quantity: allocation?.quantity === null || allocation?.quantity === undefined
                                     ? null
                                     : Number.isSafeInteger(Number(allocation.quantity)) && Number(allocation.quantity) > 0 && Number(allocation.quantity) <= 10000
-                                        ? Number(allocation.quantity) : null
+                                        ? Number(allocation.quantity) : null,
+                                ...(packingFormat ? { packed: allocation?.packed === true } : {})
                             }))
                             : []
                     } : {}),
@@ -239,7 +241,7 @@
             checklist: item.checklist.map(task => ({ ...task })),
             responsibilities: item.responsibilities.map(entry => ({ ...entry })),
             equipment: {
-                ...(item.equipment.material_format === 1 || item.equipment.material_format === 2 || item.equipment.material_format === 3
+                ...(item.equipment.material_format === 1 || item.equipment.material_format === 2 || item.equipment.material_format === 3 || item.equipment.material_format === 4
                     ? { material_format: item.equipment.material_format } : {}),
                 items: item.equipment.items.map(entry => ({ ...entry })),
                 tents_by_department: Object.fromEntries(Object.entries(item.equipment.tents_by_department).map(([department, tents]) => [department, { ...tents }])),

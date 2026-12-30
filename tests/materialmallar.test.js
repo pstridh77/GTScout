@@ -53,6 +53,8 @@ test("mallar are kår-scoped and use version checks for updates and deletes", ()
     assert.match(arrangementSql, /old\.data #> '\{equipment,material_format\}' = '1'::jsonb/);
     assert.match(arrangementSql, /old\.data #> '\{equipment,material_format\}' = '2'::jsonb/);
     assert.match(arrangementSql, /old\.data #> '\{equipment,material_format\}' = '3'::jsonb/);
+    assert.match(arrangementSql, /old\.data #> '\{equipment,material_format\}' = '4'::jsonb/);
     assert.match(arrangementSql, /new\.data #> '\{equipment,material_format\}' is distinct from '2'::jsonb/);
     assert.match(arrangementSql, /new\.data #> '\{equipment,material_format\}' is distinct from '3'::jsonb/);
+    assert.match(arrangementSql, /new\.data #> '\{equipment,material_format\}' is distinct from '4'::jsonb/);
 });

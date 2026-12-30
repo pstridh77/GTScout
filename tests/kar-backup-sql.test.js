@@ -146,6 +146,10 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             where id = '60000000-0000-0000-0000-000000000001'`);
         await assert.rejects(db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":2,"items":[]}}'
             where id = '60000000-0000-0000-0000-000000000001'`), /materialfördelning per släp/);
+        await db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":4,"items":[{"name":"Stormkök","quantity":2,"unit_weight":2,"trailer_allocations":[{"trailer_id":"70000000-0000-0000-0000-000000000001","quantity":1,"packed":true}]}]}}'
+            where id = '60000000-0000-0000-0000-000000000001'`);
+        await assert.rejects(db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":3,"items":[]}}'
+            where id = '60000000-0000-0000-0000-000000000001'`), /packstatus för material/);
         await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', false)");
         assert.equal((await db.query("select id from public.materialmallar")).rows.length, 0);
         assert.equal((await db.query("select id from public.slap")).rows.length, 0);

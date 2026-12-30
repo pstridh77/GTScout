@@ -4,7 +4,7 @@
         const loads = new Map();
         const unassigned = { rows: 0, knownKg: 0, missingRows: 0, invalidRows: 0, items: [] };
 
-        const addItem = (target, item, quantity) => {
+        const addItem = (target, item, quantity, packed = false) => {
             const weight = Number.isFinite(item.unit_weight) && item.unit_weight >= 0 ? item.unit_weight : null;
             const knownKg = Number.isSafeInteger(quantity) && quantity > 0 && weight !== null
                 ? Math.round(quantity * weight * 1000) / 1000
@@ -12,16 +12,16 @@
             target.rows += 1;
             if (knownKg === null) target.missingRows += 1;
             else target.knownKg = Math.round((target.knownKg + knownKg) * 1000) / 1000;
-            target.items.push({ item: { ...item, quantity }, knownKg });
+            target.items.push({ item: { ...item, quantity, packed }, knownKg });
         };
 
-        const addToTrailer = (trailerId, item, quantity) => {
+        const addToTrailer = (trailerId, item, quantity, packed = false) => {
             let target = loads.get(trailerId);
             if (!target) {
                 target = { trailer: byId.get(trailerId) || null, trailerId, knownKg: 0, missingRows: 0, items: [] };
                 loads.set(trailerId, target);
             }
-            addItem(target, item, quantity);
+            addItem(target, item, quantity, packed);
         };
 
         for (const item of items) {
@@ -38,7 +38,7 @@
                 if (allocations.length === 1 && allocations[0]
                     && (allocations[0].quantity === null || allocations[0].quantity === undefined)
                     && typeof allocations[0].trailer_id === "string" && allocations[0].trailer_id.trim()) {
-                    addToTrailer(allocations[0].trailer_id.trim(), item, null);
+                    addToTrailer(allocations[0].trailer_id.trim(), item, null, allocations[0].packed === true);
                 } else {
                     addItem(unassigned, item, null);
                     if (allocations.length) unassigned.invalidRows += 1;
@@ -61,11 +61,17 @@
             for (const allocation of allocations) {
                 unassignedQuantity -= allocation.quantity;
                 const trailerId = typeof allocation.trailer_id === "string" ? allocation.trailer_id.trim() : "";
-                if (trailerId) assignedByTrailer.set(trailerId, (assignedByTrailer.get(trailerId) || 0) + allocation.quantity);
+                if (trailerId) {
+                    const existing = assignedByTrailer.get(trailerId);
+                    assignedByTrailer.set(trailerId, {
+                        quantity: (existing?.quantity || 0) + allocation.quantity,
+                        packed: existing ? existing.packed && allocation.packed === true : allocation.packed === true
+                    });
+                }
                 else addItem(unassigned, item, allocation.quantity);
             }
-            for (const [trailerId, assignedQuantity] of assignedByTrailer) {
-                addToTrailer(trailerId, item, assignedQuantity);
+            for (const [trailerId, allocation] of assignedByTrailer) {
+                addToTrailer(trailerId, item, allocation.quantity, allocation.packed);
             }
             if (unassignedQuantity > 0) addItem(unassigned, item, unassignedQuantity);
         }

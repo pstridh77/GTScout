@@ -613,17 +613,19 @@ function renderTrailerPlan(item, materials, editable) {
     const registryLoaded = typeof arrangementTrailerLoaded !== "undefined" && arrangementTrailerLoaded;
     const plan = model.summarize(materials, trailers);
     const format = value => new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(value);
-    const renderPackItems = load => `<ul class="arrangement-trailer-pack-items">${load.items.map(({ item, knownKg }) => {
-        const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? `${item.quantity} × ` : "";
-        const unit = Number.isFinite(item.unit_weight) && item.unit_weight >= 0
-            ? ` · ${format(item.unit_weight)} kg/st${knownKg === null ? "" : ` · ${format(knownKg)} kg`}`
+    const renderPackItems = load => `<ul class="arrangement-trailer-pack-items">${load.items.map(({ item: material, knownKg }) => {
+        const quantity = Number.isSafeInteger(material.quantity) && material.quantity > 0 ? `${material.quantity} × ` : "";
+        const unit = Number.isFinite(material.unit_weight) && material.unit_weight >= 0
+            ? ` · ${format(material.unit_weight)} kg/st${knownKg === null ? "" : ` · ${format(knownKg)} kg`}`
             : "";
         const missing = knownKg === null ? "<small>Vikt eller antal saknas</small>" : "";
-        const detail = [item.group, item.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
+        const detail = [material.group, material.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
         const details = detail ? `<small>${detail}</small>` : "";
-        const components = Array.isArray(item.components) && item.components.length
-            ? `<small>Ingår:</small><ul>${item.components.map(component => `<li>${escapeArrangementHtml(component)}</li>`).join("")}</ul>` : "";
-        return `<li><span>${quantity}${escapeArrangementHtml(item.name)}${escapeArrangementHtml(unit)}</span>${details}${missing}${components}</li>`;
+        const components = Array.isArray(material.components) && material.components.length
+            ? `<small>Ingår:</small><ul>${material.components.map(component => `<li>${escapeArrangementHtml(component)}</li>`).join("")}</ul>` : "";
+        const checkoff = load.trailerId
+            ? `<label class="arrangement-trailer-pack-check"><input type="checkbox"${editable ? ` data-equipment-allocation-packed="${escapeArrangementHtml(material.id)}" data-trailer-id="${escapeArrangementHtml(load.trailerId)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"` : " disabled"}${material.packed ? " checked" : ""} aria-label="${material.packed ? "Packad" : "Ej packad"}: ${escapeArrangementHtml(material.name)}"><span>${material.packed ? "Packad" : "Ej packad"}</span></label>` : "";
+        return `<li>${checkoff}<span>${quantity}${escapeArrangementHtml(material.name)}${escapeArrangementHtml(unit)}</span>${details}${missing}${components}</li>`;
     }).join("")}</ul>`;
     const trailerSections = plan.trailers.map(load => {
         const capacity = Number.isFinite(load.trailer?.payload_kg) ? Number(load.trailer.payload_kg) : null;
@@ -635,7 +637,8 @@ function renderTrailerPlan(item, materials, editable) {
             load.missingRows ? `Vikt eller antal saknas för ${load.missingRows} ${load.missingRows === 1 ? "rad" : "rader"}` : "",
             !load.trailer && registryLoaded ? "Släpet finns inte i kårens register" : ""
         ].filter(Boolean);
-        return `<li class="arrangement-trailer-load${over || (!load.trailer && registryLoaded) ? " arrangement-trailer-load--warning" : ""}"><strong>${escapeArrangementHtml(title)}</strong><span>${format(load.knownKg)} kg känd last${capacity === null ? "" : ` av ${format(capacity)} kg`}</span>${warnings.map(message => `<small>${escapeArrangementHtml(message)}</small>`).join("")}<h5>Packlista</h5>${renderPackItems(load)}</li>`;
+        const packedCount = load.items.filter(({ item }) => item.packed).length;
+        return `<li class="arrangement-trailer-load${over || (!load.trailer && registryLoaded) ? " arrangement-trailer-load--warning" : ""}"><strong>${escapeArrangementHtml(title)}</strong><span>${format(load.knownKg)} kg känd last${capacity === null ? "" : ` av ${format(capacity)} kg`}</span>${warnings.map(message => `<small>${escapeArrangementHtml(message)}</small>`).join("")}<h5>Packlista · ${packedCount} av ${load.items.length} rader packade</h5>${renderPackItems(load)}</li>`;
     }).join("");
     const unassigned = plan.unassigned.rows
         ? `<div class="arrangement-trailer-unassigned"><p>Ej fördelat: ${plan.unassigned.rows} material${plan.unassigned.rows === 1 ? "rad" : "rader"} · ${format(plan.unassigned.knownKg)} kg känd vikt${plan.unassigned.missingRows ? ` · vikt eller antal saknas för ${plan.unassigned.missingRows} ${plan.unassigned.missingRows === 1 ? "rad" : "rader"}` : ""}${plan.unassigned.invalidRows ? ` · kontrollera fördelningen för ${plan.unassigned.invalidRows} ${plan.unassigned.invalidRows === 1 ? "rad" : "rader"}` : ""}.</p><h5>Ej fördelad packlista</h5>${renderPackItems(plan.unassigned)}</div>` : "";
@@ -647,7 +650,7 @@ function renderTrailerPlan(item, materials, editable) {
 
 function cloneArrangementEquipment(equipment = {}) {
     return {
-        ...(equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 ? { material_format: equipment.material_format } : {}),
+        ...(equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4 ? { material_format: equipment.material_format } : {}),
         items: (equipment.items || []).map(entry => ({
             ...entry,
             ...(Array.isArray(entry.trailer_allocations)
@@ -727,7 +730,7 @@ async function addArrangementMaterialTemplate(button) {
     const template = arrangementMaterialTemplates.find(item => item.id === templateId);
     if (!arrangement || !template || !isArrangementDetailEditable(arrangement)) return;
     const equipment = cloneArrangementEquipment(arrangement.equipment);
-    equipment.material_format = equipment.material_format === 3 ? 3 : 2;
+    equipment.material_format = equipment.material_format === 4 ? 4 : equipment.material_format === 3 ? 3 : 2;
     equipment.items.push(...template.items.map(item => ({
         id: crypto.randomUUID(),
         name: item.name,
@@ -3322,7 +3325,7 @@ async function openArrangementEditor(item = null, focusAgendaId = "", isCopy = f
         return { ...entry, id };
     });
     draftEquipment = {
-        ...(item?.equipment?.material_format === 1 || item?.equipment?.material_format === 2 || item?.equipment?.material_format === 3
+        ...(item?.equipment?.material_format === 1 || item?.equipment?.material_format === 2 || item?.equipment?.material_format === 3 || item?.equipment?.material_format === 4
             ? { material_format: item.equipment.material_format } : {}),
         items: (item?.equipment?.items || []).map(entry => ({
             ...entry,
@@ -3541,6 +3544,33 @@ arrangementsGrid.addEventListener("toggle", event => {
 }, true);
 
 arrangementsGrid.addEventListener("change", async event => {
+    const packedControl = event.target.closest("[data-equipment-allocation-packed]");
+    if (packedControl) {
+        const arrangement = arrangements.find(item => item.id === packedControl.dataset.arrangementId);
+        if (!arrangement || !isArrangementDetailEditable(arrangement)) return;
+        const equipment = cloneArrangementEquipment(arrangement.equipment);
+        const entry = equipment.items.find(material => material.id === packedControl.dataset.equipmentAllocationPacked);
+        if (!entry) return;
+        const allocations = getArrangementTrailerAllocations(entry);
+        const allocation = allocations.find(value => value.trailer_id === packedControl.dataset.trailerId);
+        if (!allocation) return;
+        allocation.packed = packedControl.checked;
+        entry.trailer_allocations = allocations.map(value => ({
+            trailer_id: typeof value.trailer_id === "string" ? value.trailer_id : "",
+            quantity: Number.isSafeInteger(value.quantity) ? value.quantity : null,
+            packed: value.packed === true
+        }));
+        delete entry.trailer_id;
+        equipment.material_format = 4;
+        packedControl.disabled = true;
+        try {
+            await saveArrangementEquipment(arrangement, equipment);
+        } catch (error) {
+            showArrangementToast(error.message || "Packstatus kunde inte sparas.", "error");
+            renderArrangements();
+        }
+        return;
+    }
     const allocationControl = event.target.closest("[data-equipment-allocation-trailer], [data-equipment-allocation-quantity]");
     if (allocationControl) {
         const arrangement = arrangements.find(item => item.id === allocationControl.dataset.arrangementId);
@@ -3586,12 +3616,14 @@ arrangementsGrid.addEventListener("change", async event => {
             renderArrangements();
             return;
         }
+        allocations[index].packed = false;
         entry.trailer_allocations = allocations.map(allocation => ({
             trailer_id: typeof allocation.trailer_id === "string" ? allocation.trailer_id : "",
-            quantity: quantityKnown ? allocation.quantity : null
+            quantity: quantityKnown ? allocation.quantity : null,
+            packed: allocation.packed === true
         }));
         delete entry.trailer_id;
-        equipment.material_format = 3;
+        equipment.material_format = equipment.material_format === 4 ? 4 : 3;
         allocationControl.disabled = true;
         try {
             await saveArrangementEquipment(arrangement, equipment);
@@ -3657,7 +3689,7 @@ arrangementsGrid.addEventListener("submit", async event => {
             return;
         }
         const updates = { name, scope, department: scope === "department" ? department : "", agenda_id: "" };
-        if (equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3) {
+        if (equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4) {
             const quantityText = String(formData.get("quantity") || "").trim();
             const weightText = String(formData.get("unit_weight") || "").trim().replace(",", ".");
             const quantity = quantityText ? Number(quantityText) : null;
@@ -3680,6 +3712,9 @@ arrangementsGrid.addEventListener("submit", async event => {
                     return;
                 }
             }
+            if (quantity !== entry.quantity && Array.isArray(entry.trailer_allocations)) {
+                entry.trailer_allocations.forEach(allocation => { allocation.packed = false; });
+            }
             Object.assign(updates, {
                 group: String(formData.get("group") || "").trim(),
                 description: String(formData.get("description") || "").trim(),
@@ -3691,7 +3726,7 @@ arrangementsGrid.addEventListener("submit", async event => {
                 status.textContent = "Ange högst 50 innehållsdelar med max 120 tecken per del.";
                 return;
             }
-            equipment.material_format = equipment.material_format === 3 ? 3 : 2;
+            equipment.material_format = equipment.material_format === 4 ? 4 : equipment.material_format === 3 ? 3 : 2;
             updates.components = components;
         }
         Object.assign(entry, updates);
@@ -3767,7 +3802,7 @@ arrangementsGrid.addEventListener("click", async event => {
         }
         entry.trailer_allocations = allocations;
         delete entry.trailer_id;
-        equipment.material_format = 3;
+        equipment.material_format = equipment.material_format === 4 ? 4 : 3;
         button.disabled = true;
         try {
             await saveArrangementEquipment(arrangement, equipment);
@@ -3797,7 +3832,7 @@ arrangementsGrid.addEventListener("click", async event => {
         const departmentOptions = arrangement.departments.map(department =>
             `<option value="${escapeArrangementHtml(department)}"${entry.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
         ).join("");
-        const templateFields = arrangement.equipment.material_format === 1 || arrangement.equipment.material_format === 2 || arrangement.equipment.material_format === 3
+        const templateFields = arrangement.equipment.material_format === 1 || arrangement.equipment.material_format === 2 || arrangement.equipment.material_format === 3 || arrangement.equipment.material_format === 4
             ? `<label><span>Grupp</span><input type="text" name="group" maxlength="120" value="${escapeArrangementHtml(entry.group || "")}"></label><label><span>Beskrivning</span><textarea name="description" maxlength="1000">${escapeArrangementHtml(entry.description || "")}</textarea></label><label><span>Antal enheter</span><input type="number" name="quantity" min="1" max="10000" step="1" value="${entry.quantity ?? ""}"></label><label><span>Vikt per enhet (kg, inklusive innehåll)</span><input type="text" name="unit_weight" inputmode="decimal" value="${entry.unit_weight ?? ""}"></label><label><span>Delar som ingår (en per rad)</span><textarea name="components" maxlength="5000">${escapeArrangementHtml(Array.isArray(entry.components) ? entry.components.join("\n") : "")}</textarea></label>` : "";
         row.innerHTML = `<form class="arrangement-equipment-edit-form" data-edit-equipment-form data-arrangement-id="${escapeArrangementHtml(arrangement.id)}" data-equipment-item="${escapeArrangementHtml(entry.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required value="${escapeArrangementHtml(entry.name)}"></label><label><span>Gäller</span><select name="scope"><option value="general"${entry.scope === "general" ? " selected" : ""}>Allmänt</option><option value="kitchen"${entry.scope === "kitchen" ? " selected" : ""}>Matlag</option><option value="department"${entry.scope === "department" ? " selected" : ""}>Avdelning</option></select></label><label class="${entry.scope === "department" ? "" : "hidden"}" data-equipment-department-field><span>Avdelning</span><select name="department">${departmentOptions}</select></label>${templateFields}<span class="arrangement-equipment-edit-actions"><button type="submit" class="btn-secondary">Spara</button><button type="button" class="btn-secondary" data-cancel-equipment-edit>Avbryt</button></span><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>`;
         row.querySelector("input[name='name']").focus();

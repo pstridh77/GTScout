@@ -210,18 +210,24 @@ language plpgsql
 set search_path = public, pg_temp
 as $$
 begin
-    if old.data #> '{equipment,material_format}' = '3'::jsonb
-       and new.data #> '{equipment,material_format}' is distinct from '3'::jsonb then
+    if old.data #> '{equipment,material_format}' = '4'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
+        raise exception 'Arrangemanget innehåller packstatus för material som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+    elsif old.data #> '{equipment,material_format}' = '3'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '3'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
         raise exception 'Arrangemanget innehåller materialfördelning per släp som den här appversionen inte stöder. Ladda om appen innan du sparar.';
     elsif old.data #> '{equipment,material_format}' = '2'::jsonb
        and new.data #> '{equipment,material_format}' is distinct from '2'::jsonb then
-        if new.data #> '{equipment,material_format}' is distinct from '3'::jsonb then
+        if new.data #> '{equipment,material_format}' is distinct from '3'::jsonb
+           and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
             raise exception 'Arrangemanget innehåller material med kit-innehåll som den här appversionen inte stöder. Ladda om appen innan du sparar.';
         end if;
     elsif old.data #> '{equipment,material_format}' = '1'::jsonb
        and new.data #> '{equipment,material_format}' is distinct from '1'::jsonb
        and new.data #> '{equipment,material_format}' is distinct from '2'::jsonb
-       and new.data #> '{equipment,material_format}' is distinct from '3'::jsonb then
+       and new.data #> '{equipment,material_format}' is distinct from '3'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
         raise exception 'Arrangemanget innehåller material med antal och vikter som den här appversionen inte stöder. Ladda om appen innan du sparar.';
     end if;
     return new;
