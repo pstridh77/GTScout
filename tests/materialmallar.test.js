@@ -44,4 +44,7 @@ test("mallar are kår-scoped and use version checks for updates and deletes", ()
     const source = read("js/materialmallar.js");
     assert.match(source, /\.eq\("version", editing\.version\)/);
     assert.match(source, /\.eq\("version", template\.version\)/);
+    const arrangementSql = read("db/arrangemang.sql");
+    assert.match(arrangementSql, /old\.data #> '\{equipment,material_format\}' = '1'::jsonb/);
+    assert.match(arrangementSql, /new\.data #> '\{equipment,material_format\}' is distinct from '1'::jsonb/);
 });

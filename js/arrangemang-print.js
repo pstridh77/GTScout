@@ -140,9 +140,22 @@
     function renderPacking(arrangement, activities) {
         const departments = arrangement.departments || [];
         const equipment = arrangement.equipment || {};
+        const formatWeight = value => new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(value);
+        const equipmentRow = entry => {
+            const quantity = Number.isSafeInteger(entry.quantity) && entry.quantity > 0 ? `${entry.quantity} × ` : "";
+            const details = [entry.group, entry.description].filter(Boolean).map(escapeHtml).join(" · ");
+            let weight = "";
+            if (Number.isFinite(entry.unit_weight) && entry.unit_weight >= 0) {
+                weight = Number.isSafeInteger(entry.quantity) && entry.quantity > 0
+                    ? ` · ${formatWeight(entry.unit_weight)} kg/st · ${formatWeight(Math.round(entry.quantity * entry.unit_weight * 1000) / 1000)} kg`
+                    : ` · ${formatWeight(entry.unit_weight)} kg/st`;
+            }
+            return `${details ? `<small>${details}</small> ` : ""}${quantity}${escapeHtml(entry.name)}${weight ? `<small>${escapeHtml(weight)}</small>` : ""}`;
+        };
         const rowsByDepartment = new Map(departments.map(department => [department, []]));
-        const generalRows = (equipment.items || []).filter(entry => entry.scope === "general").map(entry => escapeHtml(entry.name));
-        (equipment.items || []).filter(entry => entry.scope === "department").forEach(entry => rowsByDepartment.get(entry.department)?.push(escapeHtml(entry.name)));
+        const generalRows = (equipment.items || []).filter(entry => entry.scope === "general").map(equipmentRow);
+        (equipment.items || []).filter(entry => entry.scope === "kitchen").forEach(entry => generalRows.push(equipmentRow(entry)));
+        (equipment.items || []).filter(entry => entry.scope === "department").forEach(entry => rowsByDepartment.get(entry.department)?.push(equipmentRow(entry)));
         (arrangement.agenda || []).forEach(entry => {
             const entryMaterials = [...(entry.materials || [])];
             if (entry.kind === "activity" && entry.source_type === "activity") {
@@ -171,7 +184,16 @@
         }).filter(Boolean);
         const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
         if (!materialSections && !tentRows.length && !checklist.length) return "";
-        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
+        const materialWeights = equipment.material_format === 1 ? (equipment.items || []).filter(entry => entry.scope !== "agenda") : [];
+        const knownWeight = materialWeights.reduce((total, entry) =>
+            Number.isSafeInteger(entry.quantity) && entry.quantity > 0 && Number.isFinite(entry.unit_weight) && entry.unit_weight >= 0
+                ? total + Math.round(entry.quantity * entry.unit_weight * 1000) : total, 0) / 1000;
+        const missingWeights = materialWeights.filter(entry => !Number.isSafeInteger(entry.quantity) || entry.quantity <= 0
+            || !Number.isFinite(entry.unit_weight) || entry.unit_weight < 0).length;
+        const weightSummary = materialWeights.length
+            ? `<p>${missingWeights ? "Känd delvikt" : "Beräknad materialvikt"}: ${escapeHtml(formatWeight(knownWeight))} kg${missingWeights ? ` · vikt eller antal saknas för ${missingWeights} ${missingWeights === 1 ? "rad" : "rader"}` : ""}. Tält, aktivitetsmaterial och programpunkter ingår inte i viktsumman.</p>`
+            : "";
+        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${weightSummary}${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
     }
 
     function renderPlanningDocument(arrangement, recipes, activities, songs) {

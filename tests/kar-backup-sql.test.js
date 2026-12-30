@@ -124,6 +124,10 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         const staleTemplate = await db.query(`update public.materialmallar set title = 'Gammal'
             where id = '60000000-0000-0000-0000-000000000002' and version = 1 returning id`);
         assert.equal(staleTemplate.rows.length, 0);
+        await db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":1,"items":[{"name":"Kastrull","quantity":3,"unit_weight":1.2}]}}'
+            where id = '60000000-0000-0000-0000-000000000001'`);
+        await assert.rejects(db.exec(`update public.arrangemang set data = '{"equipment":{"items":[]}}'
+            where id = '60000000-0000-0000-0000-000000000001'`), /material med antal och vikter/);
         await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', false)");
         assert.equal((await db.query("select id from public.materialmallar")).rows.length, 0);
         await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', false)");

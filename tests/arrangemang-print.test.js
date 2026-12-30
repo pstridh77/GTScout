@@ -74,6 +74,33 @@ test("planning print omits empty sections but retains planned content", () => {
     assert.doesNotMatch(checklistOnly, /packing-grid|<h3>Tält och hängmattor<\/h3>/);
 });
 
+test("planning print shows copied package quantities and weighs only known equipment", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const html = context.renderPlanningDocument({
+        title: "Hajk", equipment: {
+            material_format: 1,
+            items: [
+                { id: "box", name: "Låda 1", scope: "general", group: "Grönt skåp", description: "Bestick", quantity: 2, unit_weight: 4.6 },
+                { id: "pot", name: "Kastrull", scope: "kitchen", group: "Kök", quantity: 3, unit_weight: 1.2 },
+                { id: "unknown", name: "Vattenbehållare", scope: "general", quantity: 1, unit_weight: null }
+            ]
+        },
+        agenda: [{ id: "activity", kind: "program", title: "Matlagning", materials: ["Aktivitetsrep"] }]
+    }, [], [], []);
+    assert.match(html, /2 × Låda 1/);
+    assert.match(html, /4,6 kg\/st · 9,2 kg/);
+    assert.match(html, /3 × Kastrull/);
+    assert.match(html, /Känd delvikt: 12,8 kg · vikt eller antal saknas för 1 rad/);
+    assert.match(html, /Aktivitetsrep/);
+    assert.doesNotMatch(html, /Känd delvikt[^]*Aktivitetsrep/);
+    const old = context.renderPlanningDocument({
+        title: "Äldre", equipment: { items: [{ id: "manual", name: "Rep", scope: "general" }] }
+    }, [], [], []);
+    assert.doesNotMatch(old, /Beräknad materialvikt|Känd delvikt/);
+});
+
 test("planning schedule prints effective agenda participant counts including zero", () => {
     const source = readScript("arrangemang-print.js");
     const context = vm.createContext({ window: {}, Intl });

@@ -36,6 +36,7 @@ const arrangementSyncStatus = document.getElementById("arrangementSyncStatus");
 const isSharedArrangementView = new URLSearchParams(window.location.search).has("share");
 
 let arrangements = [];
+let arrangementMaterialTemplates = [];
 let recipes = [];
 let activities = [];
 let campfireSongs = [];
@@ -431,10 +432,16 @@ function renderArrangementEquipment(item, editable) {
         : "";
     const compareMaterialNames = (left, right) => left.name.localeCompare(right.name, "sv");
     const renderManualMaterialRow = (entry, source = "") => {
+        const quantity = Number.isSafeInteger(entry.quantity) && entry.quantity > 0 ? `${entry.quantity} × ` : "";
+        const weight = Number.isFinite(entry.unit_weight) && entry.unit_weight >= 0
+            ? `<small>${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(entry.unit_weight)} kg/st${Number.isSafeInteger(entry.quantity) && entry.quantity > 0
+                ? ` · totalt ${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(Math.round(entry.quantity * entry.unit_weight * 1000) / 1000)} kg`
+                : ""}</small>` : "";
+        const detail = [entry.group, entry.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
         const actions = editable
             ? `<span class="arrangement-equipment-actions"><button type="button" class="arrangement-equipment-edit" data-edit-equipment="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}" aria-label="Redigera ${escapeArrangementHtml(entry.name)}" title="Redigera material"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75-11.06 11.06ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>${renderRemoveButton(`data-remove-equipment="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"`, entry.name)}</span>`
             : "";
-        return `<li class="arrangement-equipment-row" data-equipment-item="${escapeArrangementHtml(entry.id)}"><span><strong>${escapeArrangementHtml(entry.name)}</strong>${source ? `<small>${escapeArrangementHtml(source)}</small>` : ""}</span>${actions}</li>`;
+        return `<li class="arrangement-equipment-row" data-equipment-item="${escapeArrangementHtml(entry.id)}"><span>${detail ? `<small>${detail}</small>` : ""}<strong>${quantity}${escapeArrangementHtml(entry.name)}</strong>${weight}${source ? `<small>${escapeArrangementHtml(source)}</small>` : ""}</span>${actions}</li>`;
     };
     const renderActivityMaterialRow = entry => {
         const removeAttributes = `data-remove-activity-material="${entry.materialIndex}" data-agenda-id="${escapeArrangementHtml(entry.agendaId)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"`;
@@ -506,6 +513,7 @@ function renderArrangementEquipment(item, editable) {
     const tentSections = editable
         ? `<div class="arrangement-equipment-tent-matrix-wrap"><table class="arrangement-equipment-tent-matrix"><thead><tr><th scope="col">Avdelning</th>${tentHeaders}<th scope="col">Totalt</th></tr></thead><tbody>${tentRows}</tbody><tfoot><tr><th scope="row">Totalt</th>${tentTypes.map(type => `<td>${tentTotals[type]}</td>`).join("")}<td>${tentGrandTotal}</td></tr></tfoot></table></div>`
         : hasTents ? `<div class="arrangement-equipment-tent-list">${tentDepartmentList}</div>` : "";
+    const templateControls = editable ? `<div class="arrangement-equipment-entry arrangement-equipment-template-picker"><h5>Lägg till från materialmall</h5><label><span>Materialmall</span><select data-material-template-select data-arrangement-id="${escapeArrangementHtml(item.id)}" disabled><option value="">Hämta mallar först</option></select></label><div class="arrangement-equipment-actions"><button class="btn-secondary" type="button" data-load-material-templates="${escapeArrangementHtml(item.id)}">Hämta mallar</button><button class="btn-secondary" type="button" data-add-material-template="${escapeArrangementHtml(item.id)}" disabled>Lägg till vald mall</button></div><p class="detail-planning-status" data-template-status role="status" aria-live="polite"></p></div>` : "";
     const editor = editable ? `<form class="arrangement-equipment-add" data-add-equipment="${escapeArrangementHtml(item.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required placeholder="Till exempel stormkök"></label><label><span>Gäller</span><select name="scope"><option value="general">Allmänt</option><option value="kitchen">Matlag</option><option value="department">Avdelning</option></select></label><label class="hidden" data-equipment-department-field><span>Avdelning</span><select name="department">${item.departments.map(department => `<option value="${escapeArrangementHtml(department)}">${escapeArrangementHtml(department)}</option>`).join("")}</select></label><button class="btn-secondary" type="submit">Lägg till</button><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>` : "";
     const selectedTentCount = tentGrandTotal;
     const hammockCount = tentTotals["Hängmatta"];
@@ -513,15 +521,98 @@ function renderArrangementEquipment(item, editable) {
     const materialCount = materials.length + programMaterials.length + activityMaterials.length;
     const countLabel = `${materialCount} material${tentCount ? ` · ${tentCount} tält` : ""}${hammockCount ? ` · ${hammockCount} ${hammockCount === 1 ? "hängmatta" : "hängmattor"}` : ""}`;
     const isOpen = !collapsedArrangementEquipment.has(item.id);
-    return `<details class="arrangement-equipment" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Utrustning och material</strong><span>${editable && !materialCount && !selectedTentCount ? "Lägg till" : countLabel}</span></summary><div class="arrangement-equipment-content">${materialList}${editor ? `<div class="arrangement-equipment-entry"><h5>Lägg till material</h5>${editor}</div>` : ""}${tentSections ? `<h4>Tält och hängmattor per avdelning</h4>${tentSections}` : ""}</div></details>`;
+    return `<details class="arrangement-equipment" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Utrustning och material</strong><span>${editable && !materialCount && !selectedTentCount ? "Lägg till" : countLabel}</span></summary><div class="arrangement-equipment-content">${materialList}${templateControls}${editor ? `<div class="arrangement-equipment-entry"><h5>Lägg till material</h5>${editor}</div>` : ""}${tentSections ? `<h4>Tält och hängmattor per avdelning</h4>${tentSections}` : ""}</div></details>`;
 }
 
 function cloneArrangementEquipment(equipment = {}) {
     return {
+        ...(equipment.material_format === 1 ? { material_format: 1 } : {}),
         items: (equipment.items || []).map(entry => ({ ...entry })),
         tents_by_department: Object.fromEntries(Object.entries(equipment.tents_by_department || {}).map(([department, tents]) => [department, { ...tents }])),
         excluded_activity_materials: (equipment.excluded_activity_materials || []).map(entry => ({ ...entry }))
     };
+}
+
+async function loadArrangementMaterialTemplates(button) {
+    const arrangementId = button.dataset.loadMaterialTemplates;
+    const arrangement = arrangements.find(item => item.id === arrangementId);
+    const picker = button.closest(".arrangement-equipment-template-picker");
+    const select = picker?.querySelector("[data-material-template-select]");
+    const status = picker?.querySelector("[data-template-status]");
+    if (!arrangement || !select || !status || !isArrangementDetailEditable(arrangement)) return;
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    const userId = auth?.getUser?.()?.id;
+    const client = auth?.getClient?.();
+    if (!client || !state?.signedIn || !state.karId || !userId) {
+        status.textContent = "Logga in med kårtillhörighet för att hämta materialmallar.";
+        return;
+    }
+    const savedKarId = state.karId;
+    const savedUserId = userId;
+    const loadButton = button;
+    loadButton.disabled = true;
+    status.textContent = "Hämtar materialmallar…";
+    try {
+        const { data, error } = await client.from("materialmallar").select("id, title, items").eq("kar_id", savedKarId).order("title");
+        if (error) throw error;
+        const templates = (data || []).map(template => {
+            const normalized = window.GTScoutMaterialmallarModel?.normalize(template.title, template.items);
+            if (!normalized) throw new Error("En materialmall har ett ogiltigt format.");
+            return { id: String(template.id), title: normalized.title, items: normalized.items };
+        });
+        if (window.GTScoutAuth?.getState?.().karId !== savedKarId
+            || window.GTScoutAuth?.getUser?.()?.id !== savedUserId
+            || !isArrangementDetailEditable(arrangements.find(item => item.id === arrangementId))) return;
+        arrangementMaterialTemplates = templates;
+        select.replaceChildren(new Option("Välj materialmall", ""));
+        templates.forEach(template => select.add(new Option(template.title, template.id)));
+        select.disabled = !templates.length;
+        picker.querySelector("[data-add-material-template]").disabled = true;
+        loadButton.textContent = "Uppdatera mallar";
+        status.textContent = templates.length ? `${templates.length} mallar tillgängliga.` : "Inga materialmallar skapade ännu.";
+    } catch (error) {
+        if (window.GTScoutAuth?.getState?.().karId === savedKarId
+            && window.GTScoutAuth?.getUser?.()?.id === savedUserId) {
+            console.error("Kunde inte hämta materialmallar till arrangemanget", error);
+            status.textContent = `Kunde inte hämta materialmallar: ${error.message || "okänt fel"}. Kontrollera att databasskriptet för materialmallar är installerat.`;
+        }
+    } finally {
+        loadButton.disabled = false;
+    }
+}
+
+async function addArrangementMaterialTemplate(button) {
+    const arrangementId = button.dataset.addMaterialTemplate;
+    const arrangement = arrangements.find(item => item.id === arrangementId);
+    const picker = button.closest(".arrangement-equipment-template-picker");
+    const status = picker?.querySelector("[data-template-status]");
+    const templateId = picker?.querySelector("[data-material-template-select]")?.value;
+    const template = arrangementMaterialTemplates.find(item => item.id === templateId);
+    if (!arrangement || !template || !isArrangementDetailEditable(arrangement)) return;
+    const equipment = cloneArrangementEquipment(arrangement.equipment);
+    equipment.material_format = 1;
+    equipment.items.push(...template.items.map(item => ({
+        id: crypto.randomUUID(),
+        name: item.name,
+        scope: "general",
+        department: "",
+        agenda_id: "",
+        group: item.group || template.title,
+        description: item.description,
+        quantity: item.quantity,
+        unit_weight: item.weight,
+        source_template_id: template.id
+    })));
+    button.disabled = true;
+    if (status) status.textContent = `Lägger till ${template.title}…`;
+    try {
+        await saveArrangementEquipment(arrangement, equipment);
+        showArrangementToast(`${template.title} har kopierats till arrangemanget. Mallen är oförändrad.`);
+    } catch (error) {
+        if (status) status.textContent = error.message || "Materialmallen kunde inte läggas till.";
+        button.disabled = false;
+    }
 }
 
 async function saveArrangementEquipment(arrangement, equipment) {
@@ -3094,6 +3185,7 @@ async function openArrangementEditor(item = null, focusAgendaId = "", isCopy = f
         return { ...entry, id };
     });
     draftEquipment = {
+        ...(item?.equipment?.material_format === 1 ? { material_format: 1 } : {}),
         items: (item?.equipment?.items || []).map(entry => ({
             ...entry,
             id: isCopy ? crypto.randomUUID() : entry.id,
@@ -3329,6 +3421,13 @@ arrangementsGrid.addEventListener("change", async event => {
         }
         return;
     }
+    const templateSelect = event.target.closest("[data-material-template-select]");
+    if (templateSelect) {
+        const picker = templateSelect.closest(".arrangement-equipment-template-picker");
+        const addButton = picker?.querySelector("[data-add-material-template]");
+        if (addButton) addButton.disabled = !templateSelect.value;
+        return;
+    }
     const scope = event.target.closest(".arrangement-equipment-add select[name='scope']");
     const editScope = event.target.closest(".arrangement-equipment-edit-form select[name='scope']");
     const selectedScope = scope || editScope;
@@ -3357,7 +3456,29 @@ arrangementsGrid.addEventListener("submit", async event => {
             status.textContent = "Materialet kunde inte hittas.";
             return;
         }
-        Object.assign(entry, { name, scope, department: scope === "department" ? department : "", agenda_id: "" });
+        const updates = { name, scope, department: scope === "department" ? department : "", agenda_id: "" };
+        if (equipment.material_format === 1) {
+            const quantityText = String(formData.get("quantity") || "").trim();
+            const weightText = String(formData.get("unit_weight") || "").trim().replace(",", ".");
+            const quantity = quantityText ? Number(quantityText) : null;
+            const unitWeight = weightText ? Number(weightText) : null;
+            if (quantity !== null && (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 10000)) {
+                status.textContent = "Ange ett heltal mellan 1 och 10000 som antal, eller lämna fältet tomt.";
+                return;
+            }
+            if (unitWeight !== null && (!Number.isFinite(unitWeight) || unitWeight < 0 || unitWeight > 10000
+                || !/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(weightText))) {
+                status.textContent = "Ange en vikt i kg med högst tre decimaler, eller lämna fältet tomt.";
+                return;
+            }
+            Object.assign(updates, {
+                group: String(formData.get("group") || "").trim(),
+                description: String(formData.get("description") || "").trim(),
+                quantity,
+                unit_weight: unitWeight
+            });
+        }
+        Object.assign(entry, updates);
         const saveButton = editForm.querySelector("[type='submit']");
         saveButton.disabled = true;
         try {
@@ -3401,6 +3522,16 @@ arrangementsGrid.addEventListener("submit", async event => {
 });
 
 arrangementsGrid.addEventListener("click", async event => {
+    const loadTemplatesButton = event.target.closest("[data-load-material-templates]");
+    if (loadTemplatesButton) {
+        await loadArrangementMaterialTemplates(loadTemplatesButton);
+        return;
+    }
+    const addTemplateButton = event.target.closest("[data-add-material-template]");
+    if (addTemplateButton) {
+        await addArrangementMaterialTemplate(addTemplateButton);
+        return;
+    }
     const editButton = event.target.closest("[data-edit-equipment]");
     if (editButton) {
         const arrangement = arrangements.find(item => item.id === editButton.dataset.arrangementId);
@@ -3411,7 +3542,9 @@ arrangementsGrid.addEventListener("click", async event => {
         const departmentOptions = arrangement.departments.map(department =>
             `<option value="${escapeArrangementHtml(department)}"${entry.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
         ).join("");
-        row.innerHTML = `<form class="arrangement-equipment-edit-form" data-edit-equipment-form data-arrangement-id="${escapeArrangementHtml(arrangement.id)}" data-equipment-item="${escapeArrangementHtml(entry.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required value="${escapeArrangementHtml(entry.name)}"></label><label><span>Gäller</span><select name="scope"><option value="general"${entry.scope === "general" ? " selected" : ""}>Allmänt</option><option value="kitchen"${entry.scope === "kitchen" ? " selected" : ""}>Matlag</option><option value="department"${entry.scope === "department" ? " selected" : ""}>Avdelning</option></select></label><label class="${entry.scope === "department" ? "" : "hidden"}" data-equipment-department-field><span>Avdelning</span><select name="department">${departmentOptions}</select></label><span class="arrangement-equipment-edit-actions"><button type="submit" class="btn-secondary">Spara</button><button type="button" class="btn-secondary" data-cancel-equipment-edit>Avbryt</button></span><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>`;
+        const templateFields = arrangement.equipment.material_format === 1
+            ? `<label><span>Grupp</span><input type="text" name="group" maxlength="120" value="${escapeArrangementHtml(entry.group || "")}"></label><label><span>Beskrivning/innehåll</span><textarea name="description" maxlength="1000">${escapeArrangementHtml(entry.description || "")}</textarea></label><label><span>Antal</span><input type="number" name="quantity" min="1" max="10000" step="1" value="${entry.quantity ?? ""}"></label><label><span>Vikt per styck/paket (kg)</span><input type="text" name="unit_weight" inputmode="decimal" value="${entry.unit_weight ?? ""}"></label>` : "";
+        row.innerHTML = `<form class="arrangement-equipment-edit-form" data-edit-equipment-form data-arrangement-id="${escapeArrangementHtml(arrangement.id)}" data-equipment-item="${escapeArrangementHtml(entry.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required value="${escapeArrangementHtml(entry.name)}"></label><label><span>Gäller</span><select name="scope"><option value="general"${entry.scope === "general" ? " selected" : ""}>Allmänt</option><option value="kitchen"${entry.scope === "kitchen" ? " selected" : ""}>Matlag</option><option value="department"${entry.scope === "department" ? " selected" : ""}>Avdelning</option></select></label><label class="${entry.scope === "department" ? "" : "hidden"}" data-equipment-department-field><span>Avdelning</span><select name="department">${departmentOptions}</select></label>${templateFields}<span class="arrangement-equipment-edit-actions"><button type="submit" class="btn-secondary">Spara</button><button type="button" class="btn-secondary" data-cancel-equipment-edit>Avbryt</button></span><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>`;
         row.querySelector("input[name='name']").focus();
         return;
     }

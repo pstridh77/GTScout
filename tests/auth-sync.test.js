@@ -365,11 +365,39 @@ for (const signedIn of [false, true]) {
     });
 }
 
+test("arrangement equipment retains copied template counts and weights", async () => {
+    const backend = createBackend(leaderSession);
+    const page = createPage(backend);
+    await page.auth.init();
+    await page.runTimers();
+    page.load("arrangemang-sync.js");
+    const equipment = {
+        material_format: 1,
+        items: [{
+            id: "template-item", name: "Kastrull", scope: "general", department: "", agenda_id: "",
+            group: "Kök", description: "Stor gryta", quantity: 3, unit_weight: 1.001, source_template_id: "kitchen-template"
+        }],
+        tents_by_department: {},
+        excluded_activity_materials: []
+    };
+    await page.window.GTScoutArrangements.save({
+        id: "template-equipment-test", title: "Läger", start_date: "2026-10-09", equipment
+    });
+    const saved = page.window.GTScoutArrangements.getAll()[0].equipment;
+    assert.equal(saved.material_format, 1);
+    assert.equal(saved.items[0].quantity, 3);
+    assert.equal(saved.items[0].unit_weight, 1.001);
+    assert.equal(saved.items[0].source_template_id, "kitchen-template");
+    const write = backend.requests.find(request => request.table === "arrangemang" && request.operation === "upsert");
+    assert.equal(write.rows.data.equipment.items[0].description, "Stor gryta");
+});
+
 test("arrangement materials sort general, department, then program groups", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getAgendaTargetDepartments(");
     const end = source.indexOf("function cloneArrangementEquipment(", start);
     const context = vm.createContext({
+        Intl,
         activities: [{ id: "activity-1", namn: "Baka", material: ["Tändstål"] }],
         departments: ["Spårare", "Upptäckare"],
         tentTypes: ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"],
@@ -389,6 +417,7 @@ test("arrangement materials sort general, department, then program groups", () =
             { id: "general-lid", name: "Låda kompass", scope: "general" },
             { id: "general-compass", name: "Kompass", scope: "general" },
             { id: "kitchen-pot", name: "Gryta", scope: "kitchen" },
+            { id: "template-pot", name: "Kastrull", scope: "kitchen", group: "Låda 1", description: "Stor", quantity: 3, unit_weight: 1.2 },
             { id: "department-stove", name: "Stormkök", scope: "department", department: "Spårare" },
             { id: "department-map", name: "Karta", scope: "department", department: "Spårare" },
         ], tents_by_department: { "Spårare": { "3-manna": 2, "4-manna": 1, "Hängmatta": 2 }, "Upptäckare": { "3-manna": 1, "Hängmatta": 1 } }, excluded_activity_materials: [] }
@@ -399,6 +428,7 @@ test("arrangement materials sort general, department, then program groups", () =
     assert.ok(html.indexOf("Kompass") < html.indexOf("Låda kompass"));
     assert.ok(html.indexOf("Karta") < html.indexOf("Stormkök"));
     assert.match(html, /arrangement-equipment-group--kitchen[^>]*><h5><strong>Matlag<\/strong><\/h5><ul class="arrangement-equipment-list"><li class="arrangement-equipment-row" data-equipment-item="kitchen-pot"><span><strong>Gryta<\/strong>/);
+    assert.match(html, /<small>Låda 1 · Stor<\/small><strong>3 × Kastrull<\/strong><small>1,2 kg\/st · totalt 3,6 kg<\/small>/);
     const generalStart = html.indexOf('class="arrangement-equipment-group arrangement-equipment-group--general"');
     const departmentStart = html.indexOf('class="arrangement-equipment-group arrangement-equipment-group--department');
     const generalMarkup = html.slice(generalStart, departmentStart);
@@ -463,6 +493,47 @@ test("hammock counts can be added and removed without changing other departments
     input.value = "-1";
     await handler({ target: { closest: () => input } });
     assert.equal(arrangement.equipment.tents_by_department["Spårare"]["Hängmatta"], undefined);
+});
+
+test("adding a material template copies grouped weights and counts without changing the source", async () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const start = source.indexOf("async function addArrangementMaterialTemplate(");
+    const end = source.indexOf("async function saveArrangementEquipment(", start);
+    const arrangement = { id: "event", equipment: { items: [], tents_by_department: {}, excluded_activity_materials: [] } };
+    const template = {
+        id: "template", title: "Hajkök", items: [{
+            group: "Grönt skåp", name: "Låda 1", description: "Bestick", quantity: 2, weight: 4.6
+        }]
+    };
+    const templateStatus = { textContent: "" };
+    const templateSelect = { value: "template" };
+    const button = {
+        dataset: { addMaterialTemplate: "event" },
+        closest: () => ({ querySelector: selector => selector === "[data-template-status]" ? templateStatus
+            : selector === "[data-material-template-select]" ? templateSelect : null })
+    };
+    let copiedEquipment;
+    const context = vm.createContext({
+        arrangements: [arrangement], arrangementMaterialTemplates: [template],
+        crypto: { randomUUID: () => "copied-row" },
+        isArrangementDetailEditable: () => true,
+        cloneArrangementEquipment: equipment => ({ ...equipment, items: equipment.items.map(item => ({ ...item })) }),
+        saveArrangementEquipment: async (_item, equipment) => { copiedEquipment = equipment; },
+        showArrangementToast: message => { context.toast = message; }
+    });
+    vm.runInContext(source.slice(start, end), context);
+    await context.addArrangementMaterialTemplate(button);
+    assert.deepEqual(JSON.parse(JSON.stringify(copiedEquipment)), {
+        material_format: 1,
+        items: [{
+            id: "copied-row", name: "Låda 1", scope: "general", department: "", agenda_id: "",
+            group: "Grönt skåp", description: "Bestick", quantity: 2, unit_weight: 4.6,
+            source_template_id: "template"
+        }],
+        tents_by_department: {}, excluded_activity_materials: []
+    });
+    assert.equal(template.items[0].weight, 4.6);
+    assert.match(context.toast, /Mallen är oförändrad/);
 });
 
 test("agenda material text parses one trimmed item per line", () => {
