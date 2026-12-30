@@ -74,6 +74,89 @@ test("planning print omits empty sections but retains planned content", () => {
     assert.doesNotMatch(checklistOnly, /packing-grid|<h3>Tält och hängmattor<\/h3>/);
 });
 
+test("planning print shows copied package quantities and weighs only known equipment", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const html = context.renderPlanningDocument({
+        title: "Hajk", equipment: {
+            material_format: 1,
+            items: [
+                { id: "box", name: "Låda 1", scope: "general", group: "Grönt skåp", description: "Bestick", quantity: 2, unit_weight: 4.6 },
+                { id: "pot", name: "Kastrull", scope: "kitchen", group: "Kök", quantity: 3, unit_weight: 1.2 },
+                { id: "unknown", name: "Vattenbehållare", scope: "general", quantity: 1, unit_weight: null }
+            ]
+        },
+        agenda: [{ id: "activity", kind: "program", title: "Matlagning", materials: ["Aktivitetsrep"] }]
+    }, [], [], []);
+    assert.match(html, /2 × Låda 1/);
+    assert.match(html, /4,6 kg\/st · 9,2 kg/);
+    assert.match(html, /3 × Kastrull/);
+    assert.match(html, /Känd delvikt: 12,8 kg · vikt eller antal saknas för 1 rad/);
+    assert.match(html, /Aktivitetsrep/);
+    assert.doesNotMatch(html, /Känd delvikt[^]*Aktivitetsrep/);
+    const old = context.renderPlanningDocument({
+        title: "Äldre", equipment: { items: [{ id: "manual", name: "Rep", scope: "general" }] }
+    }, [], [], []);
+    assert.doesNotMatch(old, /Beräknad materialvikt|Känd delvikt/);
+});
+
+test("planning print reports trailer loads, capacity overages and missing allocations", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(readScript("slap-packplan.js"), context);
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const html = context.renderPlanningDocument({
+        title: "Hajk",
+        equipment: { material_format: 2, items: [
+            { name: "Stormkök", scope: "general", quantity: 3, unit_weight: 2, components: ["Brännare", "Kastruller"], trailer_id: "small" },
+            { name: "Vatten", quantity: 1, unit_weight: null, trailer_id: "small" },
+            { name: "Tält", quantity: 1, unit_weight: 4 }
+        ] }
+    }, [], [], [], [{ id: "small", name: "Lilla släpet", payload_kg: 5 }]);
+    assert.match(html, /Lilla släpet · 6 kg känd last av 5 kg/);
+    assert.match(html, /<h3>Packlista per släp<\/h3>/);
+    assert.match(html, /3 × Stormkök[^]*Ingår:<\/small><ul><li>Brännare<\/li><li>Kastruller<\/li>/);
+    assert.doesNotMatch(html, /<h3>Gemensamt<\/h3>[^]*Stormkök/);
+    assert.match(html, /Överskrider lastvikten med 1 kg/);
+    assert.match(html, /Vikt eller antal saknas för 1 rad/);
+    assert.match(html, /Ej fördelat · 1 materialrad · 4 kg känd vikt/);
+    assert.match(html, /<h4>Ej fördelat ·[^]*1 × Tält · 4 kg\/st · 4 kg/);
+    assert.match(html, /inte en kontroll av laglig eller säker last/);
+});
+
+test("planning print splits one material row across trailers and prints only its remainder as unassigned", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(readScript("slap-packplan.js"), context);
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const html = context.renderPlanningDocument({
+        title: "Hajk",
+        equipment: { material_format: 3, items: [{
+            id: "stove", name: "Stormkök", scope: "general", group: "Kök",
+            quantity: 5, unit_weight: 2, components: ["Brännare"],
+            trailer_allocations: [
+                { trailer_id: "small", quantity: 2 },
+                { trailer_id: "large", quantity: 1 }
+            ]
+        }] }
+    }, [], [], [], [
+        { id: "small", name: "Lilla släpet", payload_kg: 4 },
+        { id: "large", name: "Stora släpet", payload_kg: 3 }
+    ]);
+
+    assert.match(html, /Lilla släpet · 4 kg känd last av 4 kg/);
+    assert.match(html, /Stora släpet · 2 kg känd last av 3 kg/);
+    assert.match(html, /2 × Stormkök[^]*Kök/);
+    assert.match(html, /1 × Stormkök[^]*Kök/);
+    assert.match(html, /Ej fördelat · 1 materialrad · 4 kg känd vikt/);
+    assert.match(html, /<h4>Ej fördelat ·[^]*2 × Stormkök · 2 kg\/st · 4 kg/);
+    const generalList = html.slice(html.indexOf("<h3>Gemensamt</h3>"), html.indexOf("</section>", html.indexOf("<h3>Gemensamt</h3>")));
+    assert.match(generalList, /2 × Stormkök/);
+    assert.doesNotMatch(generalList, /1 × Stormkök/);
+    assert.match(html, /Beräknad materialvikt: 10 kg/);
+});
+
 test("planning schedule prints effective agenda participant counts including zero", () => {
     const source = readScript("arrangemang-print.js");
     const context = vm.createContext({ window: {}, Intl });
@@ -292,6 +375,7 @@ test("attendance print only reads names when permitted and the list has loaded",
     const context = vm.createContext({
         arrangementsGrid: { addEventListener(type, callback) { handler = callback; } },
         arrangements: [item],
+        arrangementTrailers: [],
         recipes: [], activities: [], campfireSongs: [],
         isSharedArrangementView: false,
         showArrangementToast() {},

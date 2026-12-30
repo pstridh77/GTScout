@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Släpregister – GTScout</title>
+    <link rel="icon" href="images/marken/lagerbal.png">
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/materialmallar.css">
+    <script src="js/supabase-config.js"></script>
+    <script src="js/supabase-config.local.js"></script>
+    <script src="js/auth.js"></script>
+</head>
+<body>
+    <header class="material-header">
+        <a href="arrangemang.html">← Till arrangemang</a>
+        <div id="authArea" class="auth-area"></div>
+        <script>window.GTScoutAuth?.renderPreview();</script>
+    </header>
+    <main class="material-page">
+        <h1>Kårens släpregister</h1>
+        <p>Ange släpets tillåtna lastvikt i kg, inte totalvikten. Kontrollera alltid aktuella registreringsuppgifter och förutsättningarna för ekipaget. Lämna fältet tomt om lastvikten är okänd.</p>
+        <p id="slapStatus" role="status" aria-live="polite"></p>
+        <button id="newSlap" class="btn-primary" type="button" disabled>+ Nytt släp</button>
+        <section><h2>Släp</h2><div id="slapList"></div></section>
+        <section id="slapEditor" hidden>
+            <h2 id="slapEditorTitle">Nytt släp</h2>
+            <form id="slapForm">
+                <label>Namn eller registreringsnummer <input name="name" maxlength="120" required></label>
+                <label>Tillåten lastvikt (kg) <input name="payload" inputmode="decimal" placeholder="Okänd"></label>
+                <p id="slapFormStatus" role="status" aria-live="polite"></p>
+                <div class="material-actions">
+                    <button class="btn-primary" type="submit">Spara släp</button>
+                    <button id="cancelSlapEdit" class="btn-secondary" type="button">Avbryt</button>
+                </div>
+            </form>
+        </section>
+    </main>
+    <script src="js/slap.js"></script>
+</body>
+</html>

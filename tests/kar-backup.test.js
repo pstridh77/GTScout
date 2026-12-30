@@ -8,7 +8,7 @@ const { webcrypto } = require("node:crypto");
 const source = fs.readFileSync(path.join(__dirname, "..", "js", "kar-backup.js"), "utf8");
 const tables = [
     "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
-    "scouts", "scout_badges", "arrangemang", "arshjul", "kar_arshjul_settings",
+    "scouts", "scout_badges", "arrangemang", "materialmallar", "slap", "arshjul", "kar_arshjul_settings",
     "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
 ];
 const sourceKar = "00000000-0000-0000-0000-000000000001";
@@ -22,6 +22,8 @@ function harness(initial) {
     const schema = Object.fromEntries(tables.map(table => [
         table, initial.tables[table].length ? Object.keys(initial.tables[table][0])
             : table === "scouts" ? ["id"]
+                : table === "materialmallar" ? ["id", "kar_id", "created_by", "title", "items", "version", "created_at", "updated_at"]
+                : table === "slap" ? ["id", "kar_id", "created_by", "name", "payload_kg", "version", "created_at", "updated_at"]
                 : table === "kar_shirt_guides" ? ["kar_id", "image_path", "updated_by", "created_at", "updated_at"] : []
     ]));
     let data = { ...structuredClone(initial), schema };
@@ -206,6 +208,38 @@ test("backups from before shirt guides remain importable", async () => {
     assert.match(app.elements.karBackupStatus.textContent, /Återställningen är klar/);
     assert.equal(app.restores.length, 1);
     assert.deepEqual(app.restores[0].backup.tables.kar_shirt_guides, []);
+});
+
+test("backups from before material templates remain importable", async () => {
+    const app = harness(emptyData(sourceKar));
+    const archive = await app.export();
+    delete archive.payload.data.tables.materialmallar;
+    delete archive.payload.data.schema.materialmallar;
+    delete archive.payload.counts.materialmallar;
+    delete archive.payload.data.tables.slap;
+    delete archive.payload.data.schema.slap;
+    delete archive.payload.counts.slap;
+    archive.sha256 = Buffer.from(await webcrypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(JSON.stringify(archive.payload))
+    )).toString("hex");
+    app.setData(emptyData(targetKar));
+    await app.import(archive);
+    assert.deepEqual(app.restores[0].backup.tables.materialmallar, []);
+    assert.deepEqual(app.restores[0].backup.tables.slap, []);
+});
+
+test("backups from before the trailer register remain importable", async () => {
+    const app = harness(emptyData(sourceKar));
+    const archive = await app.export();
+    delete archive.payload.data.tables.slap;
+    delete archive.payload.data.schema.slap;
+    delete archive.payload.counts.slap;
+    archive.sha256 = Buffer.from(await webcrypto.subtle.digest(
+        "SHA-256", new TextEncoder().encode(JSON.stringify(archive.payload))
+    )).toString("hex");
+    app.setData(emptyData(targetKar));
+    await app.import(archive);
+    assert.deepEqual(app.restores[0].backup.tables.slap, []);
 });
 
 test("backups with an empty removed affiliation remain importable without losing nonempty data", async () => {

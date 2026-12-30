@@ -439,7 +439,8 @@ body {
 .arrangement-equipment-add { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(130px, 1fr) minmax(145px, 1fr) auto; align-items: end; gap: 8px; }
 .arrangement-equipment-edit-form { display: grid; width: 100%; grid-template-columns: minmax(150px, 2fr) minmax(110px, 1fr) minmax(130px, 1fr) auto; align-items: end; gap: 8px; }
 .arrangement-equipment-edit-form label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .72rem; font-weight: 600; }
-.arrangement-equipment-edit-form input, .arrangement-equipment-edit-form select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 7px 8px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; font-size: .8rem; }
+.arrangement-equipment-edit-form input, .arrangement-equipment-edit-form select, .arrangement-equipment-edit-form textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 7px 8px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; font-size: .8rem; }
+.arrangement-equipment-edit-form textarea { min-height: 58px; resize: vertical; }
 .arrangement-equipment-edit-form [data-equipment-status] { grid-column: 1 / -1; margin: 0; }
 .arrangement-equipment-add label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .72rem; font-weight: 600; }
 .arrangement-equipment-add input, .arrangement-equipment-add select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 7px 8px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; font-size: .8rem; }
@@ -457,6 +458,33 @@ body {
 .arrangement-equipment-tent-department { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 5px 7px; border-bottom: 1px solid #e2e8e8; color: #354b51; font-size: .8rem; }
 .arrangement-equipment-tent-department:last-child { border-bottom: 0; }
 .arrangement-equipment-tent-department strong { min-width: 100px; color: #263c42; }
+.arrangement-equipment-trailer { display: grid; gap: 2px; min-width: 110px; color: #52636a; font-size: .68rem; font-weight: 600; }
+.arrangement-equipment-trailer select { max-width: 170px; min-height: 32px; padding: 4px 6px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.arrangement-equipment-actions .arrangement-equipment-allocations { display: grid !important; flex: 1 1 180px; gap: 4px; min-width: 0; }
+.arrangement-equipment-allocation { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; min-width: 0; }
+.arrangement-equipment-allocation .arrangement-equipment-trailer { flex: 1 1 110px; min-width: 90px; }
+.arrangement-equipment-allocation .arrangement-equipment-trailer select { box-sizing: border-box; width: 100%; max-width: none; }
+.arrangement-equipment-allocation-quantity { display: grid; gap: 2px; min-width: 56px; color: #52636a; font-size: .68rem; font-weight: 600; }
+.arrangement-equipment-allocation-quantity input { box-sizing: border-box; width: 62px; min-height: 32px; padding: 4px 6px; border: 1px solid #c8d5d8; border-radius: 4px; color: #153c4a; font: inherit; text-align: center; }
+.arrangement-equipment-allocation > .arrangement-equipment-remove { flex-basis: 24px; width: 24px; height: 32px; }
+.arrangement-equipment-allocations > .btn-secondary { justify-self: start; min-height: 30px; padding: 4px 8px; font-size: .72rem; }
+.arrangement-trailer-plan { display: grid; gap: 5px; padding: 8px; border: 1px solid #d5e0df; border-radius: 6px; background: #f7faf9; }
+.arrangement-trailer-plan h4, .arrangement-trailer-plan p { margin: 0; }
+.arrangement-trailer-plan > ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.arrangement-trailer-load { display: grid; grid-template-columns: minmax(100px, 1fr) auto; gap: 2px 8px; padding: 5px 7px; border-left: 3px solid #4d8275; background: #fff; font-size: .78rem; }
+.arrangement-trailer-load--warning { border-left-color: #b65139; }
+.arrangement-trailer-load > small { grid-column: 1 / -1; color: #9a402e; }
+.arrangement-trailer-load > h5 { grid-column: 1 / -1; margin: 4px 0 0; color: #153c4a; font-size: .75rem; }
+.arrangement-trailer-pack-items { grid-column: 1 / -1; display: grid; gap: 5px; margin: 0; padding: 0 0 0 17px; }
+.arrangement-trailer-pack-items > li > span { display: block; color: #263c42; font-size: .78rem; }
+.arrangement-trailer-pack-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: 0 8px 0 -12px; padding: 0 8px; border-radius: 6px; background: #edf4f2; color: #36534d; font-size: .75rem; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+.arrangement-trailer-pack-check input { width: 22px; height: 22px; margin: 0; accent-color: #286d60; }
+.arrangement-trailer-pack-check input:focus-visible { outline: 2px solid #286d60; outline-offset: 3px; }
+.arrangement-trailer-pack-check:has(input:checked) { background: #dceee7; color: #1d5e46; }
+.arrangement-trailer-pack-items small { display: block; color: #65767b; font-size: .72rem; }
+.arrangement-trailer-pack-items ul { margin: 2px 0 0; padding-left: 18px; color: #52636a; font-size: .75rem; }
+.packing-pack-status { display: block; margin: 1px 0; color: #52636a; font-size: .72rem; font-weight: 700; }
+.arrangement-trailer-unassigned, .arrangement-trailer-disclaimer { color: #65767b; font-size: .75rem; }
 .arrangement-equipment[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
 @media (max-width: 760px) { .arrangement-equipment-add { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-add label:first-child, .arrangement-equipment-add [data-equipment-status] { grid-column: 1 / -1; } .arrangement-equipment-edit-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-edit-form label:first-child, .arrangement-equipment-edit-form [data-equipment-status] { grid-column: 1 / -1; } }
 #arrangementNotesModal { z-index: 3100; }

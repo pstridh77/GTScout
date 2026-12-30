@@ -204,6 +204,41 @@ grant execute on function public.delete_archived_arrangement(uuid) to authentica
 create index if not exists arrangemang_kar_dates_idx on public.arrangemang (kar_id, start_date, end_date);
 create index if not exists arrangemang_status_idx on public.arrangemang (kar_id, status);
 
+create or replace function public.prevent_arrangement_equipment_downgrade()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+begin
+    if old.data #> '{equipment,material_format}' = '4'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
+        raise exception 'Arrangemanget innehåller packstatus för material som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+    elsif old.data #> '{equipment,material_format}' = '3'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '3'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
+        raise exception 'Arrangemanget innehåller materialfördelning per släp som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+    elsif old.data #> '{equipment,material_format}' = '2'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '2'::jsonb then
+        if new.data #> '{equipment,material_format}' is distinct from '3'::jsonb
+           and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
+            raise exception 'Arrangemanget innehåller material med kit-innehåll som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+        end if;
+    elsif old.data #> '{equipment,material_format}' = '1'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '1'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '2'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '3'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '4'::jsonb then
+        raise exception 'Arrangemanget innehåller material med antal och vikter som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists arrangemang_prevent_equipment_downgrade on public.arrangemang;
+create trigger arrangemang_prevent_equipment_downgrade
+    before update of data on public.arrangemang
+    for each row execute function public.prevent_arrangement_equipment_downgrade();
+
 drop trigger if exists arrangemang_touch_updated_at on public.arrangemang;
 create trigger arrangemang_touch_updated_at
     before update on public.arrangemang

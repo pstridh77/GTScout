@@ -36,6 +36,12 @@ const arrangementSyncStatus = document.getElementById("arrangementSyncStatus");
 const isSharedArrangementView = new URLSearchParams(window.location.search).has("share");
 
 let arrangements = [];
+let arrangementMaterialTemplates = [];
+let arrangementTrailers = [];
+let arrangementTrailerLoaded = false;
+let arrangementTrailerStatus = "";
+let arrangementTrailerIdentity = "";
+let arrangementTrailerRevision = 0;
 let recipes = [];
 let activities = [];
 let campfireSongs = [];
@@ -430,11 +436,46 @@ function renderArrangementEquipment(item, editable) {
         ? `<button type="button" class="arrangement-equipment-remove" ${attributes} aria-label="Ta bort ${escapeArrangementHtml(label)}" title="Ta bort material">&times;</button>`
         : "";
     const compareMaterialNames = (left, right) => left.name.localeCompare(right.name, "sv");
+    const renderTrailerAssignments = entry => {
+        const trailers = typeof arrangementTrailers === "undefined" ? [] : arrangementTrailers;
+        const registryLoaded = typeof arrangementTrailerLoaded !== "undefined" && arrangementTrailerLoaded;
+        const allocations = getArrangementTrailerAllocations(entry);
+        if (!editable) return allocations.filter(allocation => allocation.trailer_id).map(allocation => {
+            const selected = trailers.find(trailer => trailer.id === allocation.trailer_id);
+            const quantity = Number.isSafeInteger(allocation.quantity) ? `${allocation.quantity} × ` : "";
+            return `<small>Släp: ${quantity}${escapeArrangementHtml(selected?.name || (registryLoaded ? "Saknas i registret" : "Registret ej tillgängligt"))}</small>`;
+        }).join("");
+        const quantityKnown = Number.isSafeInteger(entry.quantity) && entry.quantity > 0;
+        const allocatedQuantity = quantityKnown
+            ? allocations.reduce((total, allocation) => total + (Number.isSafeInteger(allocation.quantity) && allocation.quantity > 0 ? allocation.quantity : 0), 0)
+            : 0;
+        const allocationRows = allocations.map((allocation, index) => {
+            const selected = allocation.trailer_id || "";
+            const selectedTrailer = trailers.find(trailer => trailer.id === selected);
+            const orphan = selected && !selectedTrailer
+                ? `<option value="${escapeArrangementHtml(selected)}" selected>${registryLoaded ? "Släp saknas i registret" : "Släpregister ej tillgängligt"}</option>` : "";
+            const quantityControl = quantityKnown
+                ? `<label class="arrangement-equipment-allocation-quantity"><span>Antal</span><input type="number" min="1" max="${entry.quantity}" step="1" inputmode="numeric" value="${allocation.quantity ?? entry.quantity}" data-equipment-allocation-quantity="${escapeArrangementHtml(entry.id)}" data-allocation-index="${index}" data-arrangement-id="${escapeArrangementHtml(item.id)}" aria-label="Antal ${escapeArrangementHtml(entry.name)} på fördelning ${index + 1}"></label>`
+                : "";
+            return `<div class="arrangement-equipment-allocation"><label class="arrangement-equipment-trailer"><span>Släp</span><select data-equipment-allocation-trailer="${escapeArrangementHtml(entry.id)}" data-allocation-index="${index}" data-arrangement-id="${escapeArrangementHtml(item.id)}" aria-label="Fördela ${escapeArrangementHtml(entry.name)} på släp"><option value=""${selected ? "" : " selected"}>Ej fördelat</option>${orphan}${trailers.map(trailer => `<option value="${escapeArrangementHtml(trailer.id)}"${selected === trailer.id ? " selected" : ""}>${escapeArrangementHtml(trailer.name)}</option>`).join("")}</select></label>${quantityControl}<button class="arrangement-equipment-remove" type="button" data-remove-equipment-allocation="${escapeArrangementHtml(entry.id)}" data-allocation-index="${index}" data-arrangement-id="${escapeArrangementHtml(item.id)}" aria-label="Ta bort släpfördelning ${index + 1} för ${escapeArrangementHtml(entry.name)}" title="Ta bort släpfördelning">&times;</button></div>`;
+        }).join("");
+        const addButton = quantityKnown && allocatedQuantity < entry.quantity && allocations.length < 50
+            ? `<button class="btn-secondary" type="button" data-add-equipment-allocation="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}">Lägg till släpfördelning</button>` : "";
+        return `<div class="arrangement-equipment-allocations">${allocationRows}${addButton}</div>`;
+    };
     const renderManualMaterialRow = (entry, source = "") => {
+        const quantity = Number.isSafeInteger(entry.quantity) && entry.quantity > 0 ? `${entry.quantity} × ` : "";
+        const weight = Number.isFinite(entry.unit_weight) && entry.unit_weight >= 0
+            ? `<small>${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(entry.unit_weight)} kg/st${Number.isSafeInteger(entry.quantity) && entry.quantity > 0
+                ? ` · totalt ${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(Math.round(entry.quantity * entry.unit_weight * 1000) / 1000)} kg`
+                : ""}</small>` : "";
+        const detail = [entry.group, entry.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
+        const components = Array.isArray(entry.components) && entry.components.length
+            ? `<small>Ingår: ${entry.components.map(escapeArrangementHtml).join(", ")}</small>` : "";
         const actions = editable
             ? `<span class="arrangement-equipment-actions"><button type="button" class="arrangement-equipment-edit" data-edit-equipment="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}" aria-label="Redigera ${escapeArrangementHtml(entry.name)}" title="Redigera material"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75-11.06 11.06ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>${renderRemoveButton(`data-remove-equipment="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"`, entry.name)}</span>`
             : "";
-        return `<li class="arrangement-equipment-row" data-equipment-item="${escapeArrangementHtml(entry.id)}"><span><strong>${escapeArrangementHtml(entry.name)}</strong>${source ? `<small>${escapeArrangementHtml(source)}</small>` : ""}</span>${actions}</li>`;
+        return `<li class="arrangement-equipment-row" data-equipment-item="${escapeArrangementHtml(entry.id)}"><span>${detail ? `<small>${detail}</small>` : ""}<strong>${quantity}${escapeArrangementHtml(entry.name)}</strong>${weight}${components}${source ? `<small>${escapeArrangementHtml(source)}</small>` : ""}${!editable ? renderTrailerAssignments(entry) : ""}</span>${editable ? `<span class="arrangement-equipment-actions">${renderTrailerAssignments(entry)}${actions}</span>` : actions}</li>`;
     };
     const renderActivityMaterialRow = entry => {
         const removeAttributes = `data-remove-activity-material="${entry.materialIndex}" data-agenda-id="${escapeArrangementHtml(entry.agendaId)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"`;
@@ -506,6 +547,8 @@ function renderArrangementEquipment(item, editable) {
     const tentSections = editable
         ? `<div class="arrangement-equipment-tent-matrix-wrap"><table class="arrangement-equipment-tent-matrix"><thead><tr><th scope="col">Avdelning</th>${tentHeaders}<th scope="col">Totalt</th></tr></thead><tbody>${tentRows}</tbody><tfoot><tr><th scope="row">Totalt</th>${tentTypes.map(type => `<td>${tentTotals[type]}</td>`).join("")}<td>${tentGrandTotal}</td></tr></tfoot></table></div>`
         : hasTents ? `<div class="arrangement-equipment-tent-list">${tentDepartmentList}</div>` : "";
+    const templateControls = editable ? `<div class="arrangement-equipment-entry arrangement-equipment-template-picker"><h5>Lägg till från materialmall</h5><label><span>Materialmall</span><select data-material-template-select data-arrangement-id="${escapeArrangementHtml(item.id)}" disabled><option value="">Hämta mallar först</option></select></label><div class="arrangement-equipment-actions"><button class="btn-secondary" type="button" data-load-material-templates="${escapeArrangementHtml(item.id)}">Hämta mallar</button><button class="btn-secondary" type="button" data-add-material-template="${escapeArrangementHtml(item.id)}" disabled>Lägg till vald mall</button></div><p class="detail-planning-status" data-template-status role="status" aria-live="polite"></p></div>` : "";
+    const trailerPlan = renderTrailerPlan(item, materials, editable);
     const editor = editable ? `<form class="arrangement-equipment-add" data-add-equipment="${escapeArrangementHtml(item.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required placeholder="Till exempel stormkök"></label><label><span>Gäller</span><select name="scope"><option value="general">Allmänt</option><option value="kitchen">Matlag</option><option value="department">Avdelning</option></select></label><label class="hidden" data-equipment-department-field><span>Avdelning</span><select name="department">${item.departments.map(department => `<option value="${escapeArrangementHtml(department)}">${escapeArrangementHtml(department)}</option>`).join("")}</select></label><button class="btn-secondary" type="submit">Lägg till</button><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>` : "";
     const selectedTentCount = tentGrandTotal;
     const hammockCount = tentTotals["Hängmatta"];
@@ -513,15 +556,203 @@ function renderArrangementEquipment(item, editable) {
     const materialCount = materials.length + programMaterials.length + activityMaterials.length;
     const countLabel = `${materialCount} material${tentCount ? ` · ${tentCount} tält` : ""}${hammockCount ? ` · ${hammockCount} ${hammockCount === 1 ? "hängmatta" : "hängmattor"}` : ""}`;
     const isOpen = !collapsedArrangementEquipment.has(item.id);
-    return `<details class="arrangement-equipment" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Utrustning och material</strong><span>${editable && !materialCount && !selectedTentCount ? "Lägg till" : countLabel}</span></summary><div class="arrangement-equipment-content">${materialList}${editor ? `<div class="arrangement-equipment-entry"><h5>Lägg till material</h5>${editor}</div>` : ""}${tentSections ? `<h4>Tält och hängmattor per avdelning</h4>${tentSections}` : ""}</div></details>`;
+    return `<details class="arrangement-equipment" data-arrangement-id="${escapeArrangementHtml(item.id)}"${isOpen ? " open" : ""}><summary class="arrangement-section-summary"><strong>Utrustning och material</strong><span>${editable && !materialCount && !selectedTentCount ? "Lägg till" : countLabel}</span></summary><div class="arrangement-equipment-content">${materialList}${trailerPlan}${templateControls}${editor ? `<div class="arrangement-equipment-entry"><h5>Lägg till material</h5>${editor}</div>` : ""}${tentSections ? `<h4>Tält och hängmattor per avdelning</h4>${tentSections}` : ""}</div></details>`;
+}
+
+async function loadArrangementTrailers(force = false) {
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    const user = auth?.getUser?.();
+    if (state?.loading) return;
+    const identity = state?.signedIn && state?.karId && user?.id ? `${state.karId}:${user.id}` : "";
+    if (!identity) {
+        arrangementTrailerIdentity = "";
+        arrangementTrailers = [];
+        arrangementTrailerLoaded = false;
+        arrangementTrailerStatus = "";
+        arrangementTrailerRevision += 1;
+        renderArrangements();
+        return;
+    }
+    if (!force && identity === arrangementTrailerIdentity && !arrangementTrailerStatus.startsWith("Kunde inte")) return;
+    if (force || identity !== arrangementTrailerIdentity) {
+        arrangementTrailers = [];
+        arrangementTrailerLoaded = false;
+    }
+    arrangementTrailerIdentity = identity;
+    const revision = ++arrangementTrailerRevision;
+    arrangementTrailerStatus = "Hämtar kårens släp…";
+    renderArrangements();
+    try {
+        const { data, error } = await auth.getClient().from("slap")
+            .select("id, name, payload_kg").eq("kar_id", state.karId).order("name");
+        if (revision !== arrangementTrailerRevision || identity !== `${auth.getState()?.karId}:${auth.getUser()?.id}`) return;
+        if (error) throw error;
+        arrangementTrailers = (data || []).map(trailer => ({
+            ...trailer,
+            id: String(trailer.id),
+            payload_kg: trailer.payload_kg === null ? null : Number(trailer.payload_kg)
+        }));
+        arrangementTrailerLoaded = true;
+        arrangementTrailerStatus = "";
+    } catch (error) {
+        if (revision !== arrangementTrailerRevision) return;
+        console.error("Kunde inte hämta kårens släpregister", error);
+        arrangementTrailers = [];
+        arrangementTrailerLoaded = false;
+        arrangementTrailerStatus = `Kunde inte hämta släp: ${error.message || "okänt fel"}. Kontrollera att databasskriptet har körts.`;
+    }
+    renderArrangements();
+}
+
+function renderTrailerPlan(item, materials, editable) {
+    const model = typeof window !== "undefined" ? window.GTScoutTrailerPackplan : null;
+    if (!model) return "";
+    const trailers = typeof arrangementTrailers === "undefined" ? [] : arrangementTrailers;
+    const status = typeof arrangementTrailerStatus === "undefined" ? "" : arrangementTrailerStatus;
+    const registryLoaded = typeof arrangementTrailerLoaded !== "undefined" && arrangementTrailerLoaded;
+    const plan = model.summarize(materials, trailers);
+    const format = value => new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(value);
+    const renderPackItems = load => `<ul class="arrangement-trailer-pack-items">${load.items.map(({ item: material, knownKg }) => {
+        const quantity = Number.isSafeInteger(material.quantity) && material.quantity > 0 ? `${material.quantity} × ` : "";
+        const unit = Number.isFinite(material.unit_weight) && material.unit_weight >= 0
+            ? ` · ${format(material.unit_weight)} kg/st${knownKg === null ? "" : ` · ${format(knownKg)} kg`}`
+            : "";
+        const missing = knownKg === null ? "<small>Vikt eller antal saknas</small>" : "";
+        const detail = [material.group, material.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
+        const details = detail ? `<small>${detail}</small>` : "";
+        const components = Array.isArray(material.components) && material.components.length
+            ? `<small>Ingår:</small><ul>${material.components.map(component => `<li>${escapeArrangementHtml(component)}</li>`).join("")}</ul>` : "";
+        const checkoff = load.trailerId
+            ? `<label class="arrangement-trailer-pack-check"><input type="checkbox"${editable ? ` data-equipment-allocation-packed="${escapeArrangementHtml(material.id)}" data-trailer-id="${escapeArrangementHtml(load.trailerId)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"` : " disabled"}${material.packed ? " checked" : ""} aria-label="${material.packed ? "Packad" : "Ej packad"}: ${escapeArrangementHtml(material.name)}"><span>${material.packed ? "Packad" : "Ej packad"}</span></label>` : "";
+        return `<li>${checkoff}<span>${quantity}${escapeArrangementHtml(material.name)}${escapeArrangementHtml(unit)}</span>${details}${missing}${components}</li>`;
+    }).join("")}</ul>`;
+    const trailerSections = plan.trailers.map(load => {
+        const capacity = Number.isFinite(load.trailer?.payload_kg) ? Number(load.trailer.payload_kg) : null;
+        const over = capacity !== null && load.knownKg > capacity;
+        const title = load.trailer?.name || (registryLoaded ? "Släp saknas i registret" : "Släpregister ej tillgängligt");
+        const warnings = [
+            over ? `Överskrider lastvikten med ${format(load.knownKg - capacity)} kg` : "",
+            capacity === null ? "Tillåten lastvikt saknas" : "",
+            load.missingRows ? `Vikt eller antal saknas för ${load.missingRows} ${load.missingRows === 1 ? "rad" : "rader"}` : "",
+            !load.trailer && registryLoaded ? "Släpet finns inte i kårens register" : ""
+        ].filter(Boolean);
+        const packedCount = load.items.filter(({ item }) => item.packed).length;
+        return `<li class="arrangement-trailer-load${over || (!load.trailer && registryLoaded) ? " arrangement-trailer-load--warning" : ""}"><strong>${escapeArrangementHtml(title)}</strong><span>${format(load.knownKg)} kg känd last${capacity === null ? "" : ` av ${format(capacity)} kg`}</span>${warnings.map(message => `<small>${escapeArrangementHtml(message)}</small>`).join("")}<h5>Packlista · ${packedCount} av ${load.items.length} rader packade</h5>${renderPackItems(load)}</li>`;
+    }).join("");
+    const unassigned = plan.unassigned.rows
+        ? `<div class="arrangement-trailer-unassigned"><p>Ej fördelat: ${plan.unassigned.rows} material${plan.unassigned.rows === 1 ? "rad" : "rader"} · ${format(plan.unassigned.knownKg)} kg känd vikt${plan.unassigned.missingRows ? ` · vikt eller antal saknas för ${plan.unassigned.missingRows} ${plan.unassigned.missingRows === 1 ? "rad" : "rader"}` : ""}${plan.unassigned.invalidRows ? ` · kontrollera fördelningen för ${plan.unassigned.invalidRows} ${plan.unassigned.invalidRows === 1 ? "rad" : "rader"}` : ""}.</p><h5>Ej fördelad packlista</h5>${renderPackItems(plan.unassigned)}</div>` : "";
+    const registerStatus = status
+        ? `<p class="detail-planning-status" role="status" aria-live="polite">${escapeArrangementHtml(status)}</p>` : "";
+    if (!editable && !plan.trailers.length) return "";
+    return `<section class="arrangement-trailer-plan"><h4>Släpfördelning och lastvikt</h4>${editable ? `<p>Fördela materialets antal mellan släp. Antal som lämnas kvar visas som ej fördelat; endast rader med känt antal och vikt räknas i kg.</p><button class="btn-secondary" type="button" data-reload-trailers="${escapeArrangementHtml(item.id)}">Uppdatera släp</button>` : ""}${trailerSections ? `<ul>${trailerSections}</ul>` : ""}${unassigned}${editable && !trailers.length && !status ? `<p><a href="slap.html">Lägg till släp i kårens släpregister</a></p>` : ""}${editable ? registerStatus : ""}<p class="arrangement-trailer-disclaimer">Detta är en planeringsuppskattning, inte en kontroll av laglig eller säker last.</p></section>`;
 }
 
 function cloneArrangementEquipment(equipment = {}) {
     return {
-        items: (equipment.items || []).map(entry => ({ ...entry })),
+        ...(equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4 ? { material_format: equipment.material_format } : {}),
+        items: (equipment.items || []).map(entry => ({
+            ...entry,
+            ...(Array.isArray(entry.trailer_allocations)
+                ? { trailer_allocations: entry.trailer_allocations.map(allocation => ({ ...allocation })) } : {})
+        })),
         tents_by_department: Object.fromEntries(Object.entries(equipment.tents_by_department || {}).map(([department, tents]) => [department, { ...tents }])),
         excluded_activity_materials: (equipment.excluded_activity_materials || []).map(entry => ({ ...entry }))
     };
+}
+
+function getArrangementTrailerAllocations(entry) {
+    if (Array.isArray(entry.trailer_allocations) && entry.trailer_allocations.length) {
+        return entry.trailer_allocations.map(allocation => ({ ...allocation }));
+    }
+    const quantity = Number.isSafeInteger(entry.quantity) && entry.quantity > 0 ? entry.quantity : null;
+    if (typeof entry.trailer_id === "string" && entry.trailer_id.trim()) {
+        return [{ trailer_id: entry.trailer_id.trim(), quantity }];
+    }
+    return [{ trailer_id: "", quantity }];
+}
+
+async function loadArrangementMaterialTemplates(button) {
+    const arrangementId = button.dataset.loadMaterialTemplates;
+    const arrangement = arrangements.find(item => item.id === arrangementId);
+    const picker = button.closest(".arrangement-equipment-template-picker");
+    const select = picker?.querySelector("[data-material-template-select]");
+    const status = picker?.querySelector("[data-template-status]");
+    if (!arrangement || !select || !status || !isArrangementDetailEditable(arrangement)) return;
+    const auth = window.GTScoutAuth;
+    const state = auth?.getState?.();
+    const userId = auth?.getUser?.()?.id;
+    const client = auth?.getClient?.();
+    if (!client || !state?.signedIn || !state.karId || !userId) {
+        status.textContent = "Logga in med kårtillhörighet för att hämta materialmallar.";
+        return;
+    }
+    const savedKarId = state.karId;
+    const savedUserId = userId;
+    const loadButton = button;
+    loadButton.disabled = true;
+    status.textContent = "Hämtar materialmallar…";
+    try {
+        const { data, error } = await client.from("materialmallar").select("id, title, items").eq("kar_id", savedKarId).order("title");
+        if (error) throw error;
+        const templates = (data || []).map(template => {
+            const normalized = window.GTScoutMaterialmallarModel?.normalize(template.title, template.items);
+            if (!normalized) throw new Error("En materialmall har ett ogiltigt format.");
+            return { id: String(template.id), title: normalized.title, items: normalized.items };
+        });
+        if (window.GTScoutAuth?.getState?.().karId !== savedKarId
+            || window.GTScoutAuth?.getUser?.()?.id !== savedUserId
+            || !isArrangementDetailEditable(arrangements.find(item => item.id === arrangementId))) return;
+        arrangementMaterialTemplates = templates;
+        select.replaceChildren(new Option("Välj materialmall", ""));
+        templates.forEach(template => select.add(new Option(template.title, template.id)));
+        select.disabled = !templates.length;
+        picker.querySelector("[data-add-material-template]").disabled = true;
+        loadButton.textContent = "Uppdatera mallar";
+        status.textContent = templates.length ? `${templates.length} mallar tillgängliga.` : "Inga materialmallar skapade ännu.";
+    } catch (error) {
+        if (window.GTScoutAuth?.getState?.().karId === savedKarId
+            && window.GTScoutAuth?.getUser?.()?.id === savedUserId) {
+            console.error("Kunde inte hämta materialmallar till arrangemanget", error);
+            status.textContent = `Kunde inte hämta materialmallar: ${error.message || "okänt fel"}. Kontrollera att databasskriptet för materialmallar är installerat.`;
+        }
+    } finally {
+        loadButton.disabled = false;
+    }
+}
+
+async function addArrangementMaterialTemplate(button) {
+    const arrangementId = button.dataset.addMaterialTemplate;
+    const arrangement = arrangements.find(item => item.id === arrangementId);
+    const picker = button.closest(".arrangement-equipment-template-picker");
+    const status = picker?.querySelector("[data-template-status]");
+    const templateId = picker?.querySelector("[data-material-template-select]")?.value;
+    const template = arrangementMaterialTemplates.find(item => item.id === templateId);
+    if (!arrangement || !template || !isArrangementDetailEditable(arrangement)) return;
+    const equipment = cloneArrangementEquipment(arrangement.equipment);
+    equipment.material_format = equipment.material_format === 4 ? 4 : equipment.material_format === 3 ? 3 : 2;
+    equipment.items.push(...template.items.map(item => ({
+        id: crypto.randomUUID(),
+        name: item.name,
+        scope: "general",
+        department: "",
+        agenda_id: "",
+        group: item.group || template.title,
+        description: item.description,
+        quantity: item.quantity,
+        unit_weight: item.weight,
+        components: item.components,
+        source_template_id: template.id
+    })));
+    button.disabled = true;
+    if (status) status.textContent = `Lägger till ${template.title}…`;
+    try {
+        await saveArrangementEquipment(arrangement, equipment);
+        showArrangementToast(`${template.title} har kopierats till arrangemanget. Mallen är oförändrad.`);
+    } catch (error) {
+        if (status) status.textContent = error.message || "Materialmallen kunde inte läggas till.";
+        button.disabled = false;
+    }
 }
 
 async function saveArrangementEquipment(arrangement, equipment) {
@@ -3094,9 +3325,13 @@ async function openArrangementEditor(item = null, focusAgendaId = "", isCopy = f
         return { ...entry, id };
     });
     draftEquipment = {
+        ...(item?.equipment?.material_format === 1 || item?.equipment?.material_format === 2 || item?.equipment?.material_format === 3 || item?.equipment?.material_format === 4
+            ? { material_format: item.equipment.material_format } : {}),
         items: (item?.equipment?.items || []).map(entry => ({
             ...entry,
             id: isCopy ? crypto.randomUUID() : entry.id,
+            ...(Array.isArray(entry.trailer_allocations)
+                ? { trailer_allocations: entry.trailer_allocations.map(allocation => ({ ...allocation })) } : {}),
             agenda_id: isCopy ? copiedAgendaIds.get(entry.agenda_id) || "" : entry.agenda_id
         })).filter(entry => entry.scope !== "agenda" || entry.agenda_id),
         tents_by_department: Object.fromEntries(Object.entries(item?.equipment?.tents_by_department || {}).map(([department, tents]) => [department, { ...tents }])),
@@ -3309,6 +3544,95 @@ arrangementsGrid.addEventListener("toggle", event => {
 }, true);
 
 arrangementsGrid.addEventListener("change", async event => {
+    const packedControl = event.target.closest("[data-equipment-allocation-packed]");
+    if (packedControl) {
+        const arrangement = arrangements.find(item => item.id === packedControl.dataset.arrangementId);
+        if (!arrangement || !isArrangementDetailEditable(arrangement)) return;
+        const equipment = cloneArrangementEquipment(arrangement.equipment);
+        const entry = equipment.items.find(material => material.id === packedControl.dataset.equipmentAllocationPacked);
+        if (!entry) return;
+        const allocations = getArrangementTrailerAllocations(entry);
+        const allocation = allocations.find(value => value.trailer_id === packedControl.dataset.trailerId);
+        if (!allocation) return;
+        allocation.packed = packedControl.checked;
+        entry.trailer_allocations = allocations.map(value => ({
+            trailer_id: typeof value.trailer_id === "string" ? value.trailer_id : "",
+            quantity: Number.isSafeInteger(value.quantity) ? value.quantity : null,
+            packed: value.packed === true
+        }));
+        delete entry.trailer_id;
+        equipment.material_format = 4;
+        packedControl.disabled = true;
+        try {
+            await saveArrangementEquipment(arrangement, equipment);
+        } catch (error) {
+            showArrangementToast(error.message || "Packstatus kunde inte sparas.", "error");
+            renderArrangements();
+        }
+        return;
+    }
+    const allocationControl = event.target.closest("[data-equipment-allocation-trailer], [data-equipment-allocation-quantity]");
+    if (allocationControl) {
+        const arrangement = arrangements.find(item => item.id === allocationControl.dataset.arrangementId);
+        if (!arrangement || !isArrangementDetailEditable(arrangement)) return;
+        const equipment = cloneArrangementEquipment(arrangement.equipment);
+        const entry = equipment.items.find(material => material.id
+            === allocationControl.dataset.equipmentAllocationTrailer
+            || material.id === allocationControl.dataset.equipmentAllocationQuantity);
+        if (!entry) return;
+        const allocations = getArrangementTrailerAllocations(entry);
+        const index = Number(allocationControl.dataset.allocationIndex);
+        if (!Number.isSafeInteger(index) || !allocations[index]) return;
+        if (allocationControl.matches("[data-equipment-allocation-trailer]")) {
+            const trailerId = allocationControl.value;
+            const existing = allocations[index].trailer_id || "";
+            if (trailerId && !arrangementTrailers.some(trailer => trailer.id === trailerId) && trailerId !== existing) {
+                showArrangementToast("Släpet finns inte i det aktuella kårregistret. Uppdatera släplistan och försök igen.", "error");
+                renderArrangements();
+                return;
+            }
+            if (trailerId && allocations.some((allocation, allocationIndex) => allocationIndex !== index && allocation.trailer_id === trailerId)) {
+                showArrangementToast("Välj varje släp högst en gång per materialrad.", "error");
+                renderArrangements();
+                return;
+            }
+            allocations[index].trailer_id = trailerId;
+        } else {
+            const quantity = Number(allocationControl.value);
+            if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+                showArrangementToast("Ange ett positivt helt antal för släpfördelningen.", "error");
+                renderArrangements();
+                return;
+            }
+            allocations[index].quantity = quantity;
+        }
+        const quantityKnown = Number.isSafeInteger(entry.quantity) && entry.quantity > 0;
+        if (quantityKnown && allocations.some(allocation => !Number.isSafeInteger(allocation.quantity) || allocation.quantity <= 0)
+            || quantityKnown && allocations.reduce((total, allocation) => total + allocation.quantity, 0) > entry.quantity
+            || !quantityKnown && allocations.length > 1) {
+            showArrangementToast(quantityKnown
+                ? `Fördelat antal får inte överstiga materialets totala antal (${entry.quantity}).`
+                : "Material utan känt antal kan inte delas mellan flera släp.", "error");
+            renderArrangements();
+            return;
+        }
+        allocations[index].packed = false;
+        entry.trailer_allocations = allocations.map(allocation => ({
+            trailer_id: typeof allocation.trailer_id === "string" ? allocation.trailer_id : "",
+            quantity: quantityKnown ? allocation.quantity : null,
+            packed: allocation.packed === true
+        }));
+        delete entry.trailer_id;
+        equipment.material_format = equipment.material_format === 4 ? 4 : 3;
+        allocationControl.disabled = true;
+        try {
+            await saveArrangementEquipment(arrangement, equipment);
+        } catch (error) {
+            showArrangementToast(error.message || "Släpfördelningen kunde inte sparas.", "error");
+            renderArrangements();
+        }
+        return;
+    }
     const tentInput = event.target.closest("[data-equipment-tent-count]");
     if (tentInput) {
         const count = Number(tentInput.value);
@@ -3327,6 +3651,13 @@ arrangementsGrid.addEventListener("change", async event => {
         } catch (error) {
             showArrangementToast(error.message || "Antalet tält eller hängmattor kunde inte sparas.", "error");
         }
+        return;
+    }
+    const templateSelect = event.target.closest("[data-material-template-select]");
+    if (templateSelect) {
+        const picker = templateSelect.closest(".arrangement-equipment-template-picker");
+        const addButton = picker?.querySelector("[data-add-material-template]");
+        if (addButton) addButton.disabled = !templateSelect.value;
         return;
     }
     const scope = event.target.closest(".arrangement-equipment-add select[name='scope']");
@@ -3357,7 +3688,48 @@ arrangementsGrid.addEventListener("submit", async event => {
             status.textContent = "Materialet kunde inte hittas.";
             return;
         }
-        Object.assign(entry, { name, scope, department: scope === "department" ? department : "", agenda_id: "" });
+        const updates = { name, scope, department: scope === "department" ? department : "", agenda_id: "" };
+        if (equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4) {
+            const quantityText = String(formData.get("quantity") || "").trim();
+            const weightText = String(formData.get("unit_weight") || "").trim().replace(",", ".");
+            const quantity = quantityText ? Number(quantityText) : null;
+            const unitWeight = weightText ? Number(weightText) : null;
+            if (quantity !== null && (!Number.isSafeInteger(quantity) || quantity <= 0 || quantity > 10000)) {
+                status.textContent = "Ange ett heltal mellan 1 och 10000 som antal, eller lämna fältet tomt.";
+                return;
+            }
+            if (unitWeight !== null && (!Number.isFinite(unitWeight) || unitWeight < 0 || unitWeight > 10000
+                || !/^(?:\d+(?:\.\d{0,3})?|\.\d{1,3})$/.test(weightText))) {
+                status.textContent = "Ange en vikt i kg med högst tre decimaler, eller lämna fältet tomt.";
+                return;
+            }
+            if (Array.isArray(entry.trailer_allocations) && entry.trailer_allocations.length) {
+                const invalidAllocation = entry.trailer_allocations.some(allocation =>
+                    !Number.isSafeInteger(allocation.quantity) || allocation.quantity <= 0);
+                const allocated = entry.trailer_allocations.reduce((total, allocation) => total + allocation.quantity, 0);
+                if (invalidAllocation || quantity !== null && allocated > quantity || quantity === null && entry.trailer_allocations.length > 1) {
+                    status.textContent = "Justera släpfördelningen innan du minskar eller tar bort materialets antal.";
+                    return;
+                }
+            }
+            if (quantity !== entry.quantity && Array.isArray(entry.trailer_allocations)) {
+                entry.trailer_allocations.forEach(allocation => { allocation.packed = false; });
+            }
+            Object.assign(updates, {
+                group: String(formData.get("group") || "").trim(),
+                description: String(formData.get("description") || "").trim(),
+                quantity,
+                unit_weight: unitWeight
+            });
+            const components = String(formData.get("components") || "").split("\n").map(value => value.trim()).filter(Boolean);
+            if (components.length > 50 || components.some(component => component.length > 120)) {
+                status.textContent = "Ange högst 50 innehållsdelar med max 120 tecken per del.";
+                return;
+            }
+            equipment.material_format = equipment.material_format === 4 ? 4 : equipment.material_format === 3 ? 3 : 2;
+            updates.components = components;
+        }
+        Object.assign(entry, updates);
         const saveButton = editForm.querySelector("[type='submit']");
         saveButton.disabled = true;
         try {
@@ -3401,6 +3773,55 @@ arrangementsGrid.addEventListener("submit", async event => {
 });
 
 arrangementsGrid.addEventListener("click", async event => {
+    if (event.target.closest("[data-reload-trailers]")) {
+        await loadArrangementTrailers(true);
+        return;
+    }
+    const addAllocationButton = event.target.closest("[data-add-equipment-allocation]");
+    const removeAllocationButton = event.target.closest("[data-remove-equipment-allocation]");
+    if (addAllocationButton || removeAllocationButton) {
+        const button = addAllocationButton || removeAllocationButton;
+        const arrangement = arrangements.find(item => item.id === button.dataset.arrangementId);
+        if (!arrangement || !isArrangementDetailEditable(arrangement)) return;
+        const equipment = cloneArrangementEquipment(arrangement.equipment);
+        const entryId = addAllocationButton
+            ? addAllocationButton.dataset.addEquipmentAllocation
+            : removeAllocationButton.dataset.removeEquipmentAllocation;
+        const entry = equipment.items.find(material => material.id === entryId);
+        if (!entry) return;
+        const allocations = getArrangementTrailerAllocations(entry);
+        if (addAllocationButton) {
+            const quantity = Number.isSafeInteger(entry.quantity) && entry.quantity > 0 ? entry.quantity : null;
+            const allocated = quantity === null ? quantity : allocations.reduce((total, allocation) => total + (Number.isSafeInteger(allocation.quantity) && allocation.quantity > 0 ? allocation.quantity : 0), 0);
+            if (quantity === null || allocated >= quantity || allocations.length >= 50) return;
+            allocations.push({ trailer_id: "", quantity: quantity - allocated });
+        } else {
+            const index = Number(removeAllocationButton.dataset.allocationIndex);
+            if (!Number.isSafeInteger(index) || index < 0 || index >= allocations.length) return;
+            allocations.splice(index, 1);
+        }
+        entry.trailer_allocations = allocations;
+        delete entry.trailer_id;
+        equipment.material_format = equipment.material_format === 4 ? 4 : 3;
+        button.disabled = true;
+        try {
+            await saveArrangementEquipment(arrangement, equipment);
+        } catch (error) {
+            showArrangementToast(error.message || "Släpfördelningen kunde inte sparas.", "error");
+            renderArrangements();
+        }
+        return;
+    }
+    const loadTemplatesButton = event.target.closest("[data-load-material-templates]");
+    if (loadTemplatesButton) {
+        await loadArrangementMaterialTemplates(loadTemplatesButton);
+        return;
+    }
+    const addTemplateButton = event.target.closest("[data-add-material-template]");
+    if (addTemplateButton) {
+        await addArrangementMaterialTemplate(addTemplateButton);
+        return;
+    }
     const editButton = event.target.closest("[data-edit-equipment]");
     if (editButton) {
         const arrangement = arrangements.find(item => item.id === editButton.dataset.arrangementId);
@@ -3411,7 +3832,9 @@ arrangementsGrid.addEventListener("click", async event => {
         const departmentOptions = arrangement.departments.map(department =>
             `<option value="${escapeArrangementHtml(department)}"${entry.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
         ).join("");
-        row.innerHTML = `<form class="arrangement-equipment-edit-form" data-edit-equipment-form data-arrangement-id="${escapeArrangementHtml(arrangement.id)}" data-equipment-item="${escapeArrangementHtml(entry.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required value="${escapeArrangementHtml(entry.name)}"></label><label><span>Gäller</span><select name="scope"><option value="general"${entry.scope === "general" ? " selected" : ""}>Allmänt</option><option value="kitchen"${entry.scope === "kitchen" ? " selected" : ""}>Matlag</option><option value="department"${entry.scope === "department" ? " selected" : ""}>Avdelning</option></select></label><label class="${entry.scope === "department" ? "" : "hidden"}" data-equipment-department-field><span>Avdelning</span><select name="department">${departmentOptions}</select></label><span class="arrangement-equipment-edit-actions"><button type="submit" class="btn-secondary">Spara</button><button type="button" class="btn-secondary" data-cancel-equipment-edit>Avbryt</button></span><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>`;
+        const templateFields = arrangement.equipment.material_format === 1 || arrangement.equipment.material_format === 2 || arrangement.equipment.material_format === 3 || arrangement.equipment.material_format === 4
+            ? `<label><span>Grupp</span><input type="text" name="group" maxlength="120" value="${escapeArrangementHtml(entry.group || "")}"></label><label><span>Beskrivning</span><textarea name="description" maxlength="1000">${escapeArrangementHtml(entry.description || "")}</textarea></label><label><span>Antal enheter</span><input type="number" name="quantity" min="1" max="10000" step="1" value="${entry.quantity ?? ""}"></label><label><span>Vikt per enhet (kg, inklusive innehåll)</span><input type="text" name="unit_weight" inputmode="decimal" value="${entry.unit_weight ?? ""}"></label><label><span>Delar som ingår (en per rad)</span><textarea name="components" maxlength="5000">${escapeArrangementHtml(Array.isArray(entry.components) ? entry.components.join("\n") : "")}</textarea></label>` : "";
+        row.innerHTML = `<form class="arrangement-equipment-edit-form" data-edit-equipment-form data-arrangement-id="${escapeArrangementHtml(arrangement.id)}" data-equipment-item="${escapeArrangementHtml(entry.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required value="${escapeArrangementHtml(entry.name)}"></label><label><span>Gäller</span><select name="scope"><option value="general"${entry.scope === "general" ? " selected" : ""}>Allmänt</option><option value="kitchen"${entry.scope === "kitchen" ? " selected" : ""}>Matlag</option><option value="department"${entry.scope === "department" ? " selected" : ""}>Avdelning</option></select></label><label class="${entry.scope === "department" ? "" : "hidden"}" data-equipment-department-field><span>Avdelning</span><select name="department">${departmentOptions}</select></label>${templateFields}<span class="arrangement-equipment-edit-actions"><button type="submit" class="btn-secondary">Spara</button><button type="button" class="btn-secondary" data-cancel-equipment-edit>Avbryt</button></span><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>`;
         row.querySelector("input[name='name']").focus();
         return;
     }
@@ -3915,7 +4338,7 @@ arrangementsGrid.addEventListener("click", event => {
             kitchen_allergies_unavailable: unavailable
         };
     }
-    const opened = window.GTScoutArrangementPrint?.openDocument(printableArrangement, mode, recipes, activities, campfireSongs, attendanceReport);
+    const opened = window.GTScoutArrangementPrint?.openDocument(printableArrangement, mode, recipes, activities, campfireSongs, attendanceReport, typeof arrangementTrailers === "undefined" ? [] : arrangementTrailers);
     if (!opened) showArrangementToast("Tillåt popup-fönster för att öppna utskriften.", "error");
 });
 document.getElementById("arrangementSearch").addEventListener("input", renderArrangements);
@@ -5129,6 +5552,7 @@ window.GTScoutArrangements.init({
     }
 });
 window.GTScoutAuth?.onChange(() => {
+    loadArrangementTrailers();
     const userId = window.GTScoutAuth.getUser?.()?.id;
     const karId = window.GTScoutAuth.getState?.()?.karId;
     for (const [key, draft] of attendanceDrafts) {

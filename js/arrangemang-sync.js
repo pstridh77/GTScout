@@ -99,15 +99,52 @@
             return responsibility;
         }).filter(entry => entry.person || entry.role || entry.description) : [];
         const equipment = item.equipment && typeof item.equipment === "object" ? item.equipment : {};
+        const materialFormat = equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4;
+        const componentFormat = equipment.material_format === 2 || equipment.material_format === 3 || equipment.material_format === 4;
+        const allocationFormat = equipment.material_format === 3 || equipment.material_format === 4;
+        const packingFormat = equipment.material_format === 4;
         const equipmentItems = Array.isArray(equipment.items) ? equipment.items.map(entry => {
             const scope = ["general", "kitchen", "department", "agenda"].includes(entry?.scope) ? entry.scope : "general";
-            return {
+            const normalized = {
                 id: String(entry?.id || crypto.randomUUID()),
                 name: String(entry?.name || "").trim(),
                 scope,
                 department: DEPARTMENTS.includes(entry?.department) ? entry.department : "",
                 agenda_id: String(entry?.agenda_id || "")
             };
+            if (materialFormat) {
+                const quantity = entry?.quantity === null || entry?.quantity === undefined ? null : Number(entry.quantity);
+                const unitWeight = entry?.unit_weight === null || entry?.unit_weight === undefined ? null : Number(entry.unit_weight);
+                return {
+                    ...normalized,
+                    group: String(entry?.group || "").trim().slice(0, 120),
+                    description: String(entry?.description || "").trim().slice(0, 1000),
+                    quantity: Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 10000 ? quantity : null,
+                    unit_weight: Number.isFinite(unitWeight) && unitWeight >= 0 && unitWeight <= 10000
+                        && Math.abs(unitWeight * 1000 - Math.round(unitWeight * 1000)) < 1e-8 ? Math.round(unitWeight * 1000) / 1000 : null,
+                    source_template_id: typeof entry?.source_template_id === "string" ? entry.source_template_id : "",
+                    ...(componentFormat ? {
+                        components: Array.isArray(entry?.components)
+                            ? entry.components.map(component => String(component || "").trim().slice(0, 120)).filter(Boolean).slice(0, 50)
+                            : []
+                    } : {}),
+                    ...(allocationFormat ? {
+                        trailer_allocations: Array.isArray(entry?.trailer_allocations)
+                            ? entry.trailer_allocations.slice(0, 50).map(allocation => ({
+                                trailer_id: typeof allocation?.trailer_id === "string" ? allocation.trailer_id.trim().slice(0, 120) : "",
+                                quantity: allocation?.quantity === null || allocation?.quantity === undefined
+                                    ? null
+                                    : Number.isSafeInteger(Number(allocation.quantity)) && Number(allocation.quantity) > 0 && Number(allocation.quantity) <= 10000
+                                        ? Number(allocation.quantity) : null,
+                                ...(packingFormat ? { packed: allocation?.packed === true } : {})
+                            }))
+                            : []
+                    } : {}),
+                    ...(typeof entry?.trailer_id === "string" && entry.trailer_id.trim()
+                        ? { trailer_id: entry.trailer_id.trim().slice(0, 120) } : {})
+                };
+            }
+            return normalized;
         }).filter(entry => entry.name && (entry.scope !== "department" || entry.department) && (entry.scope !== "agenda" || agenda.some(point => point.id === entry.agenda_id))) : [];
         const agendaWithMaterials = agenda.map(entry => ({
             ...entry,
@@ -156,7 +193,10 @@
             agenda: agendaWithMaterials,
             checklist,
             responsibilities,
-            equipment: { items: nonAgendaEquipmentItems, tents_by_department: tentsByDepartment, excluded_activity_materials: excludedActivityMaterials },
+            equipment: {
+                ...(materialFormat ? { material_format: equipment.material_format } : {}),
+                items: nonAgendaEquipmentItems, tents_by_department: tentsByDepartment, excluded_activity_materials: excludedActivityMaterials
+            },
             notes: String(item.notes || "").trim(),
             experience: String(item.experience || item.after_notes || "").trim(),
             created_by: item.created_by || null,
@@ -201,6 +241,8 @@
             checklist: item.checklist.map(task => ({ ...task })),
             responsibilities: item.responsibilities.map(entry => ({ ...entry })),
             equipment: {
+                ...(item.equipment.material_format === 1 || item.equipment.material_format === 2 || item.equipment.material_format === 3 || item.equipment.material_format === 4
+                    ? { material_format: item.equipment.material_format } : {}),
                 items: item.equipment.items.map(entry => ({ ...entry })),
                 tents_by_department: Object.fromEntries(Object.entries(item.equipment.tents_by_department).map(([department, tents]) => [department, { ...tents }])),
                 excluded_activity_materials: item.equipment.excluded_activity_materials.map(entry => ({ ...entry }))
