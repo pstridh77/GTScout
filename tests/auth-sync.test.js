@@ -375,7 +375,7 @@ test("arrangement equipment retains copied template counts and weights", async (
         material_format: 1,
         items: [{
             id: "template-item", name: "Kastrull", scope: "general", department: "", agenda_id: "",
-            group: "Kök", description: "Stor gryta", quantity: 3, unit_weight: 1.001, source_template_id: "kitchen-template"
+            group: "Kök", description: "Stor gryta", quantity: 3, unit_weight: 1.001, source_template_id: "kitchen-template", trailer_id: "trailer-1"
         }],
         tents_by_department: {},
         excluded_activity_materials: []
@@ -388,8 +388,10 @@ test("arrangement equipment retains copied template counts and weights", async (
     assert.equal(saved.items[0].quantity, 3);
     assert.equal(saved.items[0].unit_weight, 1.001);
     assert.equal(saved.items[0].source_template_id, "kitchen-template");
+    assert.equal(saved.items[0].trailer_id, "trailer-1");
     const write = backend.requests.find(request => request.table === "arrangemang" && request.operation === "upsert");
     assert.equal(write.rows.data.equipment.items[0].description, "Stor gryta");
+    assert.equal(write.rows.data.equipment.items[0].trailer_id, "trailer-1");
 });
 
 test("arrangement materials sort general, department, then program groups", () => {
@@ -481,17 +483,17 @@ test("hammock counts can be added and removed without changing other departments
         value: "3", dataset: { department: "Spårare", tentType: "Hängmatta" },
         closest: () => ({ dataset: { arrangementId: "event-1" } })
     };
-    await handler({ target: { closest: () => input } });
+    await handler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? null : input } });
     assert.deepEqual(JSON.parse(JSON.stringify(arrangement.equipment.tents_by_department)), {
         "Spårare": { "3-manna": 2, "Hängmatta": 3 }, "Rover": { "Hängmatta": 1 }
     });
     input.value = "0";
-    await handler({ target: { closest: () => input } });
+    await handler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? null : input } });
     assert.deepEqual(JSON.parse(JSON.stringify(arrangement.equipment.tents_by_department)), {
         "Spårare": { "3-manna": 2 }, "Rover": { "Hängmatta": 1 }
     });
     input.value = "-1";
-    await handler({ target: { closest: () => input } });
+    await handler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? null : input } });
     assert.equal(arrangement.equipment.tents_by_department["Spårare"]["Hängmatta"], undefined);
 });
 

@@ -119,7 +119,9 @@
                     quantity: Number.isSafeInteger(quantity) && quantity > 0 && quantity <= 10000 ? quantity : null,
                     unit_weight: Number.isFinite(unitWeight) && unitWeight >= 0 && unitWeight <= 10000
                         && Math.abs(unitWeight * 1000 - Math.round(unitWeight * 1000)) < 1e-8 ? Math.round(unitWeight * 1000) / 1000 : null,
-                    source_template_id: typeof entry?.source_template_id === "string" ? entry.source_template_id : ""
+                    source_template_id: typeof entry?.source_template_id === "string" ? entry.source_template_id : "",
+                    ...(typeof entry?.trailer_id === "string" && entry.trailer_id.trim()
+                        ? { trailer_id: entry.trailer_id.trim().slice(0, 120) } : {})
                 };
             }
             return normalized;

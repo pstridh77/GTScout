@@ -457,6 +457,15 @@ body {
 .arrangement-equipment-tent-department { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding: 5px 7px; border-bottom: 1px solid #e2e8e8; color: #354b51; font-size: .8rem; }
 .arrangement-equipment-tent-department:last-child { border-bottom: 0; }
 .arrangement-equipment-tent-department strong { min-width: 100px; color: #263c42; }
+.arrangement-equipment-trailer { display: grid; gap: 2px; min-width: 110px; color: #52636a; font-size: .68rem; font-weight: 600; }
+.arrangement-equipment-trailer select { max-width: 170px; min-height: 32px; padding: 4px 6px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.arrangement-trailer-plan { display: grid; gap: 5px; padding: 8px; border: 1px solid #d5e0df; border-radius: 6px; background: #f7faf9; }
+.arrangement-trailer-plan h4, .arrangement-trailer-plan p { margin: 0; }
+.arrangement-trailer-plan > ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.arrangement-trailer-load { display: grid; grid-template-columns: minmax(100px, 1fr) auto; gap: 2px 8px; padding: 5px 7px; border-left: 3px solid #4d8275; background: #fff; font-size: .78rem; }
+.arrangement-trailer-load--warning { border-left-color: #b65139; }
+.arrangement-trailer-load > small { grid-column: 1 / -1; color: #9a402e; }
+.arrangement-trailer-unassigned, .arrangement-trailer-disclaimer { color: #65767b; font-size: .75rem; }
 .arrangement-equipment[open] > .arrangement-section-summary::before { transform: rotate(45deg); }
 @media (max-width: 760px) { .arrangement-equipment-add { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-add label:first-child, .arrangement-equipment-add [data-equipment-status] { grid-column: 1 / -1; } .arrangement-equipment-edit-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } .arrangement-equipment-edit-form label:first-child, .arrangement-equipment-edit-form [data-equipment-status] { grid-column: 1 / -1; } }
 #arrangementNotesModal { z-index: 3100; }

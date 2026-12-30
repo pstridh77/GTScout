@@ -101,6 +101,25 @@ test("planning print shows copied package quantities and weighs only known equip
     assert.doesNotMatch(old, /Beräknad materialvikt|Känd delvikt/);
 });
 
+test("planning print reports trailer loads, capacity overages and missing allocations", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const html = context.renderPlanningDocument({
+        title: "Hajk",
+        equipment: { material_format: 1, items: [
+            { name: "Stormkök", quantity: 3, unit_weight: 2, trailer_id: "small" },
+            { name: "Vatten", quantity: 1, unit_weight: null, trailer_id: "small" },
+            { name: "Tält", quantity: 1, unit_weight: 4 }
+        ] }
+    }, [], [], [], [{ id: "small", name: "Lilla släpet", payload_kg: 5 }]);
+    assert.match(html, /Lilla släpet:<\/strong> 6 kg känd last av 5 kg/);
+    assert.match(html, /Överskrider lastvikten med 1 kg/);
+    assert.match(html, /Vikt eller antal saknas för 1 rad/);
+    assert.match(html, /Ej fördelat: 1 materialrad · 4 kg känd vikt/);
+    assert.match(html, /inte en kontroll av laglig eller säker last/);
+});
+
 test("planning schedule prints effective agenda participant counts including zero", () => {
     const source = readScript("arrangemang-print.js");
     const context = vm.createContext({ window: {}, Intl });
@@ -319,6 +338,7 @@ test("attendance print only reads names when permitted and the list has loaded",
     const context = vm.createContext({
         arrangementsGrid: { addEventListener(type, callback) { handler = callback; } },
         arrangements: [item],
+        arrangementTrailers: [],
         recipes: [], activities: [], campfireSongs: [],
         isSharedArrangementView: false,
         showArrangementToast() {},

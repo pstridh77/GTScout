@@ -137,10 +137,11 @@
         return [...byDate].map(([date, entries], index) => `<section class="day-section${index ? " page-break" : ""}"><h2>${escapeHtml(formatDate(date) || "Datum saknas")}${renderSunLabel(arrangement, date)}</h2>${entries.map(entry => renderAgendaEntry(entry, arrangement, recipes, songs)).join("")}</section>`).join("");
     }
 
-    function renderPacking(arrangement, activities) {
+    function renderPacking(arrangement, activities, trailers = []) {
         const departments = arrangement.departments || [];
         const equipment = arrangement.equipment || {};
         const formatWeight = value => new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(value);
+        const trailersById = new Map(trailers.map(trailer => [String(trailer.id), trailer]));
         const equipmentRow = entry => {
             const quantity = Number.isSafeInteger(entry.quantity) && entry.quantity > 0 ? `${entry.quantity} × ` : "";
             const details = [entry.group, entry.description].filter(Boolean).map(escapeHtml).join(" · ");
@@ -150,7 +151,9 @@
                     ? ` · ${formatWeight(entry.unit_weight)} kg/st · ${formatWeight(Math.round(entry.quantity * entry.unit_weight * 1000) / 1000)} kg`
                     : ` · ${formatWeight(entry.unit_weight)} kg/st`;
             }
-            return `${details ? `<small>${details}</small> ` : ""}${quantity}${escapeHtml(entry.name)}${weight ? `<small>${escapeHtml(weight)}</small>` : ""}`;
+            const trailer = entry.trailer_id
+                ? `<small> · Släp: ${escapeHtml(trailersById.get(entry.trailer_id)?.name || "Saknas i registret")}</small>` : "";
+            return `${details ? `<small>${details}</small> ` : ""}${quantity}${escapeHtml(entry.name)}${weight ? `<small>${escapeHtml(weight)}</small>` : ""}${trailer}`;
         };
         const rowsByDepartment = new Map(departments.map(department => [department, []]));
         const generalRows = (equipment.items || []).filter(entry => entry.scope === "general").map(equipmentRow);
@@ -183,8 +186,8 @@
             return counts.length ? `<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>` : "";
         }).filter(Boolean);
         const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
-        if (!materialSections && !tentRows.length && !checklist.length) return "";
         const materialWeights = equipment.material_format === 1 ? (equipment.items || []).filter(entry => entry.scope !== "agenda") : [];
+        if (!materialSections && !tentRows.length && !checklist.length && !materialWeights.some(entry => entry.trailer_id)) return "";
         const knownWeight = materialWeights.reduce((total, entry) =>
             Number.isSafeInteger(entry.quantity) && entry.quantity > 0 && Number.isFinite(entry.unit_weight) && entry.unit_weight >= 0
                 ? total + Math.round(entry.quantity * entry.unit_weight * 1000) : total, 0) / 1000;
@@ -193,13 +196,42 @@
         const weightSummary = materialWeights.length
             ? `<p>${missingWeights ? "Känd delvikt" : "Beräknad materialvikt"}: ${escapeHtml(formatWeight(knownWeight))} kg${missingWeights ? ` · vikt eller antal saknas för ${missingWeights} ${missingWeights === 1 ? "rad" : "rader"}` : ""}. Tält, aktivitetsmaterial och programpunkter ingår inte i viktsumman.</p>`
             : "";
-        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${weightSummary}${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
+        const trailerLoads = new Map();
+        const unassigned = { rows: 0, knownKg: 0, missing: 0 };
+        materialWeights.forEach(entry => {
+            const trailerId = String(entry.trailer_id || "");
+            const target = trailerId
+                ? (trailerLoads.get(trailerId) || { trailer: trailersById.get(trailerId), knownKg: 0, missing: 0 })
+                : unassigned;
+            if (!trailerId) target.rows += 1;
+            if (!Number.isSafeInteger(entry.quantity) || entry.quantity <= 0 || !Number.isFinite(entry.unit_weight) || entry.unit_weight < 0) {
+                target.missing += 1;
+            } else {
+                target.knownKg = Math.round((target.knownKg + entry.quantity * entry.unit_weight) * 1000) / 1000;
+            }
+            if (trailerId) trailerLoads.set(trailerId, target);
+        });
+        const trailerPlanRows = [...trailerLoads.entries()].map(([id, load]) => {
+            const capacity = Number.isFinite(load.trailer?.payload_kg) ? Number(load.trailer.payload_kg) : null;
+            const over = capacity !== null && load.knownKg > capacity;
+            const name = load.trailer?.name || "Släp ej tillgängligt i registret";
+            const warnings = [
+                over ? `Överskrider lastvikten med ${formatWeight(load.knownKg - capacity)} kg` : "",
+                capacity === null ? "Tillåten lastvikt saknas" : "",
+                load.missing ? `Vikt eller antal saknas för ${load.missing} ${load.missing === 1 ? "rad" : "rader"}` : "",
+                !load.trailer ? "Släpet kunde inte hämtas från registret" : ""
+            ].filter(Boolean);
+            return `<li><strong>${escapeHtml(name)}:</strong> ${escapeHtml(formatWeight(load.knownKg))} kg känd last${capacity === null ? "" : ` av ${escapeHtml(formatWeight(capacity))} kg`}${warnings.length ? ` <small>— ${warnings.map(escapeHtml).join("; ")}</small>` : ""}</li>`;
+        }).join("");
+        const trailerPlan = trailerPlanRows || unassigned.rows
+            ? `<section><h3>Släpfördelning och lastvikt</h3>${trailerPlanRows ? `<ul>${trailerPlanRows}</ul>` : ""}${unassigned.rows ? `<p>Ej fördelat: ${unassigned.rows} material${unassigned.rows === 1 ? "rad" : "rader"} · ${escapeHtml(formatWeight(unassigned.knownKg))} kg känd vikt${unassigned.missing ? ` · vikt eller antal saknas för ${unassigned.missing} ${unassigned.missing === 1 ? "rad" : "rader"}` : ""}.</p>` : ""}<p><small>Planeringsuppskattning; inte en kontroll av laglig eller säker last.</small></p></section>` : "";
+        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${weightSummary}${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${trailerPlan}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
     }
 
-    function renderPlanningDocument(arrangement, recipes, activities, songs) {
+    function renderPlanningDocument(arrangement, recipes, activities, songs, trailers = []) {
         const intro = `${renderResponsibilities(arrangement)}${arrangement.notes ? `<section><h2>Anteckningar</h2><p>${escapeHtml(arrangement.notes)}</p></section>` : ""}`;
         const schedule = (arrangement.agenda || []).length ? `<section class="schedule-section"><h2>Schema</h2>${renderAgendaDays(arrangement, recipes, songs)}</section>` : "";
-        return `${renderSummary(arrangement)}${intro ? `<div class="intro-grid">${intro}</div>` : ""}${schedule}${renderPacking(arrangement, activities)}`;
+        return `${renderSummary(arrangement)}${intro ? `<div class="intro-grid">${intro}</div>` : ""}${schedule}${renderPacking(arrangement, activities, trailers)}`;
     }
 
     function attendanceStatusLabels() {
@@ -482,7 +514,7 @@
         return `.overview-page{display:flex;flex-direction:column;min-height:0;break-inside:avoid-page}.overview-grid{position:relative;display:grid;grid-template-columns:15mm repeat(var(--overview-day-count),minmax(0,1fr));grid-template-rows:14mm minmax(30px,auto) var(--overview-rows);gap:0;border-top:1px solid #aebfbc;border-left:1px solid #aebfbc;break-inside:avoid-page}.overview-legend-row{display:flex;align-items:center;flex-wrap:wrap;gap:2mm 3mm;margin:0 0 3mm;color:#52686d;font-size:8pt;break-after:avoid-page}.overview-legend-row>strong{flex:0 0 auto;color:#164a4d}.overview-time-heading,.overview-day-heading,.overview-time-cell,.overview-time-slot{min-width:0;box-sizing:border-box;border-right:1px solid #aebfbc;border-bottom:1px solid #aebfbc}.overview-time-heading,.overview-day-heading{display:flex;align-items:center;justify-content:center;padding:1.5mm;background:#eaf1ef;font-weight:700}.overview-day-heading{flex-direction:column;gap:1mm;font-size:9pt;color:#164a4d;text-align:center}.overview-day-heading strong{font-size:11pt}.overview-time-heading{font-size:8pt}.overview-time-cell{padding:1mm 1.5mm;background:#f5f8f7;color:#52636a;font-size:7.5pt;font-weight:700;text-align:right}.overview-all-day-label{display:flex;align-items:center;justify-content:center;text-align:center}.overview-time-slot{display:grid;align-content:start;gap:1mm;min-height:0;padding:1mm;background:#fff}.overview-timed-entry{position:relative;z-index:2;align-self:stretch;width:var(--lane-width);min-width:0;height:100%;margin-left:var(--lane-offset);padding:1.5mm;overflow:hidden;border:0;border-left:1.5mm solid rgba(255,255,255,.75);border-radius:2mm;background:var(--event-color);color:var(--event-text);line-height:1.15}.overview-entry>strong{display:block;margin:0;font-size:8pt;overflow-wrap:anywhere}.overview-entry>small{display:block;margin-top:1mm;color:inherit;font-size:7pt;overflow-wrap:anywhere}.overview-entry--meal{background:#d94c79!important;color:#fff!important}.overview-all-day .overview-entry{padding:1.5mm;border:0;border-radius:2mm;background:var(--event-color);color:var(--event-text)}.overview-legend{display:flex;flex-wrap:wrap;gap:1mm 2mm;margin-top:1mm}.overview-team{display:inline-flex;align-items:center;gap:1mm;padding:.5mm 1.5mm;border:1px solid #c4d1ce;border-radius:1mm;background:var(--team-color);color:var(--team-text);font-size:7pt;font-weight:700}@media print{.overview-grid,.overview-entry{-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
     }
 
-    function openDocument(item, mode, recipes = [], activities = [], songs = [], attendanceReport = null) {
+    function openDocument(item, mode, recipes = [], activities = [], songs = [], attendanceReport = null, trailers = []) {
         const title = mode === "overview" ? `${item.title} - schemaöversikt`
             : mode === "kitchen" ? `${item.title} - recept till köket`
             : mode === "attendance" ? `${item.title} - deltagare och anmälningar`
@@ -524,7 +556,7 @@
                 : mode === "attendance"
                 ? renderAttendanceReport(item, attendanceReport, Boolean(preview.querySelector("[data-print-comments]")?.checked),
                     attendanceReport.unavailable ? {} : { statuses: selectedStatuses, groups: selectedGroups })
-                : renderPlanningDocument(item, recipes, activities, songs);
+                : renderPlanningDocument(item, recipes, activities, songs, trailers);
             preview.querySelector("[data-print-preview]").disabled = true;
             frame.srcdoc = `<!DOCTYPE html><html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${documentStyles(mode)}${extraStyles}${headerStyles}${guideStyles}</style></head><body>${content}</body></html>`;
         };
