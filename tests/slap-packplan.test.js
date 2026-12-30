@@ -22,5 +22,9 @@ test("packplan sums only known quantities and flags unknown and unassigned mater
     assert.equal(result.trailers[0].trailer.name, "Lilla släpet");
     assert.equal(result.trailers[1].trailer, null);
     assert.equal(result.trailers[1].missingRows, 1);
-    assert.deepEqual(JSON.parse(JSON.stringify(result.unassigned)), { rows: 1, knownKg: 8, missingRows: 0 });
+    assert.deepEqual(JSON.parse(JSON.stringify(result.unassigned)), {
+        rows: 1, knownKg: 8, missingRows: 0,
+        items: [{ item: { name: "Tält", quantity: 2, unit_weight: 4, trailer_id: "" }, knownKg: 8 }]
+    });
+    assert.deepEqual(JSON.parse(JSON.stringify(result.trailers[0].items.map(({ item }) => item.name))), ["Kastrull", "Vatten"]);
 });

@@ -104,6 +104,7 @@ test("planning print shows copied package quantities and weighs only known equip
 test("planning print reports trailer loads, capacity overages and missing allocations", () => {
     const source = readScript("arrangemang-print.js");
     const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(readScript("slap-packplan.js"), context);
     vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
     const html = context.renderPlanningDocument({
         title: "Hajk",
@@ -113,11 +114,14 @@ test("planning print reports trailer loads, capacity overages and missing alloca
             { name: "Tält", quantity: 1, unit_weight: 4 }
         ] }
     }, [], [], [], [{ id: "small", name: "Lilla släpet", payload_kg: 5 }]);
-    assert.match(html, /Lilla släpet:<\/strong> 6 kg känd last av 5 kg/);
-    assert.match(html, /Ingår: Brännare, Kastruller/);
+    assert.match(html, /Lilla släpet · 6 kg känd last av 5 kg/);
+    assert.match(html, /<h3>Packlista per släp<\/h3>/);
+    assert.match(html, /3 × Stormkök[^]*Ingår:<\/small><ul><li>Brännare<\/li><li>Kastruller<\/li>/);
+    assert.doesNotMatch(html, /<h3>Gemensamt<\/h3>[^]*Stormkök/);
     assert.match(html, /Överskrider lastvikten med 1 kg/);
     assert.match(html, /Vikt eller antal saknas för 1 rad/);
-    assert.match(html, /Ej fördelat: 1 materialrad · 4 kg känd vikt/);
+    assert.match(html, /Ej fördelat · 1 materialrad · 4 kg känd vikt/);
+    assert.match(html, /<h4>Ej fördelat ·[^]*1 × Tält · 4 kg\/st · 4 kg/);
     assert.match(html, /inte en kontroll av laglig eller säker last/);
 });
 

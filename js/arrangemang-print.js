@@ -158,9 +158,10 @@
             return `${details ? `<small>${details}</small> ` : ""}${quantity}${escapeHtml(entry.name)}${weight ? `<small>${escapeHtml(weight)}</small>` : ""}${components}${trailer}`;
         };
         const rowsByDepartment = new Map(departments.map(department => [department, []]));
-        const generalRows = (equipment.items || []).filter(entry => entry.scope === "general").map(equipmentRow);
-        (equipment.items || []).filter(entry => entry.scope === "kitchen").forEach(entry => generalRows.push(equipmentRow(entry)));
-        (equipment.items || []).filter(entry => entry.scope === "department").forEach(entry => rowsByDepartment.get(entry.department)?.push(equipmentRow(entry)));
+        const materialListItems = (equipment.items || []).filter(entry => !entry.trailer_id);
+        const generalRows = materialListItems.filter(entry => entry.scope === "general").map(equipmentRow);
+        materialListItems.filter(entry => entry.scope === "kitchen").forEach(entry => generalRows.push(equipmentRow(entry)));
+        materialListItems.filter(entry => entry.scope === "department").forEach(entry => rowsByDepartment.get(entry.department)?.push(equipmentRow(entry)));
         (arrangement.agenda || []).forEach(entry => {
             const entryMaterials = [...(entry.materials || [])];
             if (entry.kind === "activity" && entry.source_type === "activity") {
@@ -199,35 +200,35 @@
         const weightSummary = materialWeights.length
             ? `<p>${missingWeights ? "Känd delvikt" : "Beräknad materialvikt"}: ${escapeHtml(formatWeight(knownWeight))} kg${missingWeights ? ` · vikt eller antal saknas för ${missingWeights} ${missingWeights === 1 ? "rad" : "rader"}` : ""}. Tält, aktivitetsmaterial och programpunkter ingår inte i viktsumman.</p>`
             : "";
-        const trailerLoads = new Map();
-        const unassigned = { rows: 0, knownKg: 0, missing: 0 };
-        materialWeights.forEach(entry => {
-            const trailerId = String(entry.trailer_id || "");
-            const target = trailerId
-                ? (trailerLoads.get(trailerId) || { trailer: trailersById.get(trailerId), knownKg: 0, missing: 0 })
-                : unassigned;
-            if (!trailerId) target.rows += 1;
-            if (!Number.isSafeInteger(entry.quantity) || entry.quantity <= 0 || !Number.isFinite(entry.unit_weight) || entry.unit_weight < 0) {
-                target.missing += 1;
-            } else {
-                target.knownKg = Math.round((target.knownKg + entry.quantity * entry.unit_weight) * 1000) / 1000;
-            }
-            if (trailerId) trailerLoads.set(trailerId, target);
-        });
-        const trailerPlanRows = [...trailerLoads.entries()].map(([id, load]) => {
+        const trailerPlanModel = window.GTScoutTrailerPackplan;
+        const trailerPlanData = trailerPlanModel?.summarize(materialWeights, trailers);
+        const trailerPacklistRows = load => load.items.map(({ item, knownKg }) => {
+            const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? `${item.quantity} × ` : "";
+            const unit = Number.isFinite(item.unit_weight) && item.unit_weight >= 0
+                ? ` · ${formatWeight(item.unit_weight)} kg/st${knownKg === null ? "" : ` · ${formatWeight(knownKg)} kg`}` : "";
+            const missing = knownKg === null ? `<small>Vikt eller antal saknas</small>` : "";
+            const detail = [item.group, item.description].filter(Boolean).map(escapeHtml).join(" · ");
+            const details = detail ? `<small>${detail}</small>` : "";
+            const components = Array.isArray(item.components) && item.components.length
+                ? `<small>Ingår:</small><ul>${item.components.map(component => `<li>${escapeHtml(component)}</li>`).join("")}</ul>` : "";
+            return `<li>${quantity}${escapeHtml(item.name)}${unit}${details}${missing}${components}</li>`;
+        }).join("");
+        const trailerPlanRows = (trailerPlanData?.trailers || []).map(load => {
             const capacity = Number.isFinite(load.trailer?.payload_kg) ? Number(load.trailer.payload_kg) : null;
             const over = capacity !== null && load.knownKg > capacity;
             const name = load.trailer?.name || "Släp ej tillgängligt i registret";
             const warnings = [
                 over ? `Överskrider lastvikten med ${formatWeight(load.knownKg - capacity)} kg` : "",
                 capacity === null ? "Tillåten lastvikt saknas" : "",
-                load.missing ? `Vikt eller antal saknas för ${load.missing} ${load.missing === 1 ? "rad" : "rader"}` : "",
+                load.missingRows ? `Vikt eller antal saknas för ${load.missingRows} ${load.missingRows === 1 ? "rad" : "rader"}` : "",
                 !load.trailer ? "Släpet kunde inte hämtas från registret" : ""
             ].filter(Boolean);
-            return `<li><strong>${escapeHtml(name)}:</strong> ${escapeHtml(formatWeight(load.knownKg))} kg känd last${capacity === null ? "" : ` av ${escapeHtml(formatWeight(capacity))} kg`}${warnings.length ? ` <small>— ${warnings.map(escapeHtml).join("; ")}</small>` : ""}</li>`;
+            return `<section class="packing-trailer"><h4>${escapeHtml(name)} · ${escapeHtml(formatWeight(load.knownKg))} kg känd last${capacity === null ? "" : ` av ${escapeHtml(formatWeight(capacity))} kg`}</h4>${warnings.length ? `<p><small>${warnings.map(escapeHtml).join("; ")}</small></p>` : ""}<ul>${trailerPacklistRows(load)}</ul></section>`;
         }).join("");
-        const trailerPlan = trailerPlanRows || unassigned.rows
-            ? `<section><h3>Släpfördelning och lastvikt</h3>${trailerPlanRows ? `<ul>${trailerPlanRows}</ul>` : ""}${unassigned.rows ? `<p>Ej fördelat: ${unassigned.rows} material${unassigned.rows === 1 ? "rad" : "rader"} · ${escapeHtml(formatWeight(unassigned.knownKg))} kg känd vikt${unassigned.missing ? ` · vikt eller antal saknas för ${unassigned.missing} ${unassigned.missing === 1 ? "rad" : "rader"}` : ""}.</p>` : ""}<p><small>Planeringsuppskattning; inte en kontroll av laglig eller säker last.</small></p></section>` : "";
+        const unassignedPacklist = trailerPlanData?.unassigned.rows
+            ? `<section class="packing-trailer"><h4>Ej fördelat · ${trailerPlanData.unassigned.rows} material${trailerPlanData.unassigned.rows === 1 ? "rad" : "rader"} · ${escapeHtml(formatWeight(trailerPlanData.unassigned.knownKg))} kg känd vikt</h4>${trailerPlanData.unassigned.missingRows ? `<p><small>Vikt eller antal saknas för ${trailerPlanData.unassigned.missingRows} ${trailerPlanData.unassigned.missingRows === 1 ? "rad" : "rader"}</small></p>` : ""}<ul>${trailerPacklistRows(trailerPlanData.unassigned)}</ul></section>` : "";
+        const trailerPlan = trailerPlanRows || unassignedPacklist
+            ? `<section><h3>Packlista per släp</h3>${trailerPlanRows}${unassignedPacklist}<p><small>Lastvikten är en planeringsuppskattning, inte en kontroll av laglig eller säker last.</small></p></section>` : "";
         return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${weightSummary}${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${trailerPlan}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
     }
 

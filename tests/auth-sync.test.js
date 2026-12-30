@@ -617,6 +617,9 @@ test("kit flows from template to trailer assignment, saved arrangement and weigh
     const warning = context.renderTrailerPlan(restored, restored.equipment.items, true);
     assert.match(warning, /16 kg känd last av 15 kg/);
     assert.match(warning, /Överskrider lastvikten med 1 kg/);
+    assert.match(warning, /Packlista/);
+    assert.match(warning, /2 × Murrikka-set/);
+    assert.match(warning, /Ingår:<\/small><ul><li>Häll<\/li><li>Brännare<\/li><li>Ben<\/li>/);
     const atCapacity = context.renderTrailerPlan(restored, [{ ...restored.equipment.items[0], unit_weight: 7.5 }], true);
     assert.doesNotMatch(atCapacity, /Överskrider lastvikten/);
     const missing = context.renderTrailerPlan(restored, [{ ...restored.equipment.items[0], unit_weight: null }], true);
@@ -633,7 +636,8 @@ test("kit flows from template to trailer assignment, saved arrangement and weigh
     vm.runInContext(printSource.slice(printSource.indexOf("    function escapeHtml"), printSource.indexOf("    function getOverviewDates")), context);
     const print = context.renderPlanningDocument(restored, [], [], [], [trailer]);
     assert.match(print, /2 × Murrikka-set/);
-    assert.match(print, /Ingår: Häll, Brännare, Ben/);
+    assert.match(print, /<h3>Packlista per släp<\/h3>/);
+    assert.match(print, /Ingår:<\/small><ul><li>Häll<\/li><li>Brännare<\/li><li>Ben<\/li>/);
     assert.match(print, /16 kg känd last av 15 kg/);
     assert.match(print, /Överskrider lastvikten med 1 kg/);
     assert.doesNotMatch(print, /Extra del/);

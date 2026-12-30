@@ -596,6 +596,18 @@ function renderTrailerPlan(item, materials, editable) {
     const registryLoaded = typeof arrangementTrailerLoaded !== "undefined" && arrangementTrailerLoaded;
     const plan = model.summarize(materials, trailers);
     const format = value => new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(value);
+    const renderPackItems = load => `<ul class="arrangement-trailer-pack-items">${load.items.map(({ item, knownKg }) => {
+        const quantity = Number.isSafeInteger(item.quantity) && item.quantity > 0 ? `${item.quantity} × ` : "";
+        const unit = Number.isFinite(item.unit_weight) && item.unit_weight >= 0
+            ? ` · ${format(item.unit_weight)} kg/st${knownKg === null ? "" : ` · ${format(knownKg)} kg`}`
+            : "";
+        const missing = knownKg === null ? "<small>Vikt eller antal saknas</small>" : "";
+        const detail = [item.group, item.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
+        const details = detail ? `<small>${detail}</small>` : "";
+        const components = Array.isArray(item.components) && item.components.length
+            ? `<small>Ingår:</small><ul>${item.components.map(component => `<li>${escapeArrangementHtml(component)}</li>`).join("")}</ul>` : "";
+        return `<li><span>${quantity}${escapeArrangementHtml(item.name)}${escapeArrangementHtml(unit)}</span>${details}${missing}${components}</li>`;
+    }).join("")}</ul>`;
     const trailerSections = plan.trailers.map(load => {
         const capacity = Number.isFinite(load.trailer?.payload_kg) ? Number(load.trailer.payload_kg) : null;
         const over = capacity !== null && load.knownKg > capacity;
@@ -606,10 +618,10 @@ function renderTrailerPlan(item, materials, editable) {
             load.missingRows ? `Vikt eller antal saknas för ${load.missingRows} ${load.missingRows === 1 ? "rad" : "rader"}` : "",
             !load.trailer && registryLoaded ? "Släpet finns inte i kårens register" : ""
         ].filter(Boolean);
-        return `<li class="arrangement-trailer-load${over || (!load.trailer && registryLoaded) ? " arrangement-trailer-load--warning" : ""}"><strong>${escapeArrangementHtml(title)}</strong><span>${format(load.knownKg)} kg känd last${capacity === null ? "" : ` av ${format(capacity)} kg`}</span>${warnings.map(message => `<small>${escapeArrangementHtml(message)}</small>`).join("")}</li>`;
+        return `<li class="arrangement-trailer-load${over || (!load.trailer && registryLoaded) ? " arrangement-trailer-load--warning" : ""}"><strong>${escapeArrangementHtml(title)}</strong><span>${format(load.knownKg)} kg känd last${capacity === null ? "" : ` av ${format(capacity)} kg`}</span>${warnings.map(message => `<small>${escapeArrangementHtml(message)}</small>`).join("")}<h5>Packlista</h5>${renderPackItems(load)}</li>`;
     }).join("");
     const unassigned = plan.unassigned.rows
-        ? `<p class="arrangement-trailer-unassigned">Ej fördelat: ${plan.unassigned.rows} material${plan.unassigned.rows === 1 ? "rad" : "rader"} · ${format(plan.unassigned.knownKg)} kg känd vikt${plan.unassigned.missingRows ? ` · vikt eller antal saknas för ${plan.unassigned.missingRows} ${plan.unassigned.missingRows === 1 ? "rad" : "rader"}` : ""}.</p>` : "";
+        ? `<div class="arrangement-trailer-unassigned"><p>Ej fördelat: ${plan.unassigned.rows} material${plan.unassigned.rows === 1 ? "rad" : "rader"} · ${format(plan.unassigned.knownKg)} kg känd vikt${plan.unassigned.missingRows ? ` · vikt eller antal saknas för ${plan.unassigned.missingRows} ${plan.unassigned.missingRows === 1 ? "rad" : "rader"}` : ""}.</p><h5>Ej fördelad packlista</h5>${renderPackItems(plan.unassigned)}</div>` : "";
     const registerStatus = status
         ? `<p class="detail-planning-status" role="status" aria-live="polite">${escapeArrangementHtml(status)}</p>` : "";
     if (!editable && !plan.trailers.length) return "";
