@@ -74,7 +74,7 @@ function createAdmin({ loseFirstOrderWrite = false, deferCoverUpload = false, pr
     }
     const kind = elements.get("leaderDocumentKind");
     kind.value = "dokument";
-    kind.options = ["brev", "dokument", "bilaga"].map(value => ({ value, disabled: false }));
+    kind.options = ["brev", "dokument", "bilaga", "lank"].map(value => ({ value, disabled: false }));
     Object.defineProperty(kind, "selectedOptions", {
         get: () => kind.options.filter(option => option.value === kind.value)
     });
@@ -334,6 +334,32 @@ test("admin uploads a private cover and saves its path with the document", async
     assert.equal(admin.uploads[0].options.contentType, "image/png");
     assert.equal(admin.savedPayload.cover_path, admin.uploads[0].objectPath);
     assert.equal(admin.elements.get("leaderDocumentAdminStatus").textContent, "Länken lades till.");
+});
+
+test("admin can create and edit a categorized web link but cannot save an unsafe URL", async () => {
+    const admin = createAdmin();
+    await admin.onChange({ loading: false, role: "admin", karId: "kar-1" });
+    admin.changeKind("lank");
+    admin.elements.get("leaderDocumentTitle").value = "Bokning";
+    admin.elements.get("leaderDocumentGroup").value = "Praktiskt";
+    admin.elements.get("leaderDocumentUrl").value = "javascript:alert(1)";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload, null);
+    assert.match(admin.elements.get("leaderDocumentFormStatus").textContent, /https/);
+
+    admin.elements.get("leaderDocumentUrl").value = "https://booking.example.test/calendar";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload.kind, "lank");
+    assert.equal(admin.savedPayload.group_name, "Praktiskt");
+    assert.equal(admin.savedPayload.url, "https://booking.example.test/calendar");
+    assert.equal(admin.savedPayload.parent_document_id, null);
+
+    admin.edit(admin.savedPayload.id);
+    assert.equal(admin.elements.get("leaderDocumentKind").value, "lank");
+    admin.elements.get("leaderDocumentTitle").value = "Kalender";
+    await admin.submit({ preventDefault() {} });
+    assert.equal(admin.savedPayload.title, "Kalender");
+    assert.equal(admin.savedPayload.kind, "lank");
 });
 
 test("admin can reorder categories and documents", async () => {

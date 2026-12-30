@@ -6,7 +6,7 @@ begin;
 create table if not exists public.leader_documents (
     id uuid primary key default gen_random_uuid(),
     kar_id uuid not null references public.kar(id) on delete cascade,
-    kind text not null check (kind in ('brev', 'dokument', 'bilaga')),
+    kind text not null check (kind in ('brev', 'dokument', 'bilaga', 'lank')),
     title text not null check (length(trim(title)) between 1 and 120),
     description text,
     url text not null check (url ~* '^https://[^[:space:]]+$'),
@@ -76,7 +76,7 @@ where kind in ('welcome', 'guide', 'handbook', 'appendix', 'safety', 'crisis');
 
 alter table public.leader_documents
     add constraint leader_documents_kind_check
-    check (kind in ('brev', 'dokument', 'bilaga'));
+    check (kind in ('brev', 'dokument', 'bilaga', 'lank'));
 
 create unique index if not exists leader_documents_parent_key
     on public.leader_documents (kar_id, id, kind);

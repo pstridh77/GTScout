@@ -101,6 +101,10 @@ test("migrates existing documents and their order safely on repeated runs", { sk
         assert.deepEqual((await db.query("select id::text, kind, title, group_name from public.leader_documents where title not in ('Brev 2', 'Bilaga 2') order by id")).rows, documents);
         assert.deepEqual((await db.query("select revision::text, groups, documents from public.leader_document_order")).rows[0], order);
         assert.deepEqual((await db.query("select kind from public.leader_documents where title in ('Brev 2', 'Bilaga 2') order by title")).rows.map(row => row.kind), ["bilaga", "brev"]);
+        await db.exec("insert into public.leader_documents (kar_id, kind, title, url) values ('00000000-0000-0000-0000-000000000001', 'lank', 'Bokning', 'https://booking.example.test')");
+        await db.exec(sql);
+        assert.equal((await db.query("select kind from public.leader_documents where title = 'Bokning'")).rows[0].kind, "lank");
+        await assert.rejects(db.exec("insert into public.leader_documents (kar_id, kind, title, url) values ('00000000-0000-0000-0000-000000000001', 'lank', 'Fel', 'javascript:alert(1)')"), /check constraint/);
         await assert.rejects(db.exec("insert into public.leader_documents (kar_id, kind, title, url) values ('00000000-0000-0000-0000-000000000001', 'invalid', 'Fel', 'https://example.test')"), /check constraint/);
     } finally {
         await db.close();

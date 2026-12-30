@@ -7678,6 +7678,9 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 .leader-book-art--welcome svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
 .leader-book-art.leader-book-art--attachment { width: 40px; height: 40px; margin-top: 0; border: 1px solid #d7e1eb; border-radius: 8px; }
 .leader-book-art--attachment::before, .leader-book-art--attachment::after { content: none; }
+.leader-book-art.leader-book-art--link { width: 58px; height: 58px; margin-top: 5px; border: 0; background: transparent; }
+.leader-book-art--link::before, .leader-book-art--link::after { content: none; }
+.leader-book-art--link svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .leader-book-art.leader-book-art--image { width: 82px; height: 112px; margin-top: 0; overflow: hidden; border: 1px solid #d7e1eb; border-radius: 5px; background: #fff; }
 .leader-book-art--image::before, .leader-book-art--image::after { content: none; }
 .leader-book-cover { display: block; width: 100%; height: 100%; object-fit: cover; }

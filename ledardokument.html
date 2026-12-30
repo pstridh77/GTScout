@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Ledardokument – GTScout</title>
     <link rel="icon" type="image/png" href="images/marken/overlevnad.png">
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="css/style.css?v=leader-web-links-1">
     <script src="js/supabase-config.js"></script>
     <script src="js/supabase-config.local.js"></script>
     <script src="js/auth.js"></script>
@@ -49,11 +49,11 @@
             <div>
                 <p class="page-kicker">Ledarstöd</p>
                 <h1 id="leaderDocumentsTitle">Ledardokument</h1>
-                <p>Brev, handböcker och viktigt stöd för ledare i kåren.</p>
+                <p>Brev, handböcker och användbara webblänkar för ledare i kåren.</p>
             </div>
             <div id="leaderDocumentsAdminActions" class="page-hero-actions hidden">
                 <button id="leaderDocumentsSort" class="btn-secondary" type="button">Sortera</button>
-                <button id="leaderDocumentsAdd" class="btn-primary" type="button">+ Lägg till dokument</button>
+                <button id="leaderDocumentsAdd" class="btn-primary" type="button">+ Lägg till dokument eller länk</button>
             </div>
         </section>
         <div id="leaderDocumentsAdminSection" class="hidden">
@@ -66,21 +66,22 @@
             <div id="leaderDocumentFormModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="leaderDocumentFormTitle">
                 <div class="modal-content modal-content--wide leader-document-dialog">
                     <button id="leaderDocumentFormClose" class="close-popup" type="button" aria-label="Stäng">&times;</button>
-                    <h2 id="leaderDocumentFormTitle">Lägg till dokument</h2>
-                    <p class="auth-note">Lägg till en länk till kårens dokument i Teams.</p>
+                    <h2 id="leaderDocumentFormTitle">Lägg till dokument eller länk</h2>
+                    <p class="auth-note">Lägg till en länk till ett dokument eller en användbar webbsida.</p>
                     <form id="leaderDocumentForm" class="leader-document-admin-form">
                         <input id="leaderDocumentId" type="hidden">
                         <label class="modal-field">
-                            <span>Dokumenttyp</span>
+                            <span>Typ</span>
                             <select id="leaderDocumentKind" required>
                                 <option value="brev">Brev</option>
                                 <option value="dokument">Dokument</option>
                                 <option value="bilaga">Bilaga</option>
+                                <option value="lank">Webblänk</option>
                             </select>
                         </label>
                         <label class="modal-field" id="leaderDocumentTitleField">
-                            <span>Dokumentets namn</span>
-                            <input id="leaderDocumentTitle" type="text" maxlength="120" required placeholder="T.ex. Ledarpolicy">
+                            <span>Namn</span>
+                            <input id="leaderDocumentTitle" type="text" maxlength="120" required placeholder="T.ex. Ledarpolicy eller bokningssida">
                         </label>
                         <label class="modal-field hidden" id="leaderDocumentParentField">
                             <span>Bilaga till</span>
@@ -88,7 +89,7 @@
                             <small class="modal-field-hint">Bilagan visas under dokumentet. Skapa ett dokument först om listan är tom.</small>
                         </label>
                         <label class="modal-field">
-                            <span>Teams-länk</span>
+                            <span>Webbadress (https)</span>
                             <input id="leaderDocumentUrl" type="url" required placeholder="https://...">
                         </label>
                         <label class="modal-field" id="leaderDocumentGroupField">
@@ -145,8 +146,8 @@
     <script src="js/nav-preferences.js"></script>
     <script src="js/version.js"></script>
     <script src="js/header-controls.js"></script>
-    <script src="js/leader-documents-order.js"></script>
-    <script src="js/leader-documents.js"></script>
-    <script src="js/leader-documents-admin.js"></script>
+    <script src="js/leader-documents-order.js?v=leader-web-links-1"></script>
+    <script src="js/leader-documents.js?v=leader-web-links-1"></script>
+    <script src="js/leader-documents-admin.js?v=leader-web-links-1"></script>
 </body>
 </html>
