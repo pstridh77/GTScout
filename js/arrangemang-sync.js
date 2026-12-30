@@ -99,8 +99,9 @@
             return responsibility;
         }).filter(entry => entry.person || entry.role || entry.description) : [];
         const equipment = item.equipment && typeof item.equipment === "object" ? item.equipment : {};
-        const materialFormat = equipment.material_format === 1 || equipment.material_format === 2;
-        const componentFormat = equipment.material_format === 2;
+        const materialFormat = equipment.material_format === 1 || equipment.material_format === 2 || equipment.material_format === 3;
+        const componentFormat = equipment.material_format === 2 || equipment.material_format === 3;
+        const allocationFormat = equipment.material_format === 3;
         const equipmentItems = Array.isArray(equipment.items) ? equipment.items.map(entry => {
             const scope = ["general", "kitchen", "department", "agenda"].includes(entry?.scope) ? entry.scope : "general";
             const normalized = {
@@ -124,6 +125,17 @@
                     ...(componentFormat ? {
                         components: Array.isArray(entry?.components)
                             ? entry.components.map(component => String(component || "").trim().slice(0, 120)).filter(Boolean).slice(0, 50)
+                            : []
+                    } : {}),
+                    ...(allocationFormat ? {
+                        trailer_allocations: Array.isArray(entry?.trailer_allocations)
+                            ? entry.trailer_allocations.slice(0, 50).map(allocation => ({
+                                trailer_id: typeof allocation?.trailer_id === "string" ? allocation.trailer_id.trim().slice(0, 120) : "",
+                                quantity: allocation?.quantity === null || allocation?.quantity === undefined
+                                    ? null
+                                    : Number.isSafeInteger(Number(allocation.quantity)) && Number(allocation.quantity) > 0 && Number(allocation.quantity) <= 10000
+                                        ? Number(allocation.quantity) : null
+                            }))
                             : []
                     } : {}),
                     ...(typeof entry?.trailer_id === "string" && entry.trailer_id.trim()
@@ -227,7 +239,7 @@
             checklist: item.checklist.map(task => ({ ...task })),
             responsibilities: item.responsibilities.map(entry => ({ ...entry })),
             equipment: {
-                ...(item.equipment.material_format === 1 || item.equipment.material_format === 2
+                ...(item.equipment.material_format === 1 || item.equipment.material_format === 2 || item.equipment.material_format === 3
                     ? { material_format: item.equipment.material_format } : {}),
                 items: item.equipment.items.map(entry => ({ ...entry })),
                 tents_by_department: Object.fromEntries(Object.entries(item.equipment.tents_by_department).map(([department, tents]) => [department, { ...tents }])),

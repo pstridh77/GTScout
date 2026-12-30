@@ -460,6 +460,14 @@ body {
 .arrangement-equipment-tent-department strong { min-width: 100px; color: #263c42; }
 .arrangement-equipment-trailer { display: grid; gap: 2px; min-width: 110px; color: #52636a; font-size: .68rem; font-weight: 600; }
 .arrangement-equipment-trailer select { max-width: 170px; min-height: 32px; padding: 4px 6px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; }
+.arrangement-equipment-actions .arrangement-equipment-allocations { display: grid !important; flex: 1 1 180px; gap: 4px; min-width: 0; }
+.arrangement-equipment-allocation { display: flex; flex-wrap: wrap; align-items: end; gap: 4px; min-width: 0; }
+.arrangement-equipment-allocation .arrangement-equipment-trailer { flex: 1 1 110px; min-width: 90px; }
+.arrangement-equipment-allocation .arrangement-equipment-trailer select { box-sizing: border-box; width: 100%; max-width: none; }
+.arrangement-equipment-allocation-quantity { display: grid; gap: 2px; min-width: 56px; color: #52636a; font-size: .68rem; font-weight: 600; }
+.arrangement-equipment-allocation-quantity input { box-sizing: border-box; width: 62px; min-height: 32px; padding: 4px 6px; border: 1px solid #c8d5d8; border-radius: 4px; color: #153c4a; font: inherit; text-align: center; }
+.arrangement-equipment-allocation > .arrangement-equipment-remove { flex-basis: 24px; width: 24px; height: 32px; }
+.arrangement-equipment-allocations > .btn-secondary { justify-self: start; min-height: 30px; padding: 4px 8px; font-size: .72rem; }
 .arrangement-trailer-plan { display: grid; gap: 5px; padding: 8px; border: 1px solid #d5e0df; border-radius: 6px; background: #f7faf9; }
 .arrangement-trailer-plan h4, .arrangement-trailer-plan p { margin: 0; }
 .arrangement-trailer-plan > ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }

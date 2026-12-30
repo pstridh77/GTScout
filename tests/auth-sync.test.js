@@ -399,7 +399,7 @@ test("arrangement equipment retains kit contents, counts, weights, and trailer",
 test("arrangement materials sort general, department, then program groups", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function getAgendaTargetDepartments(");
-    const end = source.indexOf("function cloneArrangementEquipment(", start);
+    const end = source.indexOf("async function loadArrangementMaterialTemplates(", start);
     const context = vm.createContext({
         Intl,
         activities: [{ id: "activity-1", namn: "Baka", material: ["Tändstål"] }],
@@ -485,17 +485,17 @@ test("hammock counts can be added and removed without changing other departments
         value: "3", dataset: { department: "Spårare", tentType: "Hängmatta" },
         closest: () => ({ dataset: { arrangementId: "event-1" } })
     };
-    await handler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? null : input } });
+    await handler({ target: { closest: selector => selector === "[data-equipment-tent-count]" ? input : null } });
     assert.deepEqual(JSON.parse(JSON.stringify(arrangement.equipment.tents_by_department)), {
         "Spårare": { "3-manna": 2, "Hängmatta": 3 }, "Rover": { "Hängmatta": 1 }
     });
     input.value = "0";
-    await handler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? null : input } });
+    await handler({ target: { closest: selector => selector === "[data-equipment-tent-count]" ? input : null } });
     assert.deepEqual(JSON.parse(JSON.stringify(arrangement.equipment.tents_by_department)), {
         "Spårare": { "3-manna": 2 }, "Rover": { "Hängmatta": 1 }
     });
     input.value = "-1";
-    await handler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? null : input } });
+    await handler({ target: { closest: selector => selector === "[data-equipment-tent-count]" ? input : null } });
     assert.equal(arrangement.equipment.tents_by_department["Spårare"]["Hängmatta"], undefined);
 });
 
@@ -552,14 +552,17 @@ test("kit flows from template to trailer assignment, saved arrangement and weigh
     const trailerSource = fs.readFileSync(path.join(__dirname, "..", "js", "slap-packplan.js"), "utf8");
     const printSource = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang-print.js"), "utf8");
     let changeHandler;
-    const trailer = { id: "trailer", name: "Kårsläpet", payload_kg: 15 };
+    const trailer = { id: "trailer", name: "Lilla släpet", payload_kg: 8 };
+    const secondTrailer = { id: "trailer-b", name: "Stora släpet", payload_kg: 7 };
+    const handlers = {};
     const context = vm.createContext({
         window: { GTScoutArrangements: page.window.GTScoutArrangements },
-        arrangements: [], arrangementMaterialTemplates: [], arrangementTrailers: [trailer],
+        arrangements: [], arrangementMaterialTemplates: [], arrangementTrailers: [trailer, secondTrailer],
         arrangementTrailerStatus: "", arrangementTrailerLoaded: true,
-        arrangementsGrid: { addEventListener(_type, callback) { changeHandler = callback; } },
+        arrangementsGrid: { addEventListener(type, callback) { handlers[type] = callback; if (type === "change") changeHandler = callback; } },
         crypto: { randomUUID: () => "copied-kit" },
         isArrangementDetailEditable: () => true,
+        renderArrangements() {},
         showArrangementToast: message => { context.toast = message; },
         escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
             "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -593,35 +596,72 @@ test("kit flows from template to trailer assignment, saved arrangement and weigh
 
     const changeStart = source.indexOf('arrangementsGrid.addEventListener("change", async event => {');
     vm.runInContext(source.slice(changeStart, source.indexOf('arrangementsGrid.addEventListener("submit",', changeStart)), context);
-    const select = {
+    let activeControl = {
         value: "trailer",
-        dataset: { arrangementId: "kit-event", equipmentTrailer: "copied-kit" }
+        matches: selector => selector === "[data-equipment-allocation-trailer]",
+        dataset: { arrangementId: "kit-event", equipmentAllocationTrailer: "copied-kit", allocationIndex: "0" }
     };
-    const change = () => changeHandler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? select : null } });
+    const change = () => changeHandler({ target: {
+        closest: selector => selector === "[data-equipment-allocation-trailer], [data-equipment-allocation-quantity]"
+            ? activeControl : null
+    } });
     await change();
     const stored = JSON.parse(page.storage.get("gtscout_arrangemang"))[0];
-    assert.equal(stored.equipment.material_format, 2);
-    assert.equal(stored.equipment.items[0].trailer_id, "trailer");
+    assert.equal(stored.equipment.material_format, 3);
+    assert.deepEqual(stored.equipment.items[0].trailer_allocations, [{ trailer_id: "trailer", quantity: 2 }]);
     const write = backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").at(-1);
     assert.deepEqual(JSON.parse(JSON.stringify(write.rows.data.equipment.items[0].components)), ["Häll", "Brännare", "Ben"]);
-    assert.equal(write.rows.data.equipment.items[0].trailer_id, "trailer");
+    assert.deepEqual(JSON.parse(JSON.stringify(write.rows.data.equipment.items[0].trailer_allocations)), [{ trailer_id: "trailer", quantity: 2 }]);
+
+    const writesBeforeOverAllocation = backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").length;
+    activeControl = {
+        value: "3",
+        matches: selector => selector === "[data-equipment-allocation-quantity]",
+        dataset: { arrangementId: "kit-event", equipmentAllocationQuantity: "copied-kit", allocationIndex: "0" }
+    };
+    await change();
+    assert.match(context.toast, /får inte överstiga/);
+    assert.equal(backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").length, writesBeforeOverAllocation);
+
+    activeControl = {
+        value: "1",
+        matches: selector => selector === "[data-equipment-allocation-quantity]",
+        dataset: { arrangementId: "kit-event", equipmentAllocationQuantity: "copied-kit", allocationIndex: "0" }
+    };
+    await change();
+    const clickStart = source.indexOf('arrangementsGrid.addEventListener("click", async event => {');
+    vm.runInContext(source.slice(clickStart, source.indexOf('arrangementsGrid.addEventListener("pointerdown"', clickStart)), context);
+    const addAllocationButton = {
+        dataset: { addEquipmentAllocation: "copied-kit", arrangementId: "kit-event" },
+        disabled: false
+    };
+    await handlers.click({ target: { closest: selector => selector === "[data-add-equipment-allocation]" ? addAllocationButton : null } });
+    activeControl = {
+        value: "trailer-b",
+        matches: selector => selector === "[data-equipment-allocation-trailer]",
+        dataset: { arrangementId: "kit-event", equipmentAllocationTrailer: "copied-kit", allocationIndex: "1" }
+    };
+    await change();
 
     const reopened = createPage(createBackend(null), page.storage);
     reopened.load("arrangemang-sync.js");
     reopened.window.GTScoutArrangements.init({ onChange() {} });
     const restored = reopened.window.GTScoutArrangements.getAll()[0];
     assert.deepEqual(JSON.parse(JSON.stringify(restored.equipment.items[0].components)), ["Häll", "Brännare", "Ben"]);
-    assert.equal(restored.equipment.items[0].trailer_id, "trailer");
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.equipment.items[0].trailer_allocations)), [
+        { trailer_id: "trailer", quantity: 1 }, { trailer_id: "trailer-b", quantity: 1 }
+    ]);
     const renderStart = source.indexOf("function renderTrailerPlan(");
     vm.runInContext(source.slice(renderStart, source.indexOf("function cloneArrangementEquipment(", renderStart)), context);
     const warning = context.renderTrailerPlan(restored, restored.equipment.items, true);
-    assert.match(warning, /16 kg känd last av 15 kg/);
+    assert.match(warning, /Lilla släpet<\/strong><span>8 kg känd last av 8 kg/);
+    assert.match(warning, /Stora släpet<\/strong><span>8 kg känd last av 7 kg/);
     assert.match(warning, /Överskrider lastvikten med 1 kg/);
     assert.match(warning, /Packlista/);
-    assert.match(warning, /2 × Murrikka-set/);
+    assert.match(warning, /1 × Murrikka-set/);
     assert.match(warning, /Ingår:<\/small><ul><li>Häll<\/li><li>Brännare<\/li><li>Ben<\/li>/);
     const atCapacity = context.renderTrailerPlan(restored, [{ ...restored.equipment.items[0], unit_weight: 7.5 }], true);
-    assert.doesNotMatch(atCapacity, /Överskrider lastvikten/);
+    assert.match(atCapacity, /Överskrider lastvikten med 0,5 kg/);
     const missing = context.renderTrailerPlan(restored, [{ ...restored.equipment.items[0], unit_weight: null }], true);
     assert.match(missing, /Vikt eller antal saknas för 1 rad/);
     assert.doesNotMatch(missing, /Överskrider lastvikten/);
@@ -629,28 +669,32 @@ test("kit flows from template to trailer assignment, saved arrangement and weigh
     const deleted = context.renderTrailerPlan(restored, restored.equipment.items, true);
     assert.match(deleted, /Släp saknas i registret/);
     assert.match(deleted, /Tillåten lastvikt saknas/);
-    assert.match(deleted, /16 kg känd last/);
+    assert.match(deleted, /8 kg känd last/);
     assert.doesNotMatch(deleted, /Överskrider lastvikten/);
-    context.arrangementTrailers = [trailer];
+    context.arrangementTrailers = [trailer, secondTrailer];
 
     vm.runInContext(printSource.slice(printSource.indexOf("    function escapeHtml"), printSource.indexOf("    function getOverviewDates")), context);
-    const print = context.renderPlanningDocument(restored, [], [], [], [trailer]);
-    assert.match(print, /2 × Murrikka-set/);
+    const print = context.renderPlanningDocument(restored, [], [], [], [trailer, secondTrailer]);
+    assert.match(print, /Lilla släpet · 8 kg känd last av 8 kg/);
+    assert.match(print, /Stora släpet · 8 kg känd last av 7 kg/);
+    assert.match(print, /1 × Murrikka-set/);
     assert.match(print, /<h3>Packlista per släp<\/h3>/);
     assert.match(print, /Ingår:<\/small><ul><li>Häll<\/li><li>Brännare<\/li><li>Ben<\/li>/);
-    assert.match(print, /16 kg känd last av 15 kg/);
+    assert.match(print, /Stora släpet[^]*Överskrider lastvikten med 1 kg/);
     assert.match(print, /Överskrider lastvikten med 1 kg/);
     assert.doesNotMatch(print, /Extra del/);
 
     const writesBeforeInvalid = backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").length;
-    select.value = "unknown";
+    activeControl.value = "unknown";
     await change();
     assert.match(context.toast, /Släpet finns inte/);
     assert.equal(backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").length, writesBeforeInvalid);
-    assert.equal(context.arrangements[0].equipment.items[0].trailer_id, "trailer");
-    select.value = "";
+    assert.deepEqual(JSON.parse(JSON.stringify(context.arrangements[0].equipment.items[0].trailer_allocations)), [
+        { trailer_id: "trailer", quantity: 1 }, { trailer_id: "trailer-b", quantity: 1 }
+    ]);
+    activeControl.value = "";
     await change();
-    assert.equal(context.arrangements[0].equipment.items[0].trailer_id, undefined);
+    assert.equal(context.arrangements[0].equipment.items[0].trailer_allocations[1].trailer_id, "");
     assert.match(context.renderTrailerPlan(context.arrangements[0], context.arrangements[0].equipment.items, true), /Ej fördelat: 1 materialrad/);
 });
 
