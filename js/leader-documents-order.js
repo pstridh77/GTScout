@@ -2,7 +2,8 @@
     const types = [
         { kind: "brev", title: "Brev", className: "welcome" },
         { kind: "dokument", title: "Dokument", className: "document" },
-        { kind: "bilaga", title: "Bilaga", className: "handbook" }
+        { kind: "bilaga", title: "Bilaga", className: "handbook" },
+        { kind: "lank", title: "Webblänk", className: "link" }
     ];
 
     function parse(row) {

@@ -121,6 +121,25 @@ test("only admins see editing controls for documents and appendices", async () =
     assert.doesNotMatch(page.elements.get("leaderDocumentsBooks").innerHTML, /data-edit-leader-document/);
 });
 
+test("categorized web links open safely and preserve reader permissions", async () => {
+    const page = createPage([
+        { id: "booking", kind: "lank", title: "Bokning", group_name: "Praktiskt", url: "https://booking.example.test/calendar" },
+        { id: "calendar", kind: "lank", title: "Kalender", group_name: "Praktiskt", url: "https://calendar.example.test/" },
+        { id: "unsafe", kind: "lank", title: "Osäker", group_name: "Praktiskt", url: "javascript:alert(1)" }
+    ], undefined, { revision: "order", groups: ["Praktiskt"], documents: ["document:calendar", "document:booking"] });
+    await page.onChange({ loading: false, signedIn: true, role: "ledare", karId: "kar-1" });
+    const html = page.elements.get("leaderDocumentsBooks").innerHTML;
+    assert.match(html, /data-document-group="Praktiskt"/);
+    assert.match(html, /href="https:\/\/booking\.example\.test\/calendar" target="_blank" rel="noopener noreferrer"/);
+    assert.match(html, /Webblänk/);
+    assert.match(html, /Öppna webbsida/);
+    assert.ok(html.indexOf("Kalender") < html.indexOf("Bokning"));
+    assert.doesNotMatch(html, /href="javascript:/);
+    assert.doesNotMatch(html, /data-edit-leader-document/);
+    await page.onChange({ loading: false, signedIn: true, role: "admin", karId: "kar-1" });
+    assert.match(page.elements.get("leaderDocumentsBooks").innerHTML, /data-edit-leader-document="booking"/);
+});
+
 test("system admin loads the selected kår and clears documents when switching", async () => {
     const page = createPage([{ id: "doc", kind: "dokument", title: "Handbok", url: "https://teams.example.test/doc" }]);
     const state = { loading: false, signedIn: true, role: "admin", karId: null };

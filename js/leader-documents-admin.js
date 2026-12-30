@@ -9,7 +9,8 @@
     const TYPE_LABELS = {
         brev: "Brev",
         dokument: "Dokument",
-        bilaga: "Bilaga"
+        bilaga: "Bilaga",
+        lank: "Webblänk"
     };
 
     let pageInitialized = false;
@@ -245,7 +246,7 @@
         document.getElementById("leaderDocumentCoverRemoveField").classList.add("hidden");
         document.getElementById("leaderDocumentId").value = "";
         document.getElementById("leaderDocumentSubmit").textContent = "Lägg till länk";
-        document.getElementById("leaderDocumentFormTitle").textContent = "Lägg till dokument";
+        document.getElementById("leaderDocumentFormTitle").textContent = "Lägg till dokument eller länk";
         document.getElementById("leaderDocumentDelete").classList.add("hidden");
         editingId = "";
         editingKarId = "";
@@ -265,7 +266,7 @@
         document.getElementById("leaderDocumentDescription").value = record.description || "";
         document.getElementById("leaderDocumentGroup").value = record.group_name || "";
         document.getElementById("leaderDocumentSubmit").textContent = "Spara ändringar";
-        document.getElementById("leaderDocumentFormTitle").textContent = "Redigera dokument";
+        document.getElementById("leaderDocumentFormTitle").textContent = record.kind === "lank" ? "Redigera webblänk" : "Redigera dokument";
         document.getElementById("leaderDocumentDelete").classList.remove("hidden");
         updateKindOptions();
         document.getElementById("leaderDocumentParent").value = record.parent_document_id || "";
@@ -441,12 +442,12 @@
         const category = kind === "bilaga"
             ? parent?.group_name?.trim() || "Ledardokument"
             : document.getElementById("leaderDocumentGroup").value.trim();
-        if (!["brev", "dokument", "bilaga"].includes(kind)) {
+        if (!["brev", "dokument", "bilaga", "lank"].includes(kind)) {
             status("Välj en giltig dokumenttyp.", true);
             return;
         }
         if (!title) {
-            status("Ange ett namn på dokumentet.", true);
+            status("Ange ett namn.", true);
             return;
         }
         if (!category) {
@@ -466,11 +467,11 @@
         try {
             url = new URL(urlValue);
         } catch {
-            status("Ange en giltig Teams-länk.", true);
+            status("Ange en giltig webbadress.", true);
             return;
         }
         if (url.protocol !== "https:") {
-            status("Teams-länkar måste börja med https://.", true);
+            status("Länkar måste börja med https://.", true);
             return;
         }
 

@@ -36,6 +36,9 @@
         if (type.kind === "bilaga") {
             return `<span class="leader-book-art leader-book-art--attachment" aria-hidden="true">${paperclip}</span>`;
         }
+        if (type.kind === "lank") {
+            return `<span class="leader-book-art leader-book-art--link" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3c-3 3-3 15 0 18M12 3c3 3 3 15 0 18"></path></svg></span>`;
+        }
         return `<span class="leader-book-art" aria-hidden="true">
             <span class="leader-book-art-mark">${type.className === "safety" ? "✦" : "✧"}</span>
             <span class="leader-book-art-rule"></span>
@@ -52,7 +55,7 @@
                 <span class="leader-book-eyebrow">${escapeHtml(eyebrow)}</span>
                 <span class="leader-book-title">${escapeHtml(title)}</span>
                 <span class="leader-book-description">${escapeHtml(description)}</span>
-                <span class="leader-book-action">${entry ? "Öppna dokument" : "Länk läggs till av admin"} <span aria-hidden="true">→</span></span>
+                <span class="leader-book-action">${entry ? (type.kind === "lank" ? "Öppna webbsida" : "Öppna dokument") : "Länk läggs till av admin"} <span aria-hidden="true">→</span></span>
             </span>`;
         const url = entry ? safeUrl(entry.url) : "";
         const card = url
