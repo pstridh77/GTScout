@@ -26,6 +26,32 @@ create trigger materialmallar_update_version
     before update on public.materialmallar
     for each row execute function public.materialmallar_update_version();
 
+create or replace function public.materialmallar_prevent_kit_downgrade()
+returns trigger language plpgsql set search_path = public, pg_temp as $$
+begin
+    if exists (select 1 from jsonb_array_elements(old.items) item where item->>'kit_format' = '2')
+       and (jsonb_array_length(new.items) = 0 or exists (
+        select 1
+        from jsonb_array_elements(old.items) with ordinality as old_entry(item, position)
+        join jsonb_array_elements(new.items) with ordinality as new_entry(item, position)
+          on new_entry.item->>'id' = old_entry.item->>'id'
+          or new_entry.position = old_entry.position
+          or (new_entry.item->>'name' = old_entry.item->>'name'
+              and new_entry.item->>'group' is not distinct from old_entry.item->>'group')
+        where old_entry.item->>'kit_format' = '2'
+          and new_entry.item->>'kit_format' is distinct from '2'
+    )) then
+        raise exception 'Mallen innehåller grupperade delar som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists materialmallar_prevent_kit_downgrade on public.materialmallar;
+create trigger materialmallar_prevent_kit_downgrade
+    before update of items on public.materialmallar
+    for each row execute function public.materialmallar_prevent_kit_downgrade();
+
 alter table public.materialmallar enable row level security;
 revoke all on public.materialmallar from public, anon;
 grant select, insert, update, delete on public.materialmallar to authenticated;

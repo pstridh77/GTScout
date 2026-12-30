@@ -439,7 +439,8 @@ body {
 .arrangement-equipment-add { display: grid; grid-template-columns: minmax(180px, 2fr) minmax(130px, 1fr) minmax(145px, 1fr) auto; align-items: end; gap: 8px; }
 .arrangement-equipment-edit-form { display: grid; width: 100%; grid-template-columns: minmax(150px, 2fr) minmax(110px, 1fr) minmax(130px, 1fr) auto; align-items: end; gap: 8px; }
 .arrangement-equipment-edit-form label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .72rem; font-weight: 600; }
-.arrangement-equipment-edit-form input, .arrangement-equipment-edit-form select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 7px 8px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; font-size: .8rem; }
+.arrangement-equipment-edit-form input, .arrangement-equipment-edit-form select, .arrangement-equipment-edit-form textarea { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 7px 8px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; font-size: .8rem; }
+.arrangement-equipment-edit-form textarea { min-height: 58px; resize: vertical; }
 .arrangement-equipment-edit-form [data-equipment-status] { grid-column: 1 / -1; margin: 0; }
 .arrangement-equipment-add label { display: grid; gap: 4px; min-width: 0; color: #52636a; font-size: .72rem; font-weight: 600; }
 .arrangement-equipment-add input, .arrangement-equipment-add select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; padding: 7px 8px; border: 1px solid #c8d5d8; border-radius: 4px; background: #fff; color: #153c4a; font: inherit; font-size: .8rem; }

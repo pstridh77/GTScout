@@ -36,7 +36,7 @@
         }
         list.innerHTML = templates.map(template => {
             const { known, missing } = model.totals(template.items);
-            const lines = template.items.map(item => `<li>${item.group ? `<strong>${escape(item.group)}:</strong> ` : ""}${item.quantity} × ${escape(item.name)}${item.weight === null ? " · vikt saknas" : ` · ${escape(weightText(item.weight))} kg/st`}${item.description ? `<br><small>${escape(item.description)}</small>` : ""}</li>`).join("");
+            const lines = template.items.map(item => `<li>${item.group ? `<strong>${escape(item.group)}:</strong> ` : ""}${item.quantity} × ${escape(item.name)}${item.weight === null ? " · vikt saknas" : ` · ${escape(weightText(item.weight))} kg/st`}${item.description ? `<br><small>${escape(item.description)}</small>` : ""}${item.components?.length ? `<br><small>Ingår: ${item.components.map(escape).join(", ")}</small>` : ""}</li>`).join("");
             return `<article class="material-template"><h3>${escape(template.title)}</h3><ul>${lines}</ul><p${missing ? ' class="material-warning"' : ""}>${missing ? "Känd delvikt" : "Totalvikt"}: ${escape(weightText(known))} kg${missing ? ` · vikt saknas för ${missing} ${missing === 1 ? "rad" : "rader"}` : ""}</p>${canWrite() ? `<div class="material-actions"><button type="button" class="btn-secondary" data-edit="${escape(template.id)}">Redigera</button><button type="button" class="btn-secondary" data-delete="${escape(template.id)}">Ta bort</button></div>` : ""}</article>`;
         }).join("");
         list.querySelectorAll("button").forEach(button => { button.disabled = busy || loading; });
@@ -46,15 +46,19 @@
         const row = document.createElement("fieldset");
         row.className = "material-row";
         row.innerHTML = `<legend>Materialrad</legend>
+            <input type="hidden" name="id">
             <label>Grupp <input name="group" maxlength="120" placeholder="Till exempel Kök"></label>
             <label>Utrustning <input name="name" maxlength="120" required></label>
-            <label>Innehåll eller beskrivning <textarea name="description" maxlength="1000"></textarea></label>
+            <label>Beskrivning <textarea name="description" maxlength="1000"></textarea></label>
+            <label>Delar som ingår i enheten (en per rad) <textarea name="components" maxlength="5000" placeholder="Stekhäll&#10;Brännare&#10;Ben"></textarea></label>
             <div class="material-row-numbers"><label>Antal <input name="quantity" inputmode="numeric" required></label>
             <label>Vikt per styck/paket (kg) <input name="weight" inputmode="decimal" placeholder="Okänd"></label></div>
             <button type="button" class="btn-secondary" data-remove-row>Ta bort rad</button>`;
         for (const key of ["group", "name", "description", "quantity", "weight"]) {
             row.querySelector(`[name="${key}"]`).value = item[key] ?? (key === "quantity" ? "1" : "");
         }
+        row.querySelector('[name="id"]').value = item.id || crypto.randomUUID();
+        row.querySelector('[name="components"]').value = Array.isArray(item.components) ? item.components.join("\n") : item.components || "";
         rows.append(row);
     }
 
@@ -150,7 +154,7 @@
         let payload;
         try {
             payload = model.normalize(form.elements.title.value, [...rows.children].map(row => Object.fromEntries(
-                ["group", "name", "description", "quantity", "weight"].map(key => [key, row.querySelector(`[name="${key}"]`).value])
+                ["id", "group", "name", "description", "quantity", "weight", "components"].map(key => [key, row.querySelector(`[name="${key}"]`).value])
             )));
         } catch (error) {
             formStatus.textContent = error.message;

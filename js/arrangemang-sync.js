@@ -99,7 +99,8 @@
             return responsibility;
         }).filter(entry => entry.person || entry.role || entry.description) : [];
         const equipment = item.equipment && typeof item.equipment === "object" ? item.equipment : {};
-        const materialFormat = equipment.material_format === 1;
+        const materialFormat = equipment.material_format === 1 || equipment.material_format === 2;
+        const componentFormat = equipment.material_format === 2;
         const equipmentItems = Array.isArray(equipment.items) ? equipment.items.map(entry => {
             const scope = ["general", "kitchen", "department", "agenda"].includes(entry?.scope) ? entry.scope : "general";
             const normalized = {
@@ -120,6 +121,11 @@
                     unit_weight: Number.isFinite(unitWeight) && unitWeight >= 0 && unitWeight <= 10000
                         && Math.abs(unitWeight * 1000 - Math.round(unitWeight * 1000)) < 1e-8 ? Math.round(unitWeight * 1000) / 1000 : null,
                     source_template_id: typeof entry?.source_template_id === "string" ? entry.source_template_id : "",
+                    ...(componentFormat ? {
+                        components: Array.isArray(entry?.components)
+                            ? entry.components.map(component => String(component || "").trim().slice(0, 120)).filter(Boolean).slice(0, 50)
+                            : []
+                    } : {}),
                     ...(typeof entry?.trailer_id === "string" && entry.trailer_id.trim()
                         ? { trailer_id: entry.trailer_id.trim().slice(0, 120) } : {})
                 };
@@ -174,7 +180,7 @@
             checklist,
             responsibilities,
             equipment: {
-                ...(materialFormat ? { material_format: 1 } : {}),
+                ...(materialFormat ? { material_format: equipment.material_format } : {}),
                 items: nonAgendaEquipmentItems, tents_by_department: tentsByDepartment, excluded_activity_materials: excludedActivityMaterials
             },
             notes: String(item.notes || "").trim(),
@@ -221,7 +227,8 @@
             checklist: item.checklist.map(task => ({ ...task })),
             responsibilities: item.responsibilities.map(entry => ({ ...entry })),
             equipment: {
-                ...(item.equipment.material_format === 1 ? { material_format: 1 } : {}),
+                ...(item.equipment.material_format === 1 || item.equipment.material_format === 2
+                    ? { material_format: item.equipment.material_format } : {}),
                 items: item.equipment.items.map(entry => ({ ...entry })),
                 tents_by_department: Object.fromEntries(Object.entries(item.equipment.tents_by_department).map(([department, tents]) => [department, { ...tents }])),
                 excluded_activity_materials: item.equipment.excluded_activity_materials.map(entry => ({ ...entry }))

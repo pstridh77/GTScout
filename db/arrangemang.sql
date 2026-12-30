@@ -210,8 +210,12 @@ language plpgsql
 set search_path = public, pg_temp
 as $$
 begin
-    if old.data #> '{equipment,material_format}' = '1'::jsonb
-       and new.data #> '{equipment,material_format}' is distinct from '1'::jsonb then
+    if old.data #> '{equipment,material_format}' = '2'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '2'::jsonb then
+        raise exception 'Arrangemanget innehåller material med kit-innehåll som den här appversionen inte stöder. Ladda om appen innan du sparar.';
+    elsif old.data #> '{equipment,material_format}' = '1'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '1'::jsonb
+       and new.data #> '{equipment,material_format}' is distinct from '2'::jsonb then
         raise exception 'Arrangemanget innehåller material med antal och vikter som den här appversionen inte stöder. Ladda om appen innan du sparar.';
     end if;
     return new;

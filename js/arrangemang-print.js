@@ -153,7 +153,9 @@
             }
             const trailer = entry.trailer_id
                 ? `<small> · Släp: ${escapeHtml(trailersById.get(entry.trailer_id)?.name || "Saknas i registret")}</small>` : "";
-            return `${details ? `<small>${details}</small> ` : ""}${quantity}${escapeHtml(entry.name)}${weight ? `<small>${escapeHtml(weight)}</small>` : ""}${trailer}`;
+            const components = Array.isArray(entry.components) && entry.components.length
+                ? `<small> Ingår: ${entry.components.map(escapeHtml).join(", ")}</small>` : "";
+            return `${details ? `<small>${details}</small> ` : ""}${quantity}${escapeHtml(entry.name)}${weight ? `<small>${escapeHtml(weight)}</small>` : ""}${components}${trailer}`;
         };
         const rowsByDepartment = new Map(departments.map(department => [department, []]));
         const generalRows = (equipment.items || []).filter(entry => entry.scope === "general").map(equipmentRow);
@@ -186,7 +188,8 @@
             return counts.length ? `<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>` : "";
         }).filter(Boolean);
         const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
-        const materialWeights = equipment.material_format === 1 ? (equipment.items || []).filter(entry => entry.scope !== "agenda") : [];
+        const materialWeights = equipment.material_format === 1 || equipment.material_format === 2
+            ? (equipment.items || []).filter(entry => entry.scope !== "agenda") : [];
         if (!materialSections && !tentRows.length && !checklist.length && !materialWeights.some(entry => entry.trailer_id)) return "";
         const knownWeight = materialWeights.reduce((total, entry) =>
             Number.isSafeInteger(entry.quantity) && entry.quantity > 0 && Number.isFinite(entry.unit_weight) && entry.unit_weight >= 0

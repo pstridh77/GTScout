@@ -107,13 +107,14 @@ test("planning print reports trailer loads, capacity overages and missing alloca
     vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
     const html = context.renderPlanningDocument({
         title: "Hajk",
-        equipment: { material_format: 1, items: [
-            { name: "Stormkök", quantity: 3, unit_weight: 2, trailer_id: "small" },
+        equipment: { material_format: 2, items: [
+            { name: "Stormkök", scope: "general", quantity: 3, unit_weight: 2, components: ["Brännare", "Kastruller"], trailer_id: "small" },
             { name: "Vatten", quantity: 1, unit_weight: null, trailer_id: "small" },
             { name: "Tält", quantity: 1, unit_weight: 4 }
         ] }
     }, [], [], [], [{ id: "small", name: "Lilla släpet", payload_kg: 5 }]);
     assert.match(html, /Lilla släpet:<\/strong> 6 kg känd last av 5 kg/);
+    assert.match(html, /Ingår: Brännare, Kastruller/);
     assert.match(html, /Överskrider lastvikten med 1 kg/);
     assert.match(html, /Vikt eller antal saknas för 1 rad/);
     assert.match(html, /Ej fördelat: 1 materialrad · 4 kg känd vikt/);

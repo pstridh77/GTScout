@@ -30,7 +30,7 @@
             <h2 id="materialEditorTitle">Ny mall</h2>
             <form id="materialForm">
                 <label>Mallens namn <input name="title" maxlength="120" required></label>
-                <p>Antal anges som hela paket eller stycken. Lämna vikten tom om den är okänd.</p>
+                <p>Antal anges som hela paket eller stycken. Vikten avser hela enheten inklusive dess delar; delarna räknas inte separat. Lämna vikten tom om den är okänd.</p>
                 <div id="materialRows"></div>
                 <button id="addMaterialRow" class="btn-secondary" type="button">+ Lägg till rad</button>
                 <p id="materialFormStatus" role="status" aria-live="polite"></p>
@@ -41,7 +41,7 @@
             </form>
         </section>
     </main>
-    <script src="js/materialmallar-model.js"></script>
-    <script src="js/materialmallar.js"></script>
+    <script src="js/materialmallar-model.js?v=equipment-kits-1"></script>
+    <script src="js/materialmallar.js?v=equipment-kits-1"></script>
 </body>
 </html>

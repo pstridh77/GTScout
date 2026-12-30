@@ -126,6 +126,10 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         const staleTemplate = await db.query(`update public.materialmallar set title = 'Gammal'
             where id = '60000000-0000-0000-0000-000000000002' and version = 1 returning id`);
         assert.equal(staleTemplate.rows.length, 0);
+        await db.exec(`update public.materialmallar set items = '[{"id":"kit-row","kit_format":2,"group":"Kök","name":"Kastrull-set","description":"","components":["Kastrull","Lock"],"quantity":3,"weight":1.2}]'
+            where id = '60000000-0000-0000-0000-000000000002'`);
+        await assert.rejects(db.exec(`update public.materialmallar set items = '[{"group":"Kök","name":"Kastrull-set","description":"","quantity":3,"weight":1.2}]'
+            where id = '60000000-0000-0000-0000-000000000002'`), /grupperade delar/);
         const updatedTrailer = await db.query("update public.slap set payload_kg = 450 where version = 1 returning version");
         assert.equal(updatedTrailer.rows[0].version, 2);
         assert.equal((await db.query("update public.slap set payload_kg = 500 where version = 1 returning id")).rows.length, 0);
@@ -134,6 +138,10 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             where id = '60000000-0000-0000-0000-000000000001'`);
         await assert.rejects(db.exec(`update public.arrangemang set data = '{"equipment":{"items":[]}}'
             where id = '60000000-0000-0000-0000-000000000001'`), /material med antal och vikter/);
+        await db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":2,"items":[{"name":"Murrikka-set","quantity":1,"unit_weight":12,"components":["Häll","Brännare"]}]}}'
+            where id = '60000000-0000-0000-0000-000000000001'`);
+        await assert.rejects(db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":1,"items":[]}}'
+            where id = '60000000-0000-0000-0000-000000000001'`), /kit-innehåll/);
         await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', false)");
         assert.equal((await db.query("select id from public.materialmallar")).rows.length, 0);
         assert.equal((await db.query("select id from public.slap")).rows.length, 0);
@@ -142,6 +150,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         assert.equal(source.tables.aktiviteter.length, 1);
         assert.equal(source.tables.planeringar.length, 1);
         assert.equal(source.tables.materialmallar[0].items[0].weight, 1.2);
+        assert.deepEqual(source.tables.materialmallar[0].items[0].components, ["Kastrull", "Lock"]);
         assert.equal(Number(source.tables.slap[0].payload_kg), 450);
         assert.equal(source.tables.scout_badges.length, 1);
         assert.equal(source.tables.badge_activities[0].activity_id, "other-activity");

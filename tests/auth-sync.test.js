@@ -365,17 +365,17 @@ for (const signedIn of [false, true]) {
     });
 }
 
-test("arrangement equipment retains copied template counts and weights", async () => {
+test("arrangement equipment retains kit contents, counts, weights, and trailer", async () => {
     const backend = createBackend(leaderSession);
     const page = createPage(backend);
     await page.auth.init();
     await page.runTimers();
     page.load("arrangemang-sync.js");
     const equipment = {
-        material_format: 1,
+        material_format: 2,
         items: [{
             id: "template-item", name: "Kastrull", scope: "general", department: "", agenda_id: "",
-            group: "Kök", description: "Stor gryta", quantity: 3, unit_weight: 1.001, source_template_id: "kitchen-template", trailer_id: "trailer-1"
+            group: "Kök", description: "Stor gryta", quantity: 3, unit_weight: 1.001, components: ["Gryta", "Lock", "Handtag"], source_template_id: "kitchen-template", trailer_id: "trailer-1"
         }],
         tents_by_department: {},
         excluded_activity_materials: []
@@ -384,14 +384,16 @@ test("arrangement equipment retains copied template counts and weights", async (
         id: "template-equipment-test", title: "Läger", start_date: "2026-10-09", equipment
     });
     const saved = page.window.GTScoutArrangements.getAll()[0].equipment;
-    assert.equal(saved.material_format, 1);
+    assert.equal(saved.material_format, 2);
     assert.equal(saved.items[0].quantity, 3);
     assert.equal(saved.items[0].unit_weight, 1.001);
     assert.equal(saved.items[0].source_template_id, "kitchen-template");
     assert.equal(saved.items[0].trailer_id, "trailer-1");
+    assert.deepEqual(JSON.parse(JSON.stringify(saved.items[0].components)), ["Gryta", "Lock", "Handtag"]);
     const write = backend.requests.find(request => request.table === "arrangemang" && request.operation === "upsert");
     assert.equal(write.rows.data.equipment.items[0].description, "Stor gryta");
     assert.equal(write.rows.data.equipment.items[0].trailer_id, "trailer-1");
+    assert.deepEqual(write.rows.data.equipment.items[0].components, ["Gryta", "Lock", "Handtag"]);
 });
 
 test("arrangement materials sort general, department, then program groups", () => {
@@ -504,7 +506,7 @@ test("adding a material template copies grouped weights and counts without chang
     const arrangement = { id: "event", equipment: { items: [], tents_by_department: {}, excluded_activity_materials: [] } };
     const template = {
         id: "template", title: "Hajkök", items: [{
-            group: "Grönt skåp", name: "Låda 1", description: "Bestick", quantity: 2, weight: 4.6
+            group: "Grönt skåp", name: "Låda 1", description: "Bestick", components: ["Besticklåda", "Skedar"], quantity: 2, weight: 4.6
         }]
     };
     const templateStatus = { textContent: "" };
@@ -526,10 +528,10 @@ test("adding a material template copies grouped weights and counts without chang
     vm.runInContext(source.slice(start, end), context);
     await context.addArrangementMaterialTemplate(button);
     assert.deepEqual(JSON.parse(JSON.stringify(copiedEquipment)), {
-        material_format: 1,
+        material_format: 2,
         items: [{
             id: "copied-row", name: "Låda 1", scope: "general", department: "", agenda_id: "",
-            group: "Grönt skåp", description: "Bestick", quantity: 2, unit_weight: 4.6,
+            group: "Grönt skåp", description: "Bestick", quantity: 2, unit_weight: 4.6, components: ["Besticklåda", "Skedar"],
             source_template_id: "template"
         }],
         tents_by_department: {}, excluded_activity_materials: []

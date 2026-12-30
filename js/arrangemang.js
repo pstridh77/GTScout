@@ -453,10 +453,12 @@ function renderArrangementEquipment(item, editable) {
                 ? ` · totalt ${new Intl.NumberFormat("sv-SE", { maximumFractionDigits: 3 }).format(Math.round(entry.quantity * entry.unit_weight * 1000) / 1000)} kg`
                 : ""}</small>` : "";
         const detail = [entry.group, entry.description].filter(Boolean).map(escapeArrangementHtml).join(" · ");
+        const components = Array.isArray(entry.components) && entry.components.length
+            ? `<small>Ingår: ${entry.components.map(escapeArrangementHtml).join(", ")}</small>` : "";
         const actions = editable
             ? `<span class="arrangement-equipment-actions"><button type="button" class="arrangement-equipment-edit" data-edit-equipment="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}" aria-label="Redigera ${escapeArrangementHtml(entry.name)}" title="Redigera material"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75-11.06 11.06ZM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83Z"/></svg></button>${renderRemoveButton(`data-remove-equipment="${escapeArrangementHtml(entry.id)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"`, entry.name)}</span>`
             : "";
-        return `<li class="arrangement-equipment-row" data-equipment-item="${escapeArrangementHtml(entry.id)}"><span>${detail ? `<small>${detail}</small>` : ""}<strong>${quantity}${escapeArrangementHtml(entry.name)}</strong>${weight}${source ? `<small>${escapeArrangementHtml(source)}</small>` : ""}${entry.trailer_id && !editable ? renderTrailerAssignment(entry) : ""}</span>${editable ? `<span class="arrangement-equipment-actions">${renderTrailerAssignment(entry)}${actions}</span>` : actions}</li>`;
+        return `<li class="arrangement-equipment-row" data-equipment-item="${escapeArrangementHtml(entry.id)}"><span>${detail ? `<small>${detail}</small>` : ""}<strong>${quantity}${escapeArrangementHtml(entry.name)}</strong>${weight}${components}${source ? `<small>${escapeArrangementHtml(source)}</small>` : ""}${entry.trailer_id && !editable ? renderTrailerAssignment(entry) : ""}</span>${editable ? `<span class="arrangement-equipment-actions">${renderTrailerAssignment(entry)}${actions}</span>` : actions}</li>`;
     };
     const renderActivityMaterialRow = entry => {
         const removeAttributes = `data-remove-activity-material="${entry.materialIndex}" data-agenda-id="${escapeArrangementHtml(entry.agendaId)}" data-arrangement-id="${escapeArrangementHtml(item.id)}"`;
@@ -616,7 +618,7 @@ function renderTrailerPlan(item, materials, editable) {
 
 function cloneArrangementEquipment(equipment = {}) {
     return {
-        ...(equipment.material_format === 1 ? { material_format: 1 } : {}),
+        ...(equipment.material_format === 1 || equipment.material_format === 2 ? { material_format: equipment.material_format } : {}),
         items: (equipment.items || []).map(entry => ({ ...entry })),
         tents_by_department: Object.fromEntries(Object.entries(equipment.tents_by_department || {}).map(([department, tents]) => [department, { ...tents }])),
         excluded_activity_materials: (equipment.excluded_activity_materials || []).map(entry => ({ ...entry }))
@@ -681,7 +683,7 @@ async function addArrangementMaterialTemplate(button) {
     const template = arrangementMaterialTemplates.find(item => item.id === templateId);
     if (!arrangement || !template || !isArrangementDetailEditable(arrangement)) return;
     const equipment = cloneArrangementEquipment(arrangement.equipment);
-    equipment.material_format = 1;
+    equipment.material_format = 2;
     equipment.items.push(...template.items.map(item => ({
         id: crypto.randomUUID(),
         name: item.name,
@@ -692,6 +694,7 @@ async function addArrangementMaterialTemplate(button) {
         description: item.description,
         quantity: item.quantity,
         unit_weight: item.weight,
+        components: item.components,
         source_template_id: template.id
     })));
     button.disabled = true;
@@ -3275,7 +3278,8 @@ async function openArrangementEditor(item = null, focusAgendaId = "", isCopy = f
         return { ...entry, id };
     });
     draftEquipment = {
-        ...(item?.equipment?.material_format === 1 ? { material_format: 1 } : {}),
+        ...(item?.equipment?.material_format === 1 || item?.equipment?.material_format === 2
+            ? { material_format: item.equipment.material_format } : {}),
         items: (item?.equipment?.items || []).map(entry => ({
             ...entry,
             id: isCopy ? crypto.randomUUID() : entry.id,
@@ -3504,7 +3508,7 @@ arrangementsGrid.addEventListener("change", async event => {
         const equipment = cloneArrangementEquipment(arrangement.equipment);
         const entry = equipment.items.find(material => material.id === trailerSelect.dataset.equipmentTrailer);
         if (!entry) return;
-        equipment.material_format = 1;
+        equipment.material_format = 2;
         if (trailerId) entry.trailer_id = trailerId;
         else delete entry.trailer_id;
         trailerSelect.disabled = true;
@@ -3571,7 +3575,7 @@ arrangementsGrid.addEventListener("submit", async event => {
             return;
         }
         const updates = { name, scope, department: scope === "department" ? department : "", agenda_id: "" };
-        if (equipment.material_format === 1) {
+        if (equipment.material_format === 1 || equipment.material_format === 2) {
             const quantityText = String(formData.get("quantity") || "").trim();
             const weightText = String(formData.get("unit_weight") || "").trim().replace(",", ".");
             const quantity = quantityText ? Number(quantityText) : null;
@@ -3591,6 +3595,13 @@ arrangementsGrid.addEventListener("submit", async event => {
                 quantity,
                 unit_weight: unitWeight
             });
+            const components = String(formData.get("components") || "").split("\n").map(value => value.trim()).filter(Boolean);
+            if (components.length > 50 || components.some(component => component.length > 120)) {
+                status.textContent = "Ange högst 50 innehållsdelar med max 120 tecken per del.";
+                return;
+            }
+            equipment.material_format = 2;
+            updates.components = components;
         }
         Object.assign(entry, updates);
         const saveButton = editForm.querySelector("[type='submit']");
@@ -3660,8 +3671,8 @@ arrangementsGrid.addEventListener("click", async event => {
         const departmentOptions = arrangement.departments.map(department =>
             `<option value="${escapeArrangementHtml(department)}"${entry.department === department ? " selected" : ""}>${escapeArrangementHtml(department)}</option>`
         ).join("");
-        const templateFields = arrangement.equipment.material_format === 1
-            ? `<label><span>Grupp</span><input type="text" name="group" maxlength="120" value="${escapeArrangementHtml(entry.group || "")}"></label><label><span>Beskrivning/innehåll</span><textarea name="description" maxlength="1000">${escapeArrangementHtml(entry.description || "")}</textarea></label><label><span>Antal</span><input type="number" name="quantity" min="1" max="10000" step="1" value="${entry.quantity ?? ""}"></label><label><span>Vikt per styck/paket (kg)</span><input type="text" name="unit_weight" inputmode="decimal" value="${entry.unit_weight ?? ""}"></label>` : "";
+        const templateFields = arrangement.equipment.material_format === 1 || arrangement.equipment.material_format === 2
+            ? `<label><span>Grupp</span><input type="text" name="group" maxlength="120" value="${escapeArrangementHtml(entry.group || "")}"></label><label><span>Beskrivning</span><textarea name="description" maxlength="1000">${escapeArrangementHtml(entry.description || "")}</textarea></label><label><span>Antal enheter</span><input type="number" name="quantity" min="1" max="10000" step="1" value="${entry.quantity ?? ""}"></label><label><span>Vikt per enhet (kg, inklusive innehåll)</span><input type="text" name="unit_weight" inputmode="decimal" value="${entry.unit_weight ?? ""}"></label><label><span>Delar som ingår (en per rad)</span><textarea name="components" maxlength="5000">${escapeArrangementHtml(Array.isArray(entry.components) ? entry.components.join("\n") : "")}</textarea></label>` : "";
         row.innerHTML = `<form class="arrangement-equipment-edit-form" data-edit-equipment-form data-arrangement-id="${escapeArrangementHtml(arrangement.id)}" data-equipment-item="${escapeArrangementHtml(entry.id)}"><label><span>Material</span><input type="text" name="name" maxlength="120" required value="${escapeArrangementHtml(entry.name)}"></label><label><span>Gäller</span><select name="scope"><option value="general"${entry.scope === "general" ? " selected" : ""}>Allmänt</option><option value="kitchen"${entry.scope === "kitchen" ? " selected" : ""}>Matlag</option><option value="department"${entry.scope === "department" ? " selected" : ""}>Avdelning</option></select></label><label class="${entry.scope === "department" ? "" : "hidden"}" data-equipment-department-field><span>Avdelning</span><select name="department">${departmentOptions}</select></label>${templateFields}<span class="arrangement-equipment-edit-actions"><button type="submit" class="btn-secondary">Spara</button><button type="button" class="btn-secondary" data-cancel-equipment-edit>Avbryt</button></span><p class="detail-planning-status" data-equipment-status role="status" aria-live="polite"></p></form>`;
         row.querySelector("input[name='name']").focus();
         return;
