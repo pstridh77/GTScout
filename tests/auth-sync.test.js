@@ -540,6 +540,116 @@ test("adding a material template copies grouped weights and counts without chang
     assert.match(context.toast, /Mallen är oförändrad/);
 });
 
+test("kit flows from template to trailer assignment, saved arrangement and weight warnings", async () => {
+    const backend = createBackend(leaderSession);
+    const page = createPage(backend);
+    await page.auth.init();
+    await page.runTimers();
+    page.load("arrangemang-sync.js");
+
+    const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
+    const modelSource = fs.readFileSync(path.join(__dirname, "..", "js", "materialmallar-model.js"), "utf8");
+    const trailerSource = fs.readFileSync(path.join(__dirname, "..", "js", "slap-packplan.js"), "utf8");
+    const printSource = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang-print.js"), "utf8");
+    let changeHandler;
+    const trailer = { id: "trailer", name: "Kårsläpet", payload_kg: 15 };
+    const context = vm.createContext({
+        window: { GTScoutArrangements: page.window.GTScoutArrangements },
+        arrangements: [], arrangementMaterialTemplates: [], arrangementTrailers: [trailer],
+        arrangementTrailerStatus: "", arrangementTrailerLoaded: true,
+        arrangementsGrid: { addEventListener(_type, callback) { changeHandler = callback; } },
+        crypto: { randomUUID: () => "copied-kit" },
+        isArrangementDetailEditable: () => true,
+        showArrangementToast: message => { context.toast = message; },
+        escapeArrangementHtml: value => String(value ?? "").replace(/[&<>"']/g, character => ({
+            "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+        })[character]),
+        Intl, console
+    });
+    vm.runInContext(modelSource, context);
+    vm.runInContext(trailerSource, context);
+    page.window.GTScoutArrangements.init({ onChange(items) { context.arrangements = items; } });
+    await page.window.GTScoutArrangements.save({
+        id: "kit-event", title: "Hajk", start_date: "2026-10-09", departments: []
+    });
+    const normalized = context.window.GTScoutMaterialmallarModel.normalize("Kök", [{
+        id: "template-kit", group: "Kök", name: "Murrikka-set",
+        components: "Häll\nBrännare\nBen", quantity: "2", weight: "8"
+    }]);
+    const template = { id: "kitchen-template", ...normalized };
+    context.arrangementMaterialTemplates = [template];
+    const status = { textContent: "" };
+    const button = {
+        dataset: { addMaterialTemplate: "kit-event" },
+        closest: () => ({ querySelector: selector => selector === "[data-template-status]" ? status
+            : selector === "[data-material-template-select]" ? { value: "kitchen-template" } : null })
+    };
+    vm.runInContext(source.slice(source.indexOf("function cloneArrangementEquipment("), source.indexOf("async function saveArrangementChecklist(")), context);
+    await context.addArrangementMaterialTemplate(button);
+    assert.match(context.toast, /Mallen är oförändrad/);
+    assert.equal(context.arrangements[0].equipment.items.length, 1);
+    template.items[0].components.push("Extra del");
+    assert.deepEqual(JSON.parse(JSON.stringify(context.arrangements[0].equipment.items[0].components)), ["Häll", "Brännare", "Ben"]);
+
+    const changeStart = source.indexOf('arrangementsGrid.addEventListener("change", async event => {');
+    vm.runInContext(source.slice(changeStart, source.indexOf('arrangementsGrid.addEventListener("submit",', changeStart)), context);
+    const select = {
+        value: "trailer",
+        dataset: { arrangementId: "kit-event", equipmentTrailer: "copied-kit" }
+    };
+    const change = () => changeHandler({ target: { closest: selector => selector === "[data-equipment-trailer]" ? select : null } });
+    await change();
+    const stored = JSON.parse(page.storage.get("gtscout_arrangemang"))[0];
+    assert.equal(stored.equipment.material_format, 2);
+    assert.equal(stored.equipment.items[0].trailer_id, "trailer");
+    const write = backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").at(-1);
+    assert.deepEqual(JSON.parse(JSON.stringify(write.rows.data.equipment.items[0].components)), ["Häll", "Brännare", "Ben"]);
+    assert.equal(write.rows.data.equipment.items[0].trailer_id, "trailer");
+
+    const reopened = createPage(createBackend(null), page.storage);
+    reopened.load("arrangemang-sync.js");
+    reopened.window.GTScoutArrangements.init({ onChange() {} });
+    const restored = reopened.window.GTScoutArrangements.getAll()[0];
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.equipment.items[0].components)), ["Häll", "Brännare", "Ben"]);
+    assert.equal(restored.equipment.items[0].trailer_id, "trailer");
+    const renderStart = source.indexOf("function renderTrailerPlan(");
+    vm.runInContext(source.slice(renderStart, source.indexOf("function cloneArrangementEquipment(", renderStart)), context);
+    const warning = context.renderTrailerPlan(restored, restored.equipment.items, true);
+    assert.match(warning, /16 kg känd last av 15 kg/);
+    assert.match(warning, /Överskrider lastvikten med 1 kg/);
+    const atCapacity = context.renderTrailerPlan(restored, [{ ...restored.equipment.items[0], unit_weight: 7.5 }], true);
+    assert.doesNotMatch(atCapacity, /Överskrider lastvikten/);
+    const missing = context.renderTrailerPlan(restored, [{ ...restored.equipment.items[0], unit_weight: null }], true);
+    assert.match(missing, /Vikt eller antal saknas för 1 rad/);
+    assert.doesNotMatch(missing, /Överskrider lastvikten/);
+    context.arrangementTrailers = [];
+    const deleted = context.renderTrailerPlan(restored, restored.equipment.items, true);
+    assert.match(deleted, /Släp saknas i registret/);
+    assert.match(deleted, /Tillåten lastvikt saknas/);
+    assert.match(deleted, /16 kg känd last/);
+    assert.doesNotMatch(deleted, /Överskrider lastvikten/);
+    context.arrangementTrailers = [trailer];
+
+    vm.runInContext(printSource.slice(printSource.indexOf("    function escapeHtml"), printSource.indexOf("    function getOverviewDates")), context);
+    const print = context.renderPlanningDocument(restored, [], [], [], [trailer]);
+    assert.match(print, /2 × Murrikka-set/);
+    assert.match(print, /Ingår: Häll, Brännare, Ben/);
+    assert.match(print, /16 kg känd last av 15 kg/);
+    assert.match(print, /Överskrider lastvikten med 1 kg/);
+    assert.doesNotMatch(print, /Extra del/);
+
+    const writesBeforeInvalid = backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").length;
+    select.value = "unknown";
+    await change();
+    assert.match(context.toast, /Släpet finns inte/);
+    assert.equal(backend.requests.filter(request => request.table === "arrangemang" && request.operation === "upsert").length, writesBeforeInvalid);
+    assert.equal(context.arrangements[0].equipment.items[0].trailer_id, "trailer");
+    select.value = "";
+    await change();
+    assert.equal(context.arrangements[0].equipment.items[0].trailer_id, undefined);
+    assert.match(context.renderTrailerPlan(context.arrangements[0], context.arrangements[0].equipment.items, true), /Ej fördelat: 1 materialrad/);
+});
+
 test("agenda material text parses one trimmed item per line", () => {
     const source = fs.readFileSync(path.join(__dirname, "..", "js", "arrangemang.js"), "utf8");
     const start = source.indexOf("function parseAgendaMaterials(");
