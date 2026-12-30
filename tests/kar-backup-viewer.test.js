@@ -11,7 +11,7 @@ const recurrenceSource = fs.readFileSync(path.join(__dirname, "..", "js", "arshj
 const wheelSource = fs.readFileSync(path.join(__dirname, "..", "js", "arshjul.js"), "utf8");
 const tables = [
     "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
-    "scouts", "scout_badges", "arrangemang", "materialmallar", "arshjul", "kar_arshjul_settings",
+    "scouts", "scout_badges", "arrangemang", "materialmallar", "slap", "arshjul", "kar_arshjul_settings",
     "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
 ];
 

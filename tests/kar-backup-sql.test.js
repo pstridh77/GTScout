@@ -58,7 +58,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         await db.exec(schema);
         assert.equal((await db.query(`select column_name from information_schema.columns
             where table_schema = 'public' and table_name = 'custom_badges' and column_name = 'tillhorighet'`)).rows.length, 0);
-        for (const file of ["arrangemang.sql", "materialmallar.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql", "kar-backup-copy.sql"]) {
+        for (const file of ["arrangemang.sql", "materialmallar.sql", "slap.sql", "arshjul.sql", "kokbok.sql", "lagerbal-planering.sql", "kar-backup.sql", "kar-backup-copy.sql"]) {
             await db.exec(sql(file));
         }
         await db.exec(sql("kar-backup-copy.sql"));
@@ -102,6 +102,8 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
             insert into public.materialmallar(id, kar_id, title, items)
               values ('60000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001',
                 'Kök', '[{"name":"Kastrull","group":"Kök","description":"","quantity":3,"weight":1.2}]');
+            insert into public.slap(id, kar_id, name, payload_kg)
+              values ('60000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'Släp', 400);
             insert into public.arshjul(id, kar_id, name, data)
               values ('70000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001',
                 'Hjul', '{"name":"Hjul","recurrence_format":2}');
@@ -124,17 +126,23 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         const staleTemplate = await db.query(`update public.materialmallar set title = 'Gammal'
             where id = '60000000-0000-0000-0000-000000000002' and version = 1 returning id`);
         assert.equal(staleTemplate.rows.length, 0);
+        const updatedTrailer = await db.query("update public.slap set payload_kg = 450 where version = 1 returning version");
+        assert.equal(updatedTrailer.rows[0].version, 2);
+        assert.equal((await db.query("update public.slap set payload_kg = 500 where version = 1 returning id")).rows.length, 0);
+        await assert.rejects(db.exec("update public.slap set payload_kg = -1"), /check constraint/);
         await db.exec(`update public.arrangemang set data = '{"equipment":{"material_format":1,"items":[{"name":"Kastrull","quantity":3,"unit_weight":1.2}]}}'
             where id = '60000000-0000-0000-0000-000000000001'`);
         await assert.rejects(db.exec(`update public.arrangemang set data = '{"equipment":{"items":[]}}'
             where id = '60000000-0000-0000-0000-000000000001'`), /material med antal och vikter/);
         await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000002', false)");
         assert.equal((await db.query("select id from public.materialmallar")).rows.length, 0);
+        assert.equal((await db.query("select id from public.slap")).rows.length, 0);
         await db.exec("select set_config('request.jwt.claim.sub', '10000000-0000-0000-0000-000000000001', false)");
         const source = (await db.query("select public.export_kar_backup() as backup")).rows[0].backup;
         assert.equal(source.tables.aktiviteter.length, 1);
         assert.equal(source.tables.planeringar.length, 1);
         assert.equal(source.tables.materialmallar[0].items[0].weight, 1.2);
+        assert.equal(Number(source.tables.slap[0].payload_kg), 450);
         assert.equal(source.tables.scout_badges.length, 1);
         assert.equal(source.tables.badge_activities[0].activity_id, "other-activity");
         assert.equal(source.tables.badge_placements[0].placement, "Kårens vänstra bröstficka");
@@ -173,6 +181,7 @@ test("kårbackup restores all tables transactionally with RLS and safe retries",
         }
         assert.equal(restored.tables.scout_badges[0].status, "completed");
         assert.equal(restored.tables.materialmallar[0].items[0].quantity, 3);
+        assert.equal(Number(restored.tables.slap[0].payload_kg), 450);
         assert.equal(restored.tables.planeringar[0].created_by, "10000000-0000-0000-0000-000000000003");
         assert.equal(restored.tables.planeringar[0].visibility, "private");
         assert.equal(restored.tables.planeringar[0].data.share_token, undefined);

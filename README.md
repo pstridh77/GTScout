@@ -79,7 +79,7 @@ Kör eller kör om [db/leader-documents.sql](db/leader-documents.sql) efter [db/
 
 En inloggad administratör med kårtillhörighet kan under **Administration → Kårens säkerhetskopia** exportera kårens databasuppgifter och uppladdade märkesbilder till en JSON-fil. Backupen innehåller bland annat scouter och privata planeringar: filen är inte krypterad och ska förvaras säkert. Kontrollera att nedladdningen verkligen har slutförts. Saknas en märkesbild avbryts exporten.
 
-Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/leader-documents.sql](db/leader-documents.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/materialmallar.sql](db/materialmallar.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
+Förbered varje databas genom att köra [db/schema.sql](db/schema.sql), [db/leader-documents.sql](db/leader-documents.sql), [db/arrangemang.sql](db/arrangemang.sql), [db/materialmallar.sql](db/materialmallar.sql), [db/slap.sql](db/slap.sql), [db/arshjul.sql](db/arshjul.sql), [db/kokbok.sql](db/kokbok.sql) och [db/lagerbal-planering.sql](db/lagerbal-planering.sql), följt av [db/kar-backup.sql](db/kar-backup.sql). Det sista skriptet skapar funktioner för kårbackup och en tabell med återställningskvitton. Det måste köras både i käll- och måldatabasen.
 
 För återställning skapar en systemadministratör först en kår och ett administratörskonto i den nya miljön. Logga in som den kåradministratören, välj backupfilen och granska sammanställningen. Målkåren måste vara tom. Kårens befintliga namn, ort och koordinater behålls; uppgifterna i backupen visas som källa men ersätter dem inte. Den importerande administratören blir ägare till planeringarna; tidigare skapare och registrerare återställs inte. Delningstoken tas bort, så nya delningslänkar måste skapas.
 
@@ -160,6 +160,12 @@ Från arrangemangssidan öppnas **Kårens materialmallar**. En mall innehåller 
 Inloggade med kårtillhörighet kan läsa mallarna. Ledare och administratörer kan skapa, redigera och ta bort dem. Om en annan användare har ändrat samma mall nekas en äldre sparning; kopiera eventuella osparade ändringar och ladda om sidan. Mallarna sparas i databasen och är inte tillgängliga i lokalt läge. De ingår i kårbackup och återställning men kan ännu inte kopieras selektivt från backupvisaren.
 
 Kör [db/materialmallar.sql](db/materialmallar.sql) efter [db/schema.sql], kör om [db/arrangemang.sql](db/arrangemang.sql) och sedan [db/kar-backup.sql](db/kar-backup.sql) i varje Supabase-miljö innan den uppdaterade webbplatsen används. Äldre säkerhetskopior kan fortfarande återställas med tomt mallregister.
+
+### Släpregister
+
+Från arrangemangssidan öppnas **Kårens släpregister**. Inloggade kårmedlemmar kan se registret, och ledare och administratörer kan hantera släp och deras tillåtna lastvikt. Lastvikten kan lämnas okänd. Registret kräver inloggning och kårtillhörighet, ingår i kårbackup och kan inte kopieras selektivt från backupvisaren. Packplanering och fördelning av material på släp är ännu inte tillgänglig.
+
+Kör [db/slap.sql](db/slap.sql) efter [db/schema.sql](db/schema.sql) och därefter [db/kar-backup.sql](db/kar-backup.sql) i varje Supabase-miljö. Äldre säkerhetskopior kan återställas med tomt släpregister. Kontrollera alltid släpets aktuella registreringsuppgifter och ekipagets förutsättningar separat.
 
 ### Planering av arrangemang
 

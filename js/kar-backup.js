@@ -1,12 +1,13 @@
 (function () {
     const TABLES = [
         "planeringar", "badge_notes", "badge_placements", "kar_shirt_guides", "aktiviteter", "custom_badges", "badge_activities",
-        "scouts", "scout_badges", "arrangemang", "materialmallar", "arshjul", "kar_arshjul_settings",
+        "scouts", "scout_badges", "arrangemang", "materialmallar", "slap", "arshjul", "kar_arshjul_settings",
         "kokbok_recept", "kokbok_recept_kategorier", "planerade_lagerbal"
     ];
     const LEGACY_TABLES = TABLES.filter(table => table !== "kar_shirt_guides");
     const SHIRT_GUIDE_COLUMNS = ["kar_id", "image_path", "updated_by", "created_at", "updated_at"];
     const MATERIAL_TEMPLATE_COLUMNS = ["id", "kar_id", "created_by", "title", "items", "version", "created_at", "updated_at"];
+    const TRAILER_COLUMNS = ["id", "kar_id", "created_by", "name", "payload_kg", "version", "created_at", "updated_at"];
     const MAX_FILE_SIZE = 50 * 1024 * 1024;
     const MAX_IMAGE_SIZE = 100 * 1024;
     const MAX_SHIRT_GUIDE_SIZE = 5 * 1024 * 1024;
@@ -350,6 +351,16 @@
             || !payload.data.tables || typeof payload.data.tables !== "object"
             || !payload.data.schema || typeof payload.data.schema !== "object") {
             throw new Error("Backupens kår, tabeller eller schema saknas.");
+        }
+        const hasTrailers = Object.hasOwn(payload.data.tables, "slap");
+        const hasTrailersSchema = Object.hasOwn(payload.data.schema, "slap");
+        if (hasTrailers !== hasTrailersSchema) throw new Error("Backupens släpregister eller schema saknas.");
+        if (!hasTrailers) {
+            if (!payload.counts || Object.hasOwn(payload.counts, "slap")) throw new Error("Backupens manifest för släp är ogiltigt.");
+            payload.data.tables.slap = [];
+            payload.data.schema.slap = TRAILER_COLUMNS;
+            payload.counts.slap = 0;
+            payload.counts = Object.fromEntries(TABLES.filter(table => Object.hasOwn(payload.counts, table)).map(table => [table, payload.counts[table]]));
         }
         const hasMaterials = Object.hasOwn(payload.data.tables, "materialmallar");
         const hasMaterialsSchema = Object.hasOwn(payload.data.schema, "materialmallar");
