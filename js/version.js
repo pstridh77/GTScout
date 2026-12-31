@@ -1,5 +1,5 @@
 (function () {
-    const APP_VERSION = "2026.12.3";
+    const APP_VERSION = "2026.12.4b";
 
     function getFormattedLastModified() {
         if (!document.lastModified) return "";
