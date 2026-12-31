@@ -7738,14 +7738,13 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 }
 
 /* ── Teman ───────────────────────────────────────────────────────────────── */
-.theme-picker { margin-right: auto; color: #b8d5ec; font-size: .78rem; font-weight: 600; }
-.theme-picker select { margin-left: 4px; padding: 2px 4px; border: 1px solid #b8d5ec; border-radius: 4px; background: transparent; color: inherit; font: inherit; }
-.theme-picker select option { color: #003660; }
+.theme-menu-group { display: contents; }
+.theme-menu-group [aria-checked="true"]::before { content: "✓ "; }
 
-/* Scoutblå är en approximation tills exakta värden hämtats ur Scouternas grafiska guide 2026 */
+/* Mörk petrolblå hämtad från scouterna.se; justera mot grafiska guiden vid behov */
 html[data-theme="scouterna-2026"] {
-    --gt-primary: #1b5e9b;
-    --gt-primary-soft: #e3edf7;
+    --gt-primary: #183a49;
+    --gt-primary-soft: #e2ecee;
     --gt-surface: #f7f3ec;
     --gt-font-heading: 'Season', Georgia, 'Times New Roman', serif;
 }
