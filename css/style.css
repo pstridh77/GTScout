@@ -7736,3 +7736,47 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 @media (max-width: 400px) {
     .leader-document-admin-primary-actions > button { padding: 8px 10px; font-size: .875rem; }
 }
+
+/* ── Teman ───────────────────────────────────────────────────────────────── */
+.theme-menu-group { display: contents; }
+.theme-menu-group [aria-checked="true"]::before { content: "✓ "; }
+
+/* Scouternas blå: #003946 */
+html[data-theme="scouterna-2026"] {
+    --gt-primary: #003946;
+    --gt-primary-soft: #e2ecee;
+    --gt-accent: #1b7386;
+    --gt-surface: #f2eee6;
+    --gt-font-heading: 'Season', Georgia, 'Times New Roman', serif;
+}
+html[data-theme="scouterna-2026"] body { background: var(--gt-surface); color: var(--gt-primary); }
+html[data-theme="scouterna-2026"] h1,
+html[data-theme="scouterna-2026"] h2,
+html[data-theme="scouterna-2026"] h3 { font-family: var(--gt-font-heading); font-weight: 600; }
+html[data-theme="scouterna-2026"] .utility-bar { background: var(--gt-primary); }
+html[data-theme="scouterna-2026"] .btn-primary,
+html[data-theme="scouterna-2026"] .nav-link.active { background: var(--gt-accent); color: #fff; }
+html[data-theme="scouterna-2026"] .page-hero { background: var(--gt-primary); }
+html[data-theme="scouterna-2026"] .site-header,
+html[data-theme="scouterna-2026"] .nav-link,
+html[data-theme="scouterna-2026"] .nav-link:hover { color: var(--gt-primary); }
+html[data-theme="scouterna-2026"] .nav-link:hover { background: var(--gt-primary-soft); }
+html[data-theme="scouterna-2026"] .nav-link.active:hover { background: var(--gt-accent); color: #fff; }
+html[data-theme="scouterna-2026"] .category-heading,
+html[data-theme="scouterna-2026"] .arrangement-year-summary,
+html[data-theme="scouterna-2026"] .recipe-meal-summary,
+html[data-theme="scouterna-2026"] .target-group-label,
+html[data-theme="scouterna-2026"] .level-row-header,
+html[data-theme="scouterna-2026"] .header-menu-button span { background: var(--gt-primary); }
+html[data-theme="scouterna-2026"] { --gt-on-primary: #fff; }
+html[data-theme="scouterna-2026"] .page-hero,
+html[data-theme="scouterna-2026"] .page-kicker,
+html[data-theme="scouterna-2026"] .page-hero p:last-child,
+html[data-theme="scouterna-2026"] .utility-bar,
+html[data-theme="scouterna-2026"] .utility-nav a,
+html[data-theme="scouterna-2026"] .category-heading,
+html[data-theme="scouterna-2026"] .arrangement-year-summary,
+html[data-theme="scouterna-2026"] .recipe-meal-summary,
+html[data-theme="scouterna-2026"] .recipe-meal-summary > span,
+html[data-theme="scouterna-2026"] .target-group-label,
+html[data-theme="scouterna-2026"] .level-row-header { color: var(--gt-on-primary); }
