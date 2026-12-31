@@ -7745,7 +7745,7 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 html[data-theme="scouterna-2026"] {
     --gt-primary: #003946;
     --gt-primary-soft: #e2ecee;
-    --gt-surface: #f7f3ec;
+    --gt-surface: #f2eee6;
     --gt-font-heading: 'Season', Georgia, 'Times New Roman', serif;
 }
 html[data-theme="scouterna-2026"] body { background: var(--gt-surface); color: var(--gt-primary); }
