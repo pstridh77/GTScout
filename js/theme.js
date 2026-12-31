@@ -1,8 +1,8 @@
 (function () {
     const STORAGE_KEY = "gtscout-theme";
     const THEMES = [
-        { id: "classic", label: "Klassisk" },
-        { id: "scouterna-2026", label: "Scouterna 2026" }
+        { id: "scouterna-2026", label: "Scouterna 2026" },
+        { id: "classic", label: "Klassisk" }
     ];
 
     function readTheme() {
