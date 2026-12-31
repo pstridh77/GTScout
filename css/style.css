@@ -7741,9 +7741,9 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 .theme-menu-group { display: contents; }
 .theme-menu-group [aria-checked="true"]::before { content: "✓ "; }
 
-/* Mörk petrolblå hämtad från scouterna.se; justera mot grafiska guiden vid behov */
+/* Scouternas blå: #003946 */
 html[data-theme="scouterna-2026"] {
-    --gt-primary: #183a49;
+    --gt-primary: #003946;
     --gt-primary-soft: #e2ecee;
     --gt-surface: #f7f3ec;
     --gt-font-heading: 'Season', Georgia, 'Times New Roman', serif;
