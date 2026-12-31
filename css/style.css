@@ -7745,6 +7745,7 @@ button.year-wheel-overflow-event:hover { border-color: #9eb7c9; background: #f2f
 html[data-theme="scouterna-2026"] {
     --gt-primary: #003946;
     --gt-primary-soft: #e2ecee;
+    --gt-accent: #1b7386;
     --gt-surface: #f2eee6;
     --gt-font-heading: 'Season', Georgia, 'Times New Roman', serif;
 }
@@ -7752,12 +7753,12 @@ html[data-theme="scouterna-2026"] body { background: var(--gt-surface); color: v
 html[data-theme="scouterna-2026"] h1,
 html[data-theme="scouterna-2026"] h2,
 html[data-theme="scouterna-2026"] h3 { font-family: var(--gt-font-heading); font-weight: 600; }
-html[data-theme="scouterna-2026"] .utility-bar,
-html[data-theme="scouterna-2026"] .btn-primary { background: var(--gt-primary); }
+html[data-theme="scouterna-2026"] .utility-bar { background: var(--gt-primary); }
+html[data-theme="scouterna-2026"] .btn-primary,
+html[data-theme="scouterna-2026"] .nav-link.active { background: var(--gt-accent); color: #fff; }
 html[data-theme="scouterna-2026"] .page-hero { background: var(--gt-primary); }
 html[data-theme="scouterna-2026"] .site-header,
 html[data-theme="scouterna-2026"] .nav-link,
-html[data-theme="scouterna-2026"] .nav-link:hover,
-html[data-theme="scouterna-2026"] .nav-link.active { color: var(--gt-primary); }
-html[data-theme="scouterna-2026"] .nav-link:hover,
-html[data-theme="scouterna-2026"] .nav-link.active { background: var(--gt-primary-soft); }
+html[data-theme="scouterna-2026"] .nav-link:hover { color: var(--gt-primary); }
+html[data-theme="scouterna-2026"] .nav-link:hover { background: var(--gt-primary-soft); }
+html[data-theme="scouterna-2026"] .nav-link.active:hover { background: var(--gt-accent); color: #fff; }
