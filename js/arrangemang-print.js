@@ -137,41 +137,61 @@
         return [...byDate].map(([date, entries], index) => `<section class="day-section${index ? " page-break" : ""}"><h2>${escapeHtml(formatDate(date) || "Datum saknas")}${renderSunLabel(arrangement, date)}</h2>${entries.map(entry => renderAgendaEntry(entry, arrangement, recipes, songs)).join("")}</section>`).join("");
     }
 
-    function renderPacking(arrangement, activities) {
+    function renderPacking(arrangement, activities, packingList = false) {
         const departments = arrangement.departments || [];
         const equipment = arrangement.equipment || {};
         const rowsByDepartment = new Map(departments.map(department => [department, []]));
         const generalRows = (equipment.items || []).filter(entry => entry.scope === "general").map(entry => escapeHtml(entry.name));
+        const kitchenRows = (equipment.items || []).filter(entry => entry.scope === "kitchen").map(entry => escapeHtml(entry.name));
+        const missingActivities = [];
         (equipment.items || []).filter(entry => entry.scope === "department").forEach(entry => rowsByDepartment.get(entry.department)?.push(escapeHtml(entry.name)));
         (arrangement.agenda || []).forEach(entry => {
             const entryMaterials = [...(entry.materials || [])];
             if (entry.kind === "activity" && entry.source_type === "activity") {
                 const activity = activities.find(candidate => String(candidate.id) === String(entry.source_id));
-                entryMaterials.push(...(activity?.material || []));
+                if (!activity && packingList) missingActivities.push(entry.title || "Aktivitet");
+                (activity?.material || []).forEach((material, index) => {
+                    if (!(equipment.excluded_activity_materials || []).some(excluded => excluded.agenda_id === entry.id && excluded.index === index)) {
+                        entryMaterials.push(material);
+                    }
+                });
             }
             const targets = getTargetDepartments(entry, arrangement);
             entryMaterials.filter(Boolean).forEach(material => {
                 const row = `${escapeHtml(material)} <small>(${escapeHtml(entry.title || "Program")})</small>`;
-                if (departments.length && targets.length === departments.length) generalRows.push(row);
+                if (targets.length === departments.length) generalRows.push(row);
                 else targets.forEach(department => rowsByDepartment.get(department)?.push(row));
             });
         });
+        const renderMaterials = rows => packingList
+            ? `<ul>${rows.map(row => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span><span>${row}</span></li>`).join("")}</ul>`
+            : renderList(rows, "");
         const materialSections = [
-            generalRows.length ? `<section><h3>Gemensamt</h3>${renderList(generalRows, "Inget gemensamt material angivet.")}</section>` : "",
+            generalRows.length ? `<section><h3>Gemensamt</h3>${renderMaterials(generalRows)}</section>` : "",
+            kitchenRows.length ? `<section><h3>Matlag</h3>${renderMaterials(kitchenRows)}</section>` : "",
             ...departments.map(department => {
                 const rows = rowsByDepartment.get(department) || [];
-                return rows.length ? `<section><h3>${escapeHtml(department)}</h3>${renderList(rows, "Inget avdelningsspecifikt material angivet.")}</section>` : "";
+                return rows.length ? `<section><h3>${escapeHtml(department)}</h3>${renderMaterials(rows)}</section>` : "";
             })
         ].join("");
         const tents = equipment.tents_by_department || {};
         const tentTypes = ["3-manna", "4-manna", "Y-Tält", "Militärtält", "Hängmatta"];
-        const tentRows = departments.map(department => {
+        const tentRows = departments.flatMap(department => {
             const counts = tentTypes.map(type => ({ type, count: Number(tents[department]?.[type] || 0) })).filter(item => item.count > 0);
-            return counts.length ? `<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>` : "";
+            if (packingList) return counts.map(item => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span><span>${escapeHtml(department)}: ${item.count} × ${escapeHtml(item.type)}</span></li>`);
+            return counts.length ? [`<li><strong>${escapeHtml(department)}:</strong> ${counts.map(item => `${item.count} × ${escapeHtml(item.type)}`).join(", ")}</li>`] : [];
         }).filter(Boolean);
-        const checklist = (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
-        if (!materialSections && !tentRows.length && !checklist.length) return "";
-        return `<section class="packing-section page-break"><h2>Packning och förberedelser</h2>${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält och hängmattor</h3>${renderList(tentRows, "Ingen fördelning av tält eller hängmattor angiven.")}</section>` : ""}${checklist.length ? `<section><h3>Checklista</h3>${renderList(checklist, "Ingen checklista angiven.")}</section>` : ""}</section>`;
+        const checklist = packingList ? [] : (arrangement.checklist || []).map(task => `<li class="checklist-item"><span class="checkbox" aria-hidden="true"></span>${escapeHtml(task.text)}${task.done ? " · Klar" : ""}</li>`);
+        if (!materialSections && !tentRows.length && !checklist.length && !packingList) return "";
+        const warning = missingActivities.length ? `<p>Material från följande aktiviteter kunde inte hämtas och kan saknas i listan: ${missingActivities.map(escapeHtml).join(", ")}.</p>` : "";
+        const empty = !materialSections && !tentRows.length && packingList ? `<p class="empty">Inget material angivet.</p>` : "";
+        return `<section class="packing-section${packingList ? "" : " page-break"}"><h2>${packingList ? "Gemensam packlista" : "Packning och förberedelser"}</h2>${warning}${empty}${materialSections ? `<div class="packing-grid">${materialSections}</div>` : ""}${tentRows.length ? `<section><h3>Tält och hängmattor</h3><ul>${tentRows.join("")}</ul></section>` : ""}${checklist.length ? `<section><h3>Checklista</h3><ul>${checklist.join("")}</ul></section>` : ""}</section>`;
+    }
+
+    function renderPackingDocument(arrangement, activities) {
+        const dates = [formatDate(arrangement.start_date), formatDate(arrangement.end_date)].filter(Boolean);
+        const dateText = dates.length > 1 && arrangement.start_date !== arrangement.end_date ? dates.join("–") : dates[0] || "Datum saknas";
+        return `<header class="document-header"><p class="eyebrow">GTScout · Arrangemang</p><h1>${escapeHtml(arrangement.title)}</h1><p>${escapeHtml(dateText)}${arrangement.location ? ` · ${escapeHtml(arrangement.location)}` : ""}</p></header>${renderPacking(arrangement, activities, true)}`;
     }
 
     function renderPlanningDocument(arrangement, recipes, activities, songs) {
@@ -464,6 +484,7 @@
         const title = mode === "overview" ? `${item.title} - schemaöversikt`
             : mode === "kitchen" ? `${item.title} - recept till köket`
             : mode === "attendance" ? `${item.title} - deltagare och anmälningar`
+            : mode === "packing" ? `${item.title} - gemensam packlista`
             : `${item.title} - planering och packning`;
         if (mode === "attendance" && !attendanceReport) return false;
         const overviewDates = mode === "overview" ? getOverviewDates(item) : [];
@@ -502,6 +523,8 @@
                 : mode === "attendance"
                 ? renderAttendanceReport(item, attendanceReport, Boolean(preview.querySelector("[data-print-comments]")?.checked),
                     attendanceReport.unavailable ? {} : { statuses: selectedStatuses, groups: selectedGroups })
+                : mode === "packing"
+                ? renderPackingDocument(item, activities)
                 : renderPlanningDocument(item, recipes, activities, songs);
             preview.querySelector("[data-print-preview]").disabled = true;
             frame.srcdoc = `<!DOCTYPE html><html lang="sv"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><style>${documentStyles(mode)}${extraStyles}${headerStyles}${guideStyles}</style></head><body>${content}</body></html>`;
