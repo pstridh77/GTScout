@@ -6,6 +6,67 @@ const vm = require("node:vm");
 
 const readScript = name => fs.readFileSync(path.join(__dirname, "..", "js", name), "utf8");
 
+test("packing list prints grouped material and tents with checkboxes and respects activity exclusions", () => {
+    const source = readScript("arrangemang-print.js");
+    const context = vm.createContext({ window: {}, Intl });
+    vm.runInContext(source.slice(source.indexOf("    function escapeHtml"), source.indexOf("    function getOverviewDates")), context);
+    const arrangement = {
+        title: "Läger <2027>", start_date: "2027-01-22", end_date: "2027-01-23",
+        departments: ["Spårare", "Rover"], notes: "Privat anteckning",
+        checklist: [{ text: "Boka plats" }],
+        equipment: {
+            items: [{ scope: "general", name: "Rep" }, { scope: "kitchen", name: "Kastrull" }, { scope: "department", department: "Rover", name: "Yxa" }],
+            tents_by_department: { "Spårare": { "3-manna": 2, "Hängmatta": 1 } },
+            excluded_activity_materials: [{ agenda_id: "a", index: 1 }]
+        },
+        agenda: [
+            { id: "a", kind: "activity", source_type: "activity", source_id: "activity", title: "Hajk", shared: false, departments: ["Spårare"], materials: ["Karta"] },
+            { id: "b", kind: "activity", source_type: "activity", source_id: "missing", title: "Saknad <aktivitet>" }
+        ]
+    };
+    const html = context.renderPackingDocument(arrangement, [{ id: "activity", material: ["Kompass", "Borttaget"] }]);
+    assert.match(html, /Läger &lt;2027&gt;/);
+    assert.match(html, /<h3>Gemensamt<\/h3>[^]*Rep/);
+    assert.match(html, /<h3>Matlag<\/h3>[^]*Kastrull/);
+    assert.match(html, /<h3>Spårare<\/h3>[^]*Karta[^]*Kompass/);
+    assert.match(html, /<h3>Rover<\/h3>[^]*Yxa/);
+    assert.match(html, /Spårare: 2 × 3-manna/);
+    assert.match(html, /Spårare: 1 × Hängmatta/);
+    assert.equal((html.match(/class="checkbox"/g) || []).length, 7);
+    assert.match(html, /kunde inte hämtas[^]*Saknad &lt;aktivitet&gt;/);
+    assert.doesNotMatch(html, /Borttaget|Privat anteckning|Boka plats/);
+    assert.doesNotMatch(context.renderPlanningDocument(arrangement, [], [{ id: "activity", material: ["Kompass", "Borttaget"] }], []), /Borttaget/);
+    assert.match(context.renderPackingDocument({ title: "Tomt" }, []), /Inget material angivet/);
+});
+
+test("packing print opens a dedicated A4 preview from the arrangement menu", () => {
+    const buttons = {
+        "[data-print-preview]": { disabled: true, addEventListener() {} },
+        "[data-close-print-preview]": { addEventListener() {}, focus() {} }
+    };
+    const preview = { setAttribute() {}, querySelector: selector => buttons[selector], append() {}, remove() {} };
+    const frame = { addEventListener(type, callback) { this[type] = callback; }, contentWindow: { print() {} } };
+    const document = {
+        getElementById: () => null,
+        createElement: tag => tag === "iframe" ? frame : preview,
+        body: { append() {}, classList: { add() {}, remove() {} } },
+        addEventListener() {}, removeEventListener() {}
+    };
+    const context = vm.createContext({ window: {}, document, Intl });
+    vm.runInContext(readScript("arrangemang-print.js"), context);
+    assert.equal(context.window.GTScoutArrangementPrint.openDocument({
+        title: "Hajk", equipment: { items: [{ scope: "general", name: "Rep" }] },
+        notes: "Ska inte skrivas ut"
+    }, "packing"), true);
+    assert.match(preview.innerHTML, /Hajk - gemensam packlista/);
+    assert.match(frame.srcdoc, /Gemensam packlista[^]*Rep/);
+    assert.match(frame.srcdoc, /@page\{size:A4 portrait/);
+    assert.doesNotMatch(frame.srcdoc, /Ska inte skrivas ut/);
+    frame.load();
+    assert.equal(buttons["[data-print-preview]"].disabled, false);
+    assert.match(readScript("arrangemang.js"), /data-print-arrangement="packing"[^]*Gemensam packlista · A4/);
+});
+
 test("planning print shows arrangement notes once before the schedule, not in packing", () => {
     const source = readScript("arrangemang-print.js");
     const context = vm.createContext({ window: {}, Intl });
