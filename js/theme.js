@@ -18,6 +18,10 @@
         document.documentElement.dataset.theme = id;
     }
 
+    function currentTheme() {
+        return document.documentElement.dataset.theme || readTheme();
+    }
+
     applyTheme(readTheme());
 
     function findViewSection(menu) {
@@ -26,7 +30,7 @@
     }
 
     function renderPicker() {
-        const menu = document.getElementById("planningActionsDropdown");
+        const menu = document.getElementById("planningActionsDropdown") || document.getElementById("siteMenuDropdown");
         if (!menu || menu.querySelector(".theme-menu-group")) return;
         let section = findViewSection(menu);
         if (!section) {
@@ -61,7 +65,7 @@
             return { theme, button };
         });
         function sync() {
-            const current = readTheme();
+            const current = currentTheme();
             buttons.forEach(({ theme, button }) => button.setAttribute("aria-checked", String(theme.id === current)));
         }
         buttons.forEach(({ button }) => group.append(button));
